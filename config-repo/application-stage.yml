@@ -1,0 +1,4 @@
+# stage profile, every service.
+logging:
+  level:
+    com.syskan.lms: INFO

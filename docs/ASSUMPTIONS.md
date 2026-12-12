@@ -145,6 +145,13 @@ project3-lms-microservices/
 
 - **Decision:** In dev, config-server uses the `native` backend and reads `config-repo/` from a mounted volume. The `git` backend stays available through a profile.
 - **Why:** In a monorepo the config is already under version control. The `native` backend avoids giving config-server git credentials, and a config change is picked up on restart without a separate commit.
+- **What goes where:**
+  - **Connection settings** (database URL, user and password; Kafka, Redis and JWKS addresses) come from **environment variables set by compose**. Each service's own `application.yml` has `localhost` defaults, so it also runs from the IDE.
+  - **Behaviour settings** (log levels, actuator exposure, CORS, rate limits, feature flags, gateway routes) go in **`config-repo/`, per profile**.
+  - Secrets never go in `config-repo/`; use `${ENV_VAR}` placeholders, which the service resolves from its own environment.
+  - No `-test` files: tests never use config-server.
+- **Precedence** (first wins): `<service>-<profile>.yml`, `application-<profile>.yml`, `<service>.yml`, `application.yml`. Spring Boot ranks every profile-specific file above every plain file, so to override a dev value for one service use `<service>-dev.yml`.
+- **Security:** config-server has **no authentication in dev**. It is reachable only inside `lms-net` and on `127.0.0.1:8888`, and serves no secrets. **Follow-up for stage and prod:** add basic auth or mTLS, stop publishing the port, and consider the `git` backend with read-only credentials.
 
 ## D-10 Infrastructure work split across members
 

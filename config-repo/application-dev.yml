@@ -1,0 +1,4 @@
+# dev profile, every service.
+logging:
+  level:
+    com.syskan.lms: DEBUG

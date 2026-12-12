@@ -1,0 +1,34 @@
+# Shared by every service, every profile (served by config-server, ASSUMPTIONS D-09).
+#
+# What goes where:
+# - Connection settings (database URL, user, password, Kafka, Redis and JWKS addresses) are NOT here.
+#   They come from environment variables set by compose, so a service also runs from the IDE
+#   against localhost with its own defaults.
+# - Behaviour settings (log levels, actuator exposure, CORS, rate limits, feature flags) go here,
+#   per profile. Secrets never go here.
+#
+# Precedence, first wins: <service>-<profile>.yml, application-<profile>.yml, <service>.yml, application.yml.
+# (Spring ranks every profile file above every plain file.) To beat application-dev.yml for one
+# service, use <service>-dev.yml.
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  tracing:
+    export:
+      otlp:
+        # Off until the observability stack exists (team member M6).
+        enabled: ${OTLP_TRACING_ENABLED:false}
+
+lms:
+  security:
+    jwt:
+      # Every service accepts only tokens with this issuer and audience (D-14).
+      issuer: ${JWT_ISSUER:lms-identity}
+      audience: ${JWT_AUDIENCE:lms-api}
+
+logging:
+  level:
+    root: INFO
