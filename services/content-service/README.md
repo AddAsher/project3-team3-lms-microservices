@@ -39,6 +39,7 @@ The config server is optional: if nothing answers on port 8888 the service start
 | `DB_PASSWORD` | none (required) |
 | `CONFIG_SERVER_URL` | `http://localhost:8888` |
 | `JWKS_URI` | `http://localhost:8081/.well-known/jwks.json` |
+| `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9094` (the compose stack's Kafka, from your machine) |
 | `OTLP_TRACING_ENABLED` | `false` |
 
 ## Tests and coverage
@@ -61,23 +62,48 @@ The image runs as a non-root user and has a healthcheck on `/actuator/health/rea
 
 ## Endpoints (P3-CN-001)
 
+Same paths and bodies as the P2 monolith's M3 module (ids are UUIDs). Full contract:
+[`contracts/openapi/content-service.yaml`](../../contracts/openapi/content-service.yaml).
+
 | Method and path | Who |
 |---|---|
-| `GET /api/v1/courses/{courseId}/content` | owning TRAINER, ADMIN, enrolled LEARNER |
+| `GET /api/v1/courses/{courseId}/modules` | any TRAINER or ADMIN, enrolled LEARNER |
 | `POST /api/v1/courses/{courseId}/modules` | owning TRAINER, ADMIN |
-| `PATCH /api/v1/modules/{moduleId}/order` | owning TRAINER, ADMIN |
+| `PUT /api/v1/courses/{courseId}/modules/order` | owning TRAINER, ADMIN |
+| `PUT /api/v1/modules/{moduleId}`, `DELETE /api/v1/modules/{moduleId}` | owning TRAINER, ADMIN |
 | `POST /api/v1/modules/{moduleId}/lessons` | owning TRAINER, ADMIN |
-| `GET /api/v1/lessons/{lessonId}` | owning TRAINER, ADMIN, enrolled LEARNER |
-| `PATCH /api/v1/lessons/{lessonId}/order` | owning TRAINER, ADMIN |
+| `PUT /api/v1/modules/{moduleId}/lessons/order` | owning TRAINER, ADMIN |
+| `GET /api/v1/lessons/{lessonId}` (new in P3, for AI drafting) | any TRAINER or ADMIN, enrolled LEARNER |
+| `PUT /api/v1/lessons/{lessonId}`, `DELETE /api/v1/lessons/{lessonId}` | owning TRAINER, ADMIN |
 | `PUT /api/v1/lessons/{lessonId}/progress` | enrolled LEARNER |
 | `GET /api/v1/courses/{courseId}/progress` | enrolled LEARNER (own progress) |
 | `GET /api/v1/content/info` | any valid token (template sample endpoint) |
 | `GET /actuator/health/readiness`, `/actuator/health/liveness` | public (readiness includes the database) |
 | `GET /actuator/info`, `/actuator/prometheus`, `/swagger-ui.html`, `/v3/api-docs` | public |
 
-A course is complete when every required lesson is completed. Completing a lesson writes
-`LessonCompleted` to the `outbox` table, and completing the last required lesson also writes
-`CourseCompleted` (schemas in `contracts/events/lms.content.events/`).
+Lessons are a VIDEO, ARTICLE, PDF or LINK with an http(s) URL, optional duration and description,
+plus optional `bodyText` for AI quiz drafting. Deletes are soft. A course is complete when every
+required lesson is completed.
 
-Not built yet: the outbox relay that publishes to Kafka, and the Kafka consumers that fill
-`course_ref` and `course_enrolment`. Until those exist, insert rows into both tables by hand to try the API.
+## Events (Kafka)
+
+| Direction | Topic | Events |
+|---|---|---|
+| Consumes | `lms.course.events` | `CoursePublished`, `CourseArchived` (from course-service) |
+| Publishes | `lms.content.events` | `LessonCompleted`, `CourseCompleted` (schemas in `contracts/events/lms.content.events/`) |
+
+- **Course copy.** content-service keeps its own copy of each course's status and trainer
+  (`course_ref`), filled from `lms.course.events`. Its access rules read only this copy, so it
+  never calls course-service while serving a request. Each event is applied once (its id is kept in
+  `processed_events`), and an event older than the copy is ignored. Other event types are ignored.
+  A malformed event goes to `lms.course.events.DLT`.
+- **Outbox.** Completing a lesson writes `LessonCompleted` to the `outbox` table in the same
+  transaction, and completing the last required lesson also writes `CourseCompleted`. A relay sends
+  unpublished rows to Kafka, oldest first, every second, and marks each one published only after
+  Kafka confirms it.
+- `lms.content.kafka.enabled=false` switches both off (the test profile does).
+
+Not built yet: the consumer for enrolment events (`course_enrolment`), waiting on M4. Until then,
+learners can't read content in the stack unless a row is inserted into `course_enrolment` by hand.
+Also, course-service has no event for a new draft course, so a trainer can add content only once
+the course is published.

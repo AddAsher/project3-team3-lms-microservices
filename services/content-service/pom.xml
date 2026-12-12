@@ -94,6 +94,12 @@
             <version>${springdoc.version}</version>
         </dependency>
 
+        <!-- Kafka: consumes lms.course.events, publishes the outbox to lms.content.events -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-kafka</artifactId>
+        </dependency>
+
         <!-- Tests: JUnit 5, Mockito, AssertJ, MockMvc, spring-security-test, Testcontainers -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -148,6 +154,16 @@
         <dependency>
             <groupId>org.testcontainers</groupId>
             <artifactId>testcontainers-postgresql</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers-kafka</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.kafka</groupId>
+            <artifactId>spring-kafka-test</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

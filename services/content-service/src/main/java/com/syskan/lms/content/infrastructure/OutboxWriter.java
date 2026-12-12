@@ -13,7 +13,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Transactional outbox (HLD §3.4): writes the event row in the caller's transaction, so the event
- * exists if and only if the business change commits. A relay (not built yet) publishes unpublished
+ * exists if and only if the business change commits. {@code ContentOutboxRelay} publishes unpublished
  * rows to Kafka and sets {@code published_at}.
  *
  * <p>The row's {@code payload} holds the full envelope (HLD §4.7): eventId, eventType,
