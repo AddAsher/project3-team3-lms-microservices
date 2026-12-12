@@ -1,0 +1,79 @@
+# Local defaults. Per-environment values come from config-server (config-repo/identity-service-<profile>.yml).
+# Secrets are never written here: DB_PASSWORD has no default on purpose.
+
+spring:
+  application:
+    name: identity-service
+  config:
+    # "optional:" lets the service start when config-server is not running.
+    import: optional:configserver:${CONFIG_SERVER_URL:http://localhost:8888}
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/identity_db}
+    username: ${DB_USERNAME:identity_user}
+    password: ${DB_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      # Schema is owned by Flyway. Hibernate only checks that entities match it.
+      ddl-auto: validate
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Public keys (JWKS) of the token issuer. Fetched lazily on the first request with a token.
+          jwk-set-uri: ${JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+server:
+  port: ${SERVER_PORT:8081}
+  shutdown: graceful
+
+info:
+  app:
+    name: ${spring.application.name}
+    # Filled in from pom.xml at build time.
+    version: '@project.version@'
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+  info:
+    env:
+      enabled: true
+  tracing:
+    sampling:
+      probability: 1.0
+    export:
+      otlp:
+        # Off until the observability stack exists (M6, P3-OBS). Turning it on also needs the
+        # OpenTelemetry tracing module; this template ships the Brave bridge for log correlation only.
+        enabled: ${OTLP_TRACING_ENABLED:false}
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${OTLP_TRACING_ENDPOINT:http://localhost:4318/v1/traces}
+
+logging:
+  pattern:
+    # Added after [service] on every log line: [traceId,spanId,requestId]
+    correlation: '[%X{traceId:-},%X{spanId:-},%X{requestId:-}] '
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
