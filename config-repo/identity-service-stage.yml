@@ -1,0 +1,5 @@
+# identity-service, stage profile. Stage also gets the demo users (docs/SEED_USERS.md): no real personal data.
+# prod has no such file on purpose: it never loads demo users (a bootstrap admin would come from a secret).
+spring:
+  flyway:
+    locations: classpath:db/migration,classpath:db/seed/dev

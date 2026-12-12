@@ -192,6 +192,12 @@ The workbook assigns most platform work to M1. Following the guidelines, it is s
   - identity-service issues tokens with **`iss = lms-identity`** and **`aud = ["lms-api"]`**.
   - **Every service checks both**, as well as the signature (JWKS from identity-service) and expiry. A token from another issuer, or meant for another audience, gets 401. The gateway does the same check from milestone M3.
   - The values come from `JWT_ISSUER` and `JWT_AUDIENCE` (defaults `lms-identity` and `lms-api`), set in `.env.dev` and in `config-repo/application.yml`.
+  - **Lifetimes:** access tokens 15 minutes (`exp - iat = 900`), refresh tokens 7 days, single use (rotated on every refresh). Services cache the JWKS for 5 minutes.
+  - **`kid`:** every token header names its signing key with a `kid`, the RFC 7638 thumbprint of the public key. The JWKS lists the current key and, during a key change, the previous one (identity-service README, "Changing the key").
+  - **Key storage per environment:**
+    - dev (compose): `secrets/jwt_private.pem`, created by `lms.ps1 up` / `make up`, git-ignored, mounted as the compose secret `/run/secrets/jwt_private.pem` (`LMS_JWT_PRIVATE_KEY_PATH`). Never in an image.
+    - dev outside compose, and tests: a temporary key generated in memory at startup (dev logs a warning).
+    - stage and prod: mounted from the environment's secret store; identity-service refuses to start without it.
 - **Why:**
   - HLD §4.9 lists `iss` and `aud` as token claims. Checking them stops a token signed for some other purpose (a future second issuer, a test tool) from being accepted just because the signature is valid.
   - The services build their own `JwtDecoder` (JWKS + default validators + issuer + audience) instead of using `issuer-uri`, which needs an OpenID discovery endpoint that identity-service won't have.
@@ -208,3 +214,15 @@ The workbook assigns most platform work to M1. Following the guidelines, it is s
   - One command that works the same for everyone removes "works on my machine" problems before the demo.
   - Separate files keep the base stack small enough for a 16 GB laptop; the heavy stacks are added only when needed.
   - With auto-create off, a typo in a topic name fails loudly instead of silently creating a topic nobody consumes, and partition counts are the ones in the HLD, not the broker default.
+
+## D-16 Identity design
+
+- **Decision:**
+  - **Seed users have fixed UUIDs** `00000000-0000-4000-8000-0000000000NN`, where `NN` is the P2 id (`...01` admin1, `...03` trainer1, `...08` learner1). Every service uses these ids in its own seed data ([`SEED_USERS.md`](SEED_USERS.md)). The 27 demo users are a Flyway repeatable seed loaded only in dev, test and stage, never in prod. The three roles are reference data with fixed UUIDs in migration `V2`.
+  - **Roles are a set** (`user_roles`), not P2's single role. The token's `roles` claim is an array; the admin API replaces the whole set (`PATCH /admin/users/{id}/roles`, never empty).
+  - **Role-change trade-off:** a role or status change revokes the user's refresh tokens at once, but an access token already issued keeps its old roles until it expires (at most 15 minutes). Services trust the token instead of asking identity-service on every request (P2 read the user from the database on every request). The gateway can close the window in M3 using the events below.
+  - **`UserRolesChanged` event** (`userId`, `oldRoles`, `newRoles`, `changedBy`) is added to the HLD §4.7 list on `lms.identity.events`, next to `UserRegistered` and `UserStatusChanged`, for the gateway (M3) and notifications.
+  - **`LMS_DB_URL` / `LMS_DB_USERNAME` / `LMS_DB_PASSWORD`** replace `DB_*` in every service. A developer machine with a global `DB_URL` (common from other projects) could otherwise point a service at the wrong database.
+  - **First and last name** (`first_name`, `last_name`, 2-50 characters each) instead of the HLD's `full_name`: P2 and its frontend already use two fields, so the demo data and screens carry over unchanged.
+  - **Passwords:** BCrypt, cost 10, as in P2 (HLD §4.9 says cost 12 or Argon2id). The seed hash is cost 10 and login stays fast on a laptop; raising the cost later only needs a new encoder setting, because BCrypt hashes carry their own cost.
+- **Why:** Fixed ids let every team member write seed data that matches a real demo login. A role set matches the HLD's `user_roles` table. The token trade-off keeps services independent of identity-service at request time, which is the point of signed tokens.

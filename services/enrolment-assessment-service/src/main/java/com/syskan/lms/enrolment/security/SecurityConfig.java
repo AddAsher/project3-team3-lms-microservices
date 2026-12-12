@@ -1,8 +1,14 @@
 package com.syskan.lms.enrolment.security;
 
+import java.util.List;
+import java.util.stream.Stream;
+
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -19,9 +25,9 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtGra
 import org.springframework.security.web.SecurityFilterChain;
 
 /**
- * Stateless JWT resource server (HLD §4.9). Default-deny: only the paths in {@link #PUBLIC_PATHS}
- * are open; everything else needs a valid bearer token. Use {@code @PreAuthorize("hasRole('ADMIN')")}
- * on controller methods for role checks.
+ * Stateless JWT resource server (HLD §4.9). Default-deny: only the paths in {@link #PUBLIC_PATHS},
+ * plus the service's own {@value #PUBLIC_PATHS_PROPERTY}, are open; everything else needs a valid
+ * bearer token. Use {@code @PreAuthorize("hasRole('ADMIN')")} on controller methods for role checks.
  */
 @Configuration
 @EnableMethodSecurity
@@ -29,6 +35,12 @@ public class SecurityConfig {
 
     /** The token claim that holds the user's roles, e.g. {@code ["ADMIN"]}. */
     public static final String ROLES_CLAIM = "roles";
+
+    /**
+     * Extra public paths for one service: a list, empty by default. Only the identity service sets it
+     * (login, register, refresh, logout and JWKS); the other services leave it unset.
+     */
+    public static final String PUBLIC_PATHS_PROPERTY = "lms.security.public-paths";
 
     static final String[] PUBLIC_PATHS = {
         "/actuator/health/**",
@@ -42,8 +54,9 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, JwtAuthenticationConverter jwtAuthenticationConverter,
-            RestAuthenticationEntryPoint authenticationEntryPoint, RestAccessDeniedHandler accessDeniedHandler)
-            throws Exception {
+            RestAuthenticationEntryPoint authenticationEntryPoint, RestAccessDeniedHandler accessDeniedHandler,
+            Environment environment) throws Exception {
+        String[] publicPaths = publicPaths(environment);
         http
                 // Bearer tokens only, no cookies: CSRF protection is not needed.
                 .csrf(AbstractHttpConfigurer::disable)
@@ -52,7 +65,7 @@ public class SecurityConfig {
                 .logout(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(PUBLIC_PATHS).permitAll()
+                        .requestMatchers(publicPaths).permitAll()
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter))
@@ -62,6 +75,19 @@ public class SecurityConfig {
                         .authenticationEntryPoint(authenticationEntryPoint)
                         .accessDeniedHandler(accessDeniedHandler));
         return http.build();
+    }
+
+    /**
+     * {@link #PUBLIC_PATHS} followed by the paths in {@value #PUBLIC_PATHS_PROPERTY}
+     * (a YAML list or a comma-separated value; blank entries are ignored).
+     */
+    public static String[] publicPaths(Environment environment) {
+        List<String> extra = Binder.get(environment)
+                .bind(PUBLIC_PATHS_PROPERTY, Bindable.listOf(String.class))
+                .orElse(List.of());
+        return Stream.concat(Stream.of(PUBLIC_PATHS),
+                        extra.stream().map(String::trim).filter(path -> !path.isEmpty()))
+                .toArray(String[]::new);
     }
 
     /**

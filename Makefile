@@ -1,5 +1,6 @@
 # LMS dev stack for Mac and Linux (HLD §4.15). Same targets as scripts/lms.ps1 on Windows.
 #   make up ENV=dev    build what changed and start everything, wait until healthy
+#                      (creates the dev JWT key secrets/jwt_private.pem the first time)
 #   make down          stop and remove containers (data kept)
 #   make ps            status and health
 #   make logs [NAME=course-service]
@@ -12,7 +13,7 @@ ENV ?= dev
 ENV_FILE := .env.$(ENV)
 COMPOSE := docker compose -p lms -f infra/compose/compose.yml --env-file $(ENV_FILE)
 
-.PHONY: up down ps logs rebuild restart reset smoke env-file
+.PHONY: up down ps logs rebuild restart reset smoke env-file jwt-key
 
 env-file:
 	@if [ ! -f $(ENV_FILE) ]; then \
@@ -21,7 +22,17 @@ env-file:
 		echo "WARNING: created $(ENV_FILE) from .env.example. Change every change-me password, then make reset and make up." >&2; \
 	fi
 
-up: env-file
+# Dev JWT signing key for identity-service (git-ignored). Readable by the container user (uid 10001).
+jwt-key:
+	@if [ ! -f secrets/jwt_private.pem ]; then \
+		mkdir -p secrets; \
+		echo "Creating the dev JWT signing key secrets/jwt_private.pem (RSA 2048, git-ignored)."; \
+		docker run --rm -v "$$(pwd)/secrets:/out" --entrypoint sh alpine/openssl -c \
+			'openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out /out/jwt_private.pem && chmod 0644 /out/jwt_private.pem' >/dev/null 2>&1 \
+			|| { echo "Could not create secrets/jwt_private.pem" >&2; exit 1; }; \
+	fi
+
+up: env-file jwt-key
 	$(COMPOSE) build
 	$(COMPOSE) up -d --wait --wait-timeout 420
 
@@ -34,7 +45,7 @@ ps: env-file
 logs: env-file
 	$(COMPOSE) logs -f --tail 200 $(NAME)
 
-rebuild: env-file
+rebuild: env-file jwt-key
 	@test -n "$(NAME)" || { echo "Usage: make rebuild NAME=<container>" >&2; exit 1; }
 	$(COMPOSE) build $(NAME)
 	$(COMPOSE) up -d --no-deps --wait --wait-timeout 300 $(NAME)

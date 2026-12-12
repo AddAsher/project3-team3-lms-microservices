@@ -13,3 +13,8 @@ management:
     export:
       otlp:
         enabled: false
+
+# ---- identity-service only ----
+# Tests load the same demo users as dev (docs/SEED_USERS.md). Kafka is off unless a test turns it on.
+spring.flyway.locations: classpath:db/migration,classpath:db/seed/dev
+lms.identity.kafka.enabled: false

@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "UserRolesChanged v1",
+  "description": "Topic lms.identity.events, record key = payload.userId, header traceparent (W3C) when the event came from a traced request.",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "schemaVersion",
+    "occurredAt",
+    "traceId",
+    "payload"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "UserRolesChanged"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "traceId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "payload": {
+      "type": "object",
+      "required": [
+        "userId",
+        "oldRoles",
+        "newRoles",
+        "changedBy"
+      ],
+      "properties": {
+        "userId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "oldRoles": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "ADMIN",
+              "TRAINER",
+              "LEARNER"
+            ]
+          }
+        },
+        "newRoles": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "ADMIN",
+              "TRAINER",
+              "LEARNER"
+            ]
+          }
+        },
+        "changedBy": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    }
+  }
+}

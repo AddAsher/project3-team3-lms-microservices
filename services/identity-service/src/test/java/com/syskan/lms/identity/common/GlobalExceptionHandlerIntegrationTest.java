@@ -4,6 +4,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.hamcrest.Matchers.containsString;
@@ -25,6 +26,15 @@ class GlobalExceptionHandlerIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.message").value("User not found"))
                 .andExpect(jsonPath("$.traceId").isString())
                 .andExpect(jsonPath("$.fieldErrors").isEmpty());
+    }
+
+    @Test
+    void apiExceptionCarriesItsFieldErrorsAndHeaders() throws Exception {
+        mockMvc.perform(get(BASE + "/api-exception-details").with(jwtWithRoles("LEARNER")))
+                .andExpect(errorResponse(423, "LOCKED_THING", BASE + "/api-exception-details"))
+                .andExpect(header().string("Retry-After", "30"))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("thing"))
+                .andExpect(jsonPath("$.fieldErrors[0].message").value("is locked"));
     }
 
     @Test
