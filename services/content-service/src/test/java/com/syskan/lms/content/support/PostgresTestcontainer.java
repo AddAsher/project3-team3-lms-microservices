@@ -1,13 +1,13 @@
-package com.syskan.lms.content;
+package com.syskan.lms.content.support;
 
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-/** Real Postgres for integration tests (P3-TST-003). Add Kafka here once listeners exist. */
+/** One real Postgres for the test run (HLD §7.1: no H2). */
 @TestConfiguration(proxyBeanMethods = false)
-public class TestcontainersConfiguration {
+public class PostgresTestcontainer {
 
     @Bean
     @ServiceConnection

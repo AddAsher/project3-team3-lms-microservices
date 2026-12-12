@@ -29,10 +29,14 @@ info:
     on `lms.content.events`; completing the last required lesson also publishes
     `CourseCompleted` (HLD §4.7). Optional lessons never affect completion.
 
-    **Error codes** used in `ErrorResponse.code`: `VALIDATION_FAILED`,
-    `UNAUTHENTICATED`, `FORBIDDEN`, `COURSE_NOT_FOUND`, `MODULE_NOT_FOUND`,
-    `LESSON_NOT_FOUND`, `COURSE_ARCHIVED`, `CONCURRENT_MODIFICATION`,
-    `PROGRESS_ALREADY_COMPLETED`.
+    **Error codes** used in `ErrorResponse.code`:
+    - shared by every service (M1's service template): `VALIDATION_FAILED`,
+      `BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`,
+      `CONFLICT`, `INTERNAL_ERROR`;
+    - content-service: `COURSE_NOT_FOUND`, `MODULE_NOT_FOUND`, `LESSON_NOT_FOUND`,
+      `COURSE_ARCHIVED`, `CONCURRENT_MODIFICATION`, `PROGRESS_ALREADY_COMPLETED`.
+
+    Request bodies reject unknown properties with 400 `BAD_REQUEST`.
   contact:
     name: M3 (content-service owner)
 
@@ -357,13 +361,16 @@ components:
 
   responses:
     ValidationFailed:
-      description: Request body or parameters are invalid (`VALIDATION_FAILED`)
+      description: |
+        Request body or parameters are invalid: `VALIDATION_FAILED` (with
+        `fieldErrors` for field rules) or `BAD_REQUEST` (malformed JSON, unknown
+        property, or an id that is not a UUID)
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
     Unauthenticated:
-      description: Missing, expired or invalid token (`UNAUTHENTICATED`)
+      description: Missing, expired or invalid token (`UNAUTHORIZED`)
       content:
         application/json:
           schema:
@@ -389,6 +396,7 @@ components:
         - `COURSE_ARCHIVED`: the course is archived, so its content is read-only;
         - `CONCURRENT_MODIFICATION`: another change won the optimistic lock, retry
           after re-reading;
+        - `CONFLICT`: the change would break a database rule;
         - `PROGRESS_ALREADY_COMPLETED`: the lesson is already completed.
       content:
         application/json:
@@ -455,8 +463,10 @@ components:
 
     CourseStatus:
       type: string
-      description: Local copy of the course status, refreshed from course events.
-      enum: [PUBLISHED, ARCHIVED]
+      description: |
+        Local copy of the course status, refreshed from course events. DRAFT
+        courses can be authored by their owner before they are published.
+      enum: [DRAFT, PUBLISHED, ARCHIVED]
 
     Module:
       type: object
@@ -638,7 +648,7 @@ components:
     ErrorResponse:
       description: Shared error body (HLD §4.8).
       type: object
-      required: [timestamp, status, code, message, path]
+      required: [timestamp, status, code, message, path, traceId, fieldErrors]
       properties:
         timestamp:
           type: string
@@ -655,9 +665,10 @@ components:
           type: string
           examples: [/api/v1/courses/3f6c1a2e-0b1d-4c3f-9a10-0a1b2c3d4e5f/modules]
         traceId:
-          type: string
+          type: [string, 'null']
         fieldErrors:
           type: array
+          description: Empty unless `code` is `VALIDATION_FAILED`.
           items:
             type: object
             required: [field, message]

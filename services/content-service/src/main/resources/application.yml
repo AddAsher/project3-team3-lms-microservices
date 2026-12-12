@@ -1,42 +1,48 @@
-# Local defaults. Real values per environment come from config-server
-# (config-repo/content-service-{profile}.yml) and environment variables. No secrets here.
+# Local defaults, following M1's service template (docs/milestones/P3_M0_service_template_milestone.md).
+# Real values per environment come from config-server and environment variables. No secrets here.
 spring:
   application:
     name: content-service
   config:
     import: optional:configserver:${CONFIG_SERVER_URL:http://localhost:8888}
   datasource:
-    url: ${CONTENT_DB_URL:jdbc:postgresql://localhost:5432/content_db}
-    username: ${CONTENT_DB_USER:content_user}
-    password: ${CONTENT_DB_PASSWORD:}
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/content_db}
+    username: ${DB_USERNAME:content_user}
+    password: ${DB_PASSWORD}
   jpa:
     open-in-view: false
     hibernate:
       ddl-auto: validate
   flyway:
+    enabled: true
     locations: classpath:db/migration
-  kafka:
-    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
-    consumer:
-      group-id: content-service
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
   security:
     oauth2:
       resourceserver:
         jwt:
-          jwk-set-uri: ${JWT_JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+          jwk-set-uri: ${JWKS_URI:http://localhost:8081/.well-known/jwks.json}
           audiences: lms-api
   lifecycle:
     timeout-per-shutdown-phase: 20s
 
 server:
-  port: 8080
+  port: ${SERVER_PORT:8083}
   shutdown: graceful
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
 
 management:
   endpoints:
     web:
       exposure:
-        include: health,prometheus
+        include: health,info,prometheus
   endpoint:
     health:
       probes:
@@ -44,16 +50,13 @@ management:
   tracing:
     sampling:
       probability: 1.0
-  opentelemetry:
-    tracing:
-      export:
-        otlp:
-          endpoint: ${OTLP_TRACES_ENDPOINT:http://localhost:4318/v1/traces}
+    export:
+      # OTLP export is off until M6 turns it on (P3-OBS-001).
+      enabled: ${TRACING_EXPORT_ENABLED:false}
 
 logging:
-  structured:
-    format:
-      console: ecs
+  pattern:
+    level: "%5p [${spring.application.name:},%X{traceId:-},%X{spanId:-},%X{requestId:-}]"
 
 app:
   seed:

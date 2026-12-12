@@ -1,11 +1,10 @@
-# Build: docker build -t lms/content-service services/content-service
-FROM eclipse-temurin:21-jdk AS build
+# Build: docker build -t lms/content-service:dev services/content-service
+FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /workspace
-COPY .mvn/ .mvn/
-COPY mvnw pom.xml ./
-RUN ./mvnw -q -B dependency:go-offline
+COPY pom.xml ./
+RUN mvn -q -B dependency:go-offline
 COPY src/ src/
-RUN ./mvnw -q -B package -DskipTests \
+RUN mvn -q -B package -DskipTests \
  && java -Djarmode=tools -jar target/content-service-*.jar extract --layers --launcher --destination extracted
 
 FROM eclipse-temurin:21-jre
@@ -16,7 +15,7 @@ COPY --from=build /workspace/extracted/spring-boot-loader/ ./
 COPY --from=build /workspace/extracted/snapshot-dependencies/ ./
 COPY --from=build /workspace/extracted/application/ ./
 USER app
-EXPOSE 8080
+EXPOSE 8083
+# The runtime image has no curl or wget, so the healthcheck lives in compose (M1).
 # Low DNS cache so requests spread across compose replicas (ASSUMPTIONS D-04).
-ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75 -Dsun.net.inetaddr.ttl=10"
-ENTRYPOINT ["java", "org.springframework.boot.loader.launch.JarLauncher"]
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-Dsun.net.inetaddr.ttl=10", "org.springframework.boot.loader.launch.JarLauncher"]

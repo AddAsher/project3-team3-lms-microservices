@@ -1,34 +1,28 @@
 package com.syskan.lms.content;
 
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.syskan.lms.content.support.AbstractIntegrationTest;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.micrometer.metrics.test.autoconfigure.AutoConfigureMetrics;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Import;
-import org.springframework.test.web.servlet.MockMvc;
 
-/** Starts the full context on a real Postgres: Flyway baseline applies and security is wired. */
-@SpringBootTest(properties = {
-    "spring.cloud.config.enabled=false",
-    "management.tracing.sampling.probability=0"
-})
-@AutoConfigureMockMvc
+/** The service starts on real Postgres, migrations apply, and only public endpoints skip auth. */
 @AutoConfigureMetrics
-@Import(TestcontainersConfiguration.class)
-class ContentServiceSmokeTest {
-
-    @Autowired
-    MockMvc mvc;
+class ContentServiceSmokeTest extends AbstractIntegrationTest {
 
     @Test
-    void healthIsPublicAndUp() throws Exception {
-        mvc.perform(get("/actuator/health"))
+    void flywayAppliedAllMigrations() {
+        Integer applied = jdbc.queryForObject(
+                "SELECT count(*) FROM flyway_schema_history WHERE success AND version IN ('1', '2')", Integer.class);
+        assertThat(applied).isEqualTo(2);
+    }
+
+    @Test
+    void readinessIsPublicAndUp() throws Exception {
+        mvc.perform(get("/actuator/health/readiness"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value("UP"));
     }
@@ -39,16 +33,18 @@ class ContentServiceSmokeTest {
     }
 
     @Test
-    void apiRequiresToken() throws Exception {
-        mvc.perform(get("/api/v1/courses/00000000-0000-0000-0000-000000000001/content"))
-            .andExpect(status().isUnauthorized());
+    void apiDocsArePublicAndDeclareBearerAuth() throws Exception {
+        mvc.perform(get("/v3/api-docs"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"));
     }
 
     @Test
-    void apiAcceptsValidToken() throws Exception {
-        // No controllers yet, so an authenticated request reaches MVC and gets 404, not 401.
-        mvc.perform(get("/api/v1/courses/00000000-0000-0000-0000-000000000001/content")
-                .with(jwt().jwt(j -> j.claim("roles", java.util.List.of("LEARNER")))))
-            .andExpect(status().isNotFound());
+    void apiWithoutTokenIs401Json() throws Exception {
+        mvc.perform(get("/api/v1/courses/00000000-0000-0000-0000-000000000001/content"))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
+            .andExpect(jsonPath("$.path").value("/api/v1/courses/00000000-0000-0000-0000-000000000001/content"))
+            .andExpect(jsonPath("$.traceId").hasJsonPath());
     }
 }
