@@ -42,18 +42,18 @@ Status: agreed at the Day 1 architecture workshop (Sprint 1, D1).
   - Each service runs its own Flyway migrations.
   - No query joins across databases.
 
-## D-03 Branching: trunk-based, `main` only
+## D-03 Branching: main + dev + one module branch per member
 
 - **Decision:**
-  - No long-lived `develop` branch.
-  - Short-lived branches off `main`, merged within 1–2 days: `feature/P3-<story-id>-<slug>`, for example `feature/P3-ID-001-login`, and `fix/P3-<id>-<slug>`.
-  - Squash merge.
-  - Protect `main`: PR only, 1 approval, code-owner review, CI must pass, no force-push.
-  - Tags: `v0.1.0` at the end of Sprint 1 and `v1.0.0` at the end of Sprint 2.
-- **Why:** With 10 days and 6 people, a second integration branch adds merge work and makes integration problems show up later.
-- **Effect on CI/CD:**
-  - A merge to `main` deploys to **dev**. (The HLD deploys on push to `develop`.)
-  - A `v*` tag deploys to **stage**, then to **prod-like** after manual approval.
+  - `main` is the stable, demo-ready build. It is updated from `dev` at the end of each sprint and tagged (`v0.1.0` after Sprint 1, `v1.0.0` after Sprint 2).
+  - `dev` is the integration branch and the repo's default branch. Everyone pulls from it.
+  - Each member has one long-lived branch: `module/m1-identity`, `module/m2-course`, `module/m3-content`, `module/m4-enrolment-assessment`, `module/m5-review`, `module/m6-notification`.
+  - Members pull `dev` into their branch every morning. Their work is merged into `dev` by the integration lead (M1) using merge commits.
+  - Nobody pushes directly to `dev` or `main`.
+- **Why:**
+  - This is the workflow the team already used in P2.
+  - Pulling and merging daily keeps conflicts small, especially in shared files: `compose.yml`, gateway routes, `config-repo/` and `contracts/`.
+  - Keeping `main` separate means a stable build is always available for the demo.
 
 ## D-04 Service discovery: no Eureka
 
