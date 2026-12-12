@@ -1,0 +1,15 @@
+# Test profile (activated by AbstractIntegrationTest). The datasource comes from the
+# Testcontainers Postgres container (@ServiceConnection), so no DB settings are needed here.
+
+spring:
+  cloud:
+    config:
+      # No config server in tests. AbstractIntegrationTest also sets this as a test property,
+      # because the config-server import is resolved before this profile file is read.
+      enabled: false
+
+management:
+  tracing:
+    export:
+      otlp:
+        enabled: false
