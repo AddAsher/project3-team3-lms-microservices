@@ -21,6 +21,7 @@ Status: agreed at the Day 1 architecture workshop (Sprint 1, D1).
 ## D-01 Framework versions: Spring Boot 4.1.x, not 3.5.x
 
 - **Decision:** Java 21, Spring Boot 4.1.x, the Spring Cloud release train that matches it (check on start.spring.io), and Spring AI 2.0.x. All services use the same versions through the Spring Boot parent POM and the Spring Cloud BOM.
+- Compiled for Java 21 (`release 21`); builds on JDK 21 or 25.
 - **Why:**
   - The HLD names Spring Boot 3.5.x, but open-source support for 3.5 ended on June 30, 2026, and 3.5 no longer gets security patches.
   - Spring AI 2.0 requires Boot 4.
@@ -93,6 +94,23 @@ Status: agreed at the Day 1 architecture workshop (Sprint 1, D1).
 
 - **Service names:** `identity-service`, `course-service`, `content-service`, `enrolment-assessment-service`, `review-service`, `notification-reporting-service`, plus `api-gateway` and `config-server`.
 - **Spelling:** "enrolment" everywhere: code, URLs, topics, tables. This matches the API paths, events and schema in the HLD. Do not mix it with "enrollment".
+- **Package root:** `com.syskan.lms.<service>`, where `<service>` is `identity`, `course`, `content`, `enrolment`, `review` or `notification` (the HLD's naming).
+- **Ports:** each service uses the same port everywhere: locally, in Docker and in docs.
+
+| Service | Port |
+|---|---|
+| api-gateway | 8080 |
+| identity-service | 8081 |
+| course-service | 8082 |
+| content-service | 8083 |
+| enrolment-assessment-service | 8084 |
+| review-service | 8085 |
+| notification-reporting-service | 8086 |
+| config-server | 8888 |
+| PostgreSQL | 5432 |
+| Kafka | 9092 |
+| Redis | 6379 |
+
 - **Layout:** the HLD's layout plus the guidelines' `platform/` and `contracts/` folders:
 
 ```
