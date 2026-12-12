@@ -24,7 +24,7 @@ You need JDK 21 or 25. Run these from `services\identity-service`.
 **Option B: against your own Postgres** (database `identity_db`, user `identity_user`):
 
 ```powershell
-$env:DB_PASSWORD = "<identity_user password>"
+$env:LMS_DB_PASSWORD = "<identity_user password>"
 .\mvnw.cmd spring-boot:run
 ```
 
@@ -33,9 +33,9 @@ The config server is optional: if nothing answers on port 8888 the service start
 | Variable | Default |
 |---|---|
 | `SERVER_PORT` | `8081` |
-| `DB_URL` | `jdbc:postgresql://localhost:5432/identity_db` |
-| `DB_USERNAME` | `identity_user` |
-| `DB_PASSWORD` | none (required) |
+| `LMS_DB_URL` | `jdbc:postgresql://localhost:5432/identity_db` |
+| `LMS_DB_USERNAME` | `identity_user` |
+| `LMS_DB_PASSWORD` | none (required) |
 | `CONFIG_SERVER_URL` | `http://localhost:8888` |
 | `JWKS_URI` | `http://localhost:8081/.well-known/jwks.json` |
 | `OTLP_TRACING_ENABLED` | `false` |

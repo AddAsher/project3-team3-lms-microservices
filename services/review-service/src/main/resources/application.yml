@@ -1,5 +1,5 @@
 # Local defaults. Per-environment values come from config-server (config-repo/review-service-<profile>.yml).
-# Secrets are never written here: DB_PASSWORD has no default on purpose.
+# Secrets are never written here: LMS_DB_PASSWORD has no default on purpose.
 
 spring:
   application:
@@ -8,9 +8,9 @@ spring:
     # "optional:" lets the service start when config-server is not running.
     import: optional:configserver:${CONFIG_SERVER_URL:http://localhost:8888}
   datasource:
-    url: ${DB_URL:jdbc:postgresql://localhost:5432/review_db}
-    username: ${DB_USERNAME:review_user}
-    password: ${DB_PASSWORD}
+    url: ${LMS_DB_URL:jdbc:postgresql://localhost:5432/review_db}
+    username: ${LMS_DB_USERNAME:review_user}
+    password: ${LMS_DB_PASSWORD}
   jpa:
     open-in-view: false
     hibernate:
