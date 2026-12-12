@@ -58,12 +58,12 @@ Status: agreed at the Day 1 architecture workshop (Sprint 1, D1).
 
 ## D-04 Service discovery: no Eureka
 
-- **Decision:** Services find each other by Docker Compose DNS names, for example `http://course-service:8080`. We do not build a `discovery-server`.
+- **Decision:** Services find each other by Docker Compose DNS names, for example `http://course-service:8082`. We do not build a `discovery-server`.
 - **Why:**
   - Compose already provides DNS.
   - Eureka would be one more service to run and keep healthy.
   - The planned production target, Kubernetes, has its own service discovery.
-- **Note:** When a service runs as several replicas, Docker DNS returns all of their addresses. Set the JVM DNS cache time (`networkaddress.cache.ttl`) low so requests spread across replicas.
+- **Note:** When a service runs as several replicas, Docker DNS returns all of their addresses. Set the JVM DNS cache time (`networkaddress.cache.ttl`) low so requests spread across replicas. Every Dockerfile sets it to **5 seconds** through `/app/dns.java.security`, loaded with `-Djava.security.properties`.
 
 ## D-05 Observability: one Grafana stack; ELK optional
 
@@ -185,3 +185,26 @@ The workbook assigns most platform work to M1. Following the guidelines, it is s
 - Kafka runs in KRaft mode with a single broker in dev and stage.
 - RS256 JWTs with JWKS published by identity-service. Access tokens last 15 minutes, refresh tokens 7 days.
 - If Sprint 2 slips, cut in the workbook's order, with ELK cut first (see D-05).
+
+## D-14 Token issuer and audience
+
+- **Decision:**
+  - identity-service issues tokens with **`iss = lms-identity`** and **`aud = ["lms-api"]`**.
+  - **Every service checks both**, as well as the signature (JWKS from identity-service) and expiry. A token from another issuer, or meant for another audience, gets 401. The gateway does the same check from milestone M3.
+  - The values come from `JWT_ISSUER` and `JWT_AUDIENCE` (defaults `lms-identity` and `lms-api`), set in `.env.dev` and in `config-repo/application.yml`.
+- **Why:**
+  - HLD §4.9 lists `iss` and `aud` as token claims. Checking them stops a token signed for some other purpose (a future second issuer, a test tool) from being accepted just because the signature is valid.
+  - The services build their own `JwtDecoder` (JWKS + default validators + issuer + audience) instead of using `issuer-uri`, which needs an OpenID discovery endpoint that identity-service won't have.
+
+## D-15 Local stack
+
+- **Decision:**
+  - **One compose file for dev**, `infra/compose/compose.yml`: Postgres (six databases), Kafka, Redis, config-server, the six services and the gateway, on the `lms-net` network. Secrets and connection settings come from `.env.dev` (git-ignored, copied from `.env.example`).
+  - **`scripts/lms.ps1` is the main command** (`up`, `down`, `ps`, `logs`, `rebuild`, `restart`, `reset`). The root `Makefile` has the same targets for Mac and Linux (`make up ENV=dev`).
+  - **Observability** (team member M6) goes in its own file, `infra/compose/compose.observability.yml`, and **ELK** in another file later. Both are added with an extra `-f`; `compose.yml` stays the base.
+  - **Kafka auto topic creation is off.** A one-shot `kafka-init` container runs `infra/kafka/create-topics.sh`, which creates every HLD §4.7 topic and its `.DLT` (3 partitions, replication factor 1). Services that use Kafka start only after it exits successfully. A new topic is added to that script, never created by a producer on first use.
+  - Ports: services and the gateway are published on the host for debugging; Postgres, Kafka (9094), Redis and config-server only on `127.0.0.1`.
+- **Why:**
+  - One command that works the same for everyone removes "works on my machine" problems before the demo.
+  - Separate files keep the base stack small enough for a 16 GB laptop; the heavy stacks are added only when needed.
+  - With auto-create off, a typo in a topic name fails loudly instead of silently creating a topic nobody consumes, and partition counts are the ones in the HLD, not the broker default.
