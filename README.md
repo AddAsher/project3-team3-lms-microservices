@@ -4,7 +4,7 @@ Revature Project 3: converting the P2 LMS modular monolith into independently de
 
 - Design: [`docs/`](docs/) (HLD/LLD, backlog workbook)
 - **Assumptions and design decisions: [`docs/ASSUMPTIONS.md`](docs/ASSUMPTIONS.md)** — read this first; it resolves conflicts between the provided documents.
-- Architecture decision records: [`docs/adr/`](docs/adr/)
+- Architecture decision records: [`docs/adr/`](docs/adr/) 
 
 ## Services
 
