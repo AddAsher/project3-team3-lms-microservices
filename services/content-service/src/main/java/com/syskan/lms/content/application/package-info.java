@@ -1,4 +1,4 @@
 /**
- * Application services (use cases) and transaction boundaries.
+ * Use cases and transaction boundaries: authoring, reordering, recording progress.
  */
 package com.syskan.lms.content.application;

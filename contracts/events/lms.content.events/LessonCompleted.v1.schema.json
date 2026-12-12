@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "lms.content.events/LessonCompleted.v1.schema.json",
+  "title": "LessonCompleted v1 (payload)",
+  "description": "Published by content-service on lms.content.events, key = learnerId, when a learner completes a lesson for the first time. Sent inside the standard envelope (HLD §4.7: eventId, eventType, schemaVersion, occurredAt, traceId, payload). Draft for review by event-contract owners.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["learnerId", "courseId", "moduleId", "lessonId", "required", "completedAt"],
+  "properties": {
+    "learnerId": { "type": "string", "format": "uuid" },
+    "courseId": { "type": "string", "format": "uuid" },
+    "moduleId": { "type": "string", "format": "uuid" },
+    "lessonId": { "type": "string", "format": "uuid" },
+    "required": {
+      "type": "boolean",
+      "description": "Whether the lesson counts towards course completion."
+    },
+    "completedAt": { "type": "string", "format": "date-time" }
+  }
+}

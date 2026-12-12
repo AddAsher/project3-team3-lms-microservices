@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "lms.content.events/CourseCompleted.v1.schema.json",
+  "title": "CourseCompleted v1 (payload)",
+  "description": "Published by content-service on lms.content.events, key = learnerId, when a learner completes the last required lesson of a course. If required lessons are added later and the learner completes them, it is published again. Sent inside the standard envelope (HLD §4.7). Draft for review by event-contract owners.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["learnerId", "courseId", "requiredLessons", "completedAt"],
+  "properties": {
+    "learnerId": { "type": "string", "format": "uuid" },
+    "courseId": { "type": "string", "format": "uuid" },
+    "requiredLessons": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Number of required lessons in the course at the time of completion."
+    },
+    "completedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the last required lesson was completed."
+    }
+  }
+}

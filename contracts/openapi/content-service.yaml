@@ -1,0 +1,758 @@
+openapi: 3.1.0
+info:
+  title: LMS content-service API
+  version: 0.2.0
+  summary: Modules, lessons, lesson progress and course completion.
+  description: |
+    Owns the learning content of a course (modules and ordered lessons) and each
+    learner's progress through it (HLD §3.3, FR-009, FR-010, backlog P3-CN-001).
+
+    **Extracted from the P2 monolith's M3 module.** Paths, request bodies and
+    response fields match P2's ContentController and ProgressController
+    (P2-BE-006, P2-BE-009), so the P2 frontend works unchanged. Differences from
+    P2: ids are UUIDs; the error body is the P3 shared one (HLD §4.8), with
+    `fieldErrors` as a list; additions are marked "New in P3".
+
+    All paths are the public paths routed by api-gateway. The service also checks
+    the JWT itself (HLD §3.4, defence in depth).
+
+    **Ordering.** Positions are 1..n with no gaps, per course (modules) and per
+    module (lessons). New items go at the end. A reorder lists every item's id in
+    the new order. Deleting closes the gap.
+
+    **Deleting** is soft: the row is kept, hidden, so learners' progress history
+    stays. Deleted modules and lessons return 404.
+
+    **Who may do what** (P2 rules):
+    - Change content: an ADMIN, or the TRAINER who owns the course. A trainer gets
+      403 `NOT_COURSE_OWNER` for another trainer's course and for a course that
+      doesn't exist; an admin gets 404 `COURSE_NOT_FOUND`. Archived courses are
+      read-only: 409 `COURSE_ARCHIVED` (new in P3).
+    - Read content: any TRAINER or ADMIN; a LEARNER only with a CONFIRMED or
+      COMPLETED enrolment (403 `ACTIVE_ENROLLMENT_REQUIRED`).
+    - Progress: a LEARNER with such an enrolment, for their own progress only.
+
+    **Progress** (P2 rules): any status can be set at any time. `completedAt` is
+    set when a lesson becomes COMPLETED, kept if it is completed again, cleared if
+    the learner moves it back. The completion percentage is completed required
+    lessons / required lessons, rounded down; 0 when there are none. Optional
+    lessons never count.
+
+    **Events** (new in P3): each time a lesson becomes COMPLETED, `LessonCompleted`
+    is published on `lms.content.events`; when that completes every required
+    lesson, `CourseCompleted` is published too (schemas in contracts/events/).
+
+    **Error codes** in `ErrorResponse.code`:
+    - shared by every service: `VALIDATION_FAILED`, `BAD_REQUEST`, `UNAUTHORIZED`,
+      `FORBIDDEN`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `CONFLICT`,
+      `CONCURRENT_MODIFICATION`, `INTERNAL_ERROR`;
+    - content-service: `NOT_COURSE_OWNER`, `ACTIVE_ENROLLMENT_REQUIRED`,
+      `INVALID_ORDER`, `COURSE_NOT_FOUND`, `MODULE_NOT_FOUND`, `LESSON_NOT_FOUND`,
+      `COURSE_ARCHIVED`.
+  contact:
+    name: M3 (content-service owner)
+
+servers:
+  - url: /
+    description: Through api-gateway (same origin as the SPA)
+
+tags:
+  - name: Content
+    description: Modules and lessons (FR-009, P2-BE-006)
+  - name: Progress
+    description: Lesson progress and course completion (FR-010, P2-BE-009)
+
+security:
+  - bearerAuth: []
+
+paths:
+  /api/v1/courses/{courseId}/modules:
+    parameters:
+      - $ref: '#/components/parameters/CourseId'
+    get:
+      tags: [Content]
+      operationId: getCourseContent
+      summary: The course outline
+      description: |
+        Every module in order, each with its lessons in order. Not paginated: the
+        learner page and the editor always show the whole course.
+
+        Roles: any TRAINER or ADMIN; LEARNER with an active enrolment.
+      responses:
+        '200':
+          description: Modules in position order
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Module'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      tags: [Content]
+      operationId: addModule
+      summary: Add a module at the end of the course
+      description: 'Roles: owning TRAINER or ADMIN.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModuleRequest'
+      responses:
+        '201':
+          description: Module created (with no lessons)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Module'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/v1/courses/{courseId}/modules/order:
+    parameters:
+      - $ref: '#/components/parameters/CourseId'
+    put:
+      tags: [Content]
+      operationId: reorderModules
+      summary: Put the course's modules in a new order
+      description: |
+        `ids` must list every module of the course exactly once (400
+        `INVALID_ORDER` otherwise). Returns the outline in the new order.
+
+        Roles: owning TRAINER or ADMIN.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReorderRequest'
+      responses:
+        '200':
+          description: Outline in the new order
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Module'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/v1/modules/{moduleId}:
+    parameters:
+      - $ref: '#/components/parameters/ModuleId'
+    put:
+      tags: [Content]
+      operationId: updateModule
+      summary: Rename a module or change its description
+      description: 'Roles: owning TRAINER or ADMIN.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModuleRequest'
+      responses:
+        '200':
+          description: The module with its lessons
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Module'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    delete:
+      tags: [Content]
+      operationId: deleteModule
+      summary: Delete a module and its lessons
+      description: |
+        Soft delete; the remaining modules are renumbered.
+
+        Roles: owning TRAINER or ADMIN.
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/v1/modules/{moduleId}/lessons:
+    parameters:
+      - $ref: '#/components/parameters/ModuleId'
+    post:
+      tags: [Content]
+      operationId: addLesson
+      summary: Add a lesson at the end of a module
+      description: 'Roles: owning TRAINER or ADMIN.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LessonRequest'
+      responses:
+        '201':
+          description: Lesson created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Lesson'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/v1/modules/{moduleId}/lessons/order:
+    parameters:
+      - $ref: '#/components/parameters/ModuleId'
+    put:
+      tags: [Content]
+      operationId: reorderLessons
+      summary: Put a module's lessons in a new order
+      description: |
+        `ids` must list every lesson of the module exactly once (400
+        `INVALID_ORDER` otherwise).
+
+        Roles: owning TRAINER or ADMIN.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReorderRequest'
+      responses:
+        '200':
+          description: The module's lessons in the new order
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Lesson'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/v1/lessons/{lessonId}:
+    parameters:
+      - $ref: '#/components/parameters/LessonId'
+    get:
+      tags: [Content]
+      operationId: getLesson
+      summary: One lesson, with its course and text
+      description: |
+        New in P3. Used by enrolment-assessment-service for AI quiz drafting
+        (HLD §4.10): it forwards the trainer's JWT, so the read rules apply and no
+        service credentials are needed. It caps the text at 8,000 characters.
+
+        Roles: any TRAINER or ADMIN; LEARNER with an active enrolment.
+      responses:
+        '200':
+          description: The lesson
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LessonDetail'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    put:
+      tags: [Content]
+      operationId: updateLesson
+      summary: Edit a lesson
+      description: |
+        Replaces every editable field (same body as adding).
+
+        Roles: owning TRAINER or ADMIN.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LessonRequest'
+      responses:
+        '200':
+          description: The updated lesson
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Lesson'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+    delete:
+      tags: [Content]
+      operationId: deleteLesson
+      summary: Delete a lesson
+      description: |
+        Soft delete; the module's remaining lessons are renumbered.
+
+        Roles: owning TRAINER or ADMIN.
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/v1/lessons/{lessonId}/progress:
+    parameters:
+      - $ref: '#/components/parameters/LessonId'
+    put:
+      tags: [Progress]
+      operationId: updateProgress
+      summary: Set the caller's status on a lesson
+      description: |
+        The learner is the JWT `sub`, never taken from the URL or body. Creates the
+        progress row the first time; any status may be set.
+
+        Roles: LEARNER with an active enrolment in the lesson's course.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProgressRequest'
+      responses:
+        '200':
+          description: The lesson's progress, and the course completion after the change
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProgressUpdate'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/v1/courses/{courseId}/progress:
+    parameters:
+      - $ref: '#/components/parameters/CourseId'
+    get:
+      tags: [Progress]
+      operationId: getCourseProgress
+      summary: The caller's progress in a course
+      description: |
+        The completion percentage plus a row for every lesson the learner has
+        started (lessons with no row are NOT_STARTED), in outline order.
+
+        Roles: LEARNER with an active enrolment.
+      responses:
+        '200':
+          description: The caller's progress
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourseProgress'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: RS256 access token from identity-service (HLD §4.9).
+
+  parameters:
+    CourseId:
+      name: courseId
+      in: path
+      required: true
+      description: Course id (owned by course-service)
+      schema:
+        type: string
+        format: uuid
+    ModuleId:
+      name: moduleId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    LessonId:
+      name: lessonId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    BadRequest:
+      description: |
+        `VALIDATION_FAILED` (field rules; see `fieldErrors`), `INVALID_ORDER`, or
+        `BAD_REQUEST` (malformed JSON, unknown property or enum value, an id that
+        is not a UUID)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthenticated:
+      description: Missing, expired or invalid token (`UNAUTHORIZED`)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Forbidden:
+      description: |
+        `FORBIDDEN` (wrong role), `NOT_COURSE_OWNER` or `ACTIVE_ENROLLMENT_REQUIRED`
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: |
+        `COURSE_NOT_FOUND`, `MODULE_NOT_FOUND` or `LESSON_NOT_FOUND` (also for
+        deleted modules and lessons)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Conflict:
+      description: |
+        `COURSE_ARCHIVED` (content of an archived course is read-only),
+        `CONCURRENT_MODIFICATION` (another change won; re-read and retry) or
+        `CONFLICT` (the change would break a database rule)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+  schemas:
+    ModuleRequest:
+      type: object
+      additionalProperties: false
+      required: [title]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Trimmed before saving. Blank gives "Module title is required".
+          examples: [Java Basics]
+        description:
+          type: [string, 'null']
+          maxLength: 2000
+
+    LessonType:
+      type: string
+      enum: [VIDEO, ARTICLE, PDF, LINK]
+
+    LessonRequest:
+      type: object
+      additionalProperties: false
+      required: [title, lessonType, resourceUrl]
+      description: Same rules as the frontend's validateLesson.
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Trimmed before saving.
+        lessonType:
+          $ref: '#/components/schemas/LessonType'
+        resourceUrl:
+          type: string
+          maxLength: 1000
+          pattern: '^[hH][tT][tT][pP][sS]?://\S+$'
+          description: "Must start with http:// or https:// (blocks javascript: links)."
+        durationMinutes:
+          type: [integer, 'null']
+          minimum: 1
+        description:
+          type: [string, 'null']
+          maxLength: 2000
+        required:
+          type: [boolean, 'null']
+          default: true
+          description: Lessons are required unless this is false.
+        bodyText:
+          type: [string, 'null']
+          maxLength: 50000
+          description: New in P3. Lesson text used for AI quiz drafting.
+
+    ReorderRequest:
+      type: object
+      additionalProperties: false
+      required: [ids]
+      properties:
+        ids:
+          type: array
+          minItems: 1
+          description: Every item's id, in the new order. The first becomes position 1.
+          items:
+            type: string
+            format: uuid
+
+    ProgressStatus:
+      type: string
+      enum: [NOT_STARTED, IN_PROGRESS, COMPLETED]
+
+    ProgressRequest:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          $ref: '#/components/schemas/ProgressStatus'
+
+    Lesson:
+      type: object
+      required: [id, moduleId, title, lessonType, resourceUrl, position, required]
+      properties:
+        id:
+          type: string
+          format: uuid
+        moduleId:
+          type: string
+          format: uuid
+        title:
+          type: string
+        lessonType:
+          $ref: '#/components/schemas/LessonType'
+        description:
+          type: [string, 'null']
+        resourceUrl:
+          type: string
+        durationMinutes:
+          type: [integer, 'null']
+        position:
+          type: integer
+          minimum: 1
+        required:
+          type: boolean
+
+    LessonDetail:
+      description: A Lesson plus its course and text.
+      allOf:
+        - $ref: '#/components/schemas/Lesson'
+        - type: object
+          required: [courseId]
+          properties:
+            courseId:
+              type: string
+              format: uuid
+            bodyText:
+              type: [string, 'null']
+
+    Module:
+      type: object
+      required: [id, courseId, title, position, lessons]
+      properties:
+        id:
+          type: string
+          format: uuid
+        courseId:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type: [string, 'null']
+        position:
+          type: integer
+          minimum: 1
+        lessons:
+          type: array
+          description: Ordered by position.
+          items:
+            $ref: '#/components/schemas/Lesson'
+
+    LessonProgress:
+      type: object
+      required: [lessonId, learnerId, status]
+      properties:
+        lessonId:
+          type: string
+          format: uuid
+        learnerId:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/ProgressStatus'
+        completedAt:
+          type: [string, 'null']
+          format: date-time
+
+    CourseCompletion:
+      type: object
+      description: New in P3.
+      required: [courseId, requiredLessons, completedRequiredLessons, percentComplete, courseCompleted]
+      properties:
+        courseId:
+          type: string
+          format: uuid
+        requiredLessons:
+          type: integer
+          minimum: 0
+        completedRequiredLessons:
+          type: integer
+          minimum: 0
+        percentComplete:
+          type: integer
+          minimum: 0
+          maximum: 100
+        courseCompleted:
+          type: boolean
+          description: True when every required lesson is completed; false when there are none.
+        completedAt:
+          type: [string, 'null']
+          format: date-time
+          description: When the last required lesson was completed; null until the course is complete.
+
+    ProgressUpdate:
+      description: P2's LessonProgress, plus the course completion after the change (new in P3).
+      allOf:
+        - $ref: '#/components/schemas/LessonProgress'
+        - type: object
+          required: [course]
+          properties:
+            course:
+              $ref: '#/components/schemas/CourseCompletion'
+
+    CourseProgress:
+      type: object
+      required: [courseId, learnerId, completionPercent, lessons, requiredLessons, completedRequiredLessons,
+        courseCompleted]
+      properties:
+        courseId:
+          type: string
+          format: uuid
+        learnerId:
+          type: string
+          format: uuid
+        completionPercent:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: Completed required lessons / required lessons, rounded down; 0 when there are none.
+        lessons:
+          type: array
+          description: A row for every lesson the learner has started, in outline order.
+          items:
+            $ref: '#/components/schemas/LessonProgress'
+        requiredLessons:
+          type: integer
+          description: New in P3.
+        completedRequiredLessons:
+          type: integer
+          description: New in P3.
+        courseCompleted:
+          type: boolean
+          description: New in P3.
+        completedAt:
+          type: [string, 'null']
+          format: date-time
+          description: New in P3.
+
+    ErrorResponse:
+      description: Shared error body (HLD §4.8).
+      type: object
+      required: [timestamp, status, code, message, path, traceId, fieldErrors]
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        status:
+          type: integer
+        code:
+          type: string
+          examples: [VALIDATION_FAILED]
+        message:
+          type: string
+        path:
+          type: string
+        traceId:
+          type: [string, 'null']
+        fieldErrors:
+          type: array
+          description: Empty unless `code` is `VALIDATION_FAILED`.
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field:
+                type: string
+              message:
+                type: string
