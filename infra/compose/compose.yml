@@ -1,0 +1,298 @@
+# LMS dev stack (P3-PLT-005, ASSUMPTIONS D-15). One command: .\scripts\lms.ps1 up  (or: make up ENV=dev)
+# Raw form, from the repo root:
+#   docker compose -p lms -f infra/compose/compose.yml --env-file .env.dev up -d --wait
+#
+# Start order (each step waits for the previous one's healthcheck):
+#   postgres, kafka, redis, config-server -> kafka-init (creates topics, then exits 0)
+#   -> the six services -> (api-gateway only needs config-server and redis)
+#
+# Later stacks go in their own files, added with another -f; they are not part of this file:
+#   - observability (Prometheus, Grafana, Loki, Tempo; team member M6): infra/compose/compose.observability.yml
+#   - ELK (stage only, cut first if Sprint 2 slips; D-05): its own file later
+#
+# Connection settings and secrets come from .env.dev (never committed; copy .env.example).
+# Behaviour settings come from config-repo/ through config-server (D-09).
+
+name: lms
+
+# ---- Shared settings ------------------------------------------------------------------------
+x-java-service: &java-service
+  restart: unless-stopped
+  stop_grace_period: 25s
+  mem_limit: 768m
+  networks: [lms-net]
+
+# Each Java app checks /actuator/health/readiness on its own port ($$ = a literal $ for the shell).
+x-java-healthcheck: &java-healthcheck
+  interval: 15s
+  timeout: 3s
+  retries: 5
+  start_period: 180s
+  start_interval: 3s
+
+x-service-environment: &service-environment
+  SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+  CONFIG_SERVER_URL: http://config-server:8888
+  JWKS_URI: http://identity-service:8081/.well-known/jwks.json
+  JWT_ISSUER: ${JWT_ISSUER:-lms-identity}
+  JWT_AUDIENCE: ${JWT_AUDIENCE:-lms-api}
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+
+x-service-depends-on: &service-depends-on
+  postgres:
+    condition: service_healthy
+  kafka:
+    condition: service_healthy
+  kafka-init:
+    condition: service_completed_successfully
+  config-server:
+    condition: service_healthy
+
+services:
+
+  # ---- Infrastructure -----------------------------------------------------------------------
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    stop_grace_period: 25s
+    mem_limit: 512m
+    networks: [lms-net]
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Set POSTGRES_ADMIN_PASSWORD in .env.dev}
+      # Read by infra/db/init/01-create-databases.sh on the first start (empty volume) only.
+      IDENTITY_DB_PASSWORD: ${IDENTITY_DB_PASSWORD:?Set IDENTITY_DB_PASSWORD in .env.dev}
+      COURSE_DB_PASSWORD: ${COURSE_DB_PASSWORD:?Set COURSE_DB_PASSWORD in .env.dev}
+      CONTENT_DB_PASSWORD: ${CONTENT_DB_PASSWORD:?Set CONTENT_DB_PASSWORD in .env.dev}
+      ENROLMENT_DB_PASSWORD: ${ENROLMENT_DB_PASSWORD:?Set ENROLMENT_DB_PASSWORD in .env.dev}
+      REVIEW_DB_PASSWORD: ${REVIEW_DB_PASSWORD:?Set REVIEW_DB_PASSWORD in .env.dev}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?Set NOTIFICATION_DB_PASSWORD in .env.dev}
+    volumes:
+      # Postgres 18 images keep data under /var/lib/postgresql/<major>/docker.
+      - pgdata:/var/lib/postgresql
+      - ../db/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      # Host side only; containers always use postgres:5432. Change it if a local Postgres already uses 5432.
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+
+  kafka:
+    image: apache/kafka:4.4.0
+    restart: unless-stopped
+    stop_grace_period: 25s
+    mem_limit: 1g
+    networks: [lms-net]
+    environment:
+      # Single broker in KRaft mode (no ZooKeeper), D-13.
+      # Fixed id (from kafka-storage.sh random-uuid) so the kafkadata volume is reused across restarts.
+      CLUSTER_ID: WRRQAoA0T1qVr52q9D2LFA
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      # INTERNAL kafka:9092 for containers; EXTERNAL localhost:9094 for tools and IDE runs on the host.
+      KAFKA_LISTENERS: INTERNAL://:9092,EXTERNAL://:9094,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      # Topics are created only by kafka-init (infra/kafka/create-topics.sh), never on first use.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    volumes:
+      - kafkadata:/var/lib/kafka/data
+    ports:
+      - "127.0.0.1:9094:9094"
+    healthcheck:
+      test: ["CMD-SHELL", "KAFKA_HEAP_OPTS='-Xmx64m' /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 20s
+      retries: 10
+      start_period: 60s
+      start_interval: 5s
+
+  # One-shot: creates every HLD §4.7 topic and its .DLT, then exits 0. Services that use Kafka wait for it.
+  kafka-init:
+    image: apache/kafka:4.4.0
+    restart: "no"
+    mem_limit: 768m
+    networks: [lms-net]
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      TOPIC_PARTITIONS: 3
+      TOPIC_REPLICATION_FACTOR: 1
+    volumes:
+      - ../kafka:/scripts:ro
+    entrypoint: ["/bin/bash", "/scripts/create-topics.sh"]
+
+  redis:
+    image: redis:8.12.2-alpine
+    restart: unless-stopped
+    stop_grace_period: 25s
+    mem_limit: 256m
+    networks: [lms-net]
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  config-server:
+    <<: *java-service
+    image: lms/config-server:dev
+    build: ../../platform/config-server
+    environment:
+      CONFIG_REPO_PATH: file:/config-repo
+    volumes:
+      - ../../config-repo:/config-repo:ro
+    ports:
+      - "127.0.0.1:8888:8888"
+    healthcheck:
+      <<: *java-healthcheck
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8888/actuator/health/readiness || exit 1"]
+
+  # ---- Services -----------------------------------------------------------------------------
+  identity-service:
+    <<: *java-service
+    image: lms/identity-service:dev
+    build: ../../services/identity-service
+    environment:
+      <<: *service-environment
+      DB_URL: jdbc:postgresql://postgres:5432/identity_db
+      DB_USERNAME: identity_user
+      DB_PASSWORD: ${IDENTITY_DB_PASSWORD}
+    depends_on: *service-depends-on
+    ports:
+      - "8081:8081"
+    healthcheck:
+      <<: *java-healthcheck
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8081/actuator/health/readiness || exit 1"]
+
+  course-service:
+    <<: *java-service
+    image: lms/course-service:dev
+    build: ../../services/course-service
+    environment:
+      <<: *service-environment
+      DB_URL: jdbc:postgresql://postgres:5432/course_db
+      DB_USERNAME: course_user
+      DB_PASSWORD: ${COURSE_DB_PASSWORD}
+    depends_on: *service-depends-on
+    ports:
+      - "8082:8082"
+    healthcheck:
+      <<: *java-healthcheck
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8082/actuator/health/readiness || exit 1"]
+
+  content-service:
+    <<: *java-service
+    image: lms/content-service:dev
+    build: ../../services/content-service
+    environment:
+      <<: *service-environment
+      DB_URL: jdbc:postgresql://postgres:5432/content_db
+      DB_USERNAME: content_user
+      DB_PASSWORD: ${CONTENT_DB_PASSWORD}
+    depends_on: *service-depends-on
+    ports:
+      - "8083:8083"
+    healthcheck:
+      <<: *java-healthcheck
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8083/actuator/health/readiness || exit 1"]
+
+  enrolment-assessment-service:
+    <<: *java-service
+    image: lms/enrolment-assessment-service:dev
+    build: ../../services/enrolment-assessment-service
+    environment:
+      <<: *service-environment
+      DB_URL: jdbc:postgresql://postgres:5432/enrolment_db
+      DB_USERNAME: enrolment_user
+      DB_PASSWORD: ${ENROLMENT_DB_PASSWORD}
+      # Other services by compose name (used by AI quiz drafting).
+      CONTENT_SERVICE_URL: http://content-service:8083
+      COURSE_SERVICE_URL: http://course-service:8082
+      AI_CHAT_PROVIDER: ${AI_CHAT_PROVIDER:-none}
+      OPENAI_API_KEY: ${LLM_API_KEY:-}
+    depends_on: *service-depends-on
+    ports:
+      - "8084:8084"
+    healthcheck:
+      <<: *java-healthcheck
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8084/actuator/health/readiness || exit 1"]
+
+  review-service:
+    <<: *java-service
+    image: lms/review-service:dev
+    build: ../../services/review-service
+    environment:
+      <<: *service-environment
+      DB_URL: jdbc:postgresql://postgres:5432/review_db
+      DB_USERNAME: review_user
+      DB_PASSWORD: ${REVIEW_DB_PASSWORD}
+    depends_on: *service-depends-on
+    ports:
+      - "8085:8085"
+    healthcheck:
+      <<: *java-healthcheck
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8085/actuator/health/readiness || exit 1"]
+
+  notification-reporting-service:
+    <<: *java-service
+    image: lms/notification-reporting-service:dev
+    build: ../../services/notification-reporting-service
+    environment:
+      <<: *service-environment
+      DB_URL: jdbc:postgresql://postgres:5432/notification_db
+      DB_USERNAME: notification_user
+      DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD}
+    depends_on: *service-depends-on
+    ports:
+      - "8086:8086"
+    healthcheck:
+      <<: *java-healthcheck
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8086/actuator/health/readiness || exit 1"]
+
+  # ---- Edge ---------------------------------------------------------------------------------
+  # Does NOT depend on the six services: it must start, and answer 503 for any that is down.
+  api-gateway:
+    <<: *java-service
+    image: lms/api-gateway:dev
+    build: ../../platform/api-gateway
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
+      CONFIG_SERVER_URL: http://config-server:8888
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    depends_on:
+      config-server:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    healthcheck:
+      <<: *java-healthcheck
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health/readiness || exit 1"]
+
+networks:
+  lms-net:
+    name: lms-net
+
+volumes:
+  pgdata:
+  kafkadata:

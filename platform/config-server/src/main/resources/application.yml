@@ -1,0 +1,39 @@
+# Config server (P3-PLT-004). Serves config-repo/ over HTTP: GET /{application}/{profile}.
+# No security yet: it is reachable only inside lms-net and on 127.0.0.1 in dev (see README and D-09).
+
+spring:
+  application:
+    name: config-server
+  profiles:
+    # "native" = read files from a folder (D-09). A "git" backend can be added later as another profile.
+    active: native
+  cloud:
+    config:
+      server:
+        native:
+          # Default works when started from platform/config-server; compose sets file:/config-repo.
+          search-locations: ${CONFIG_REPO_PATH:file:../../config-repo}
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+server:
+  port: ${SERVER_PORT:8888}
+  shutdown: graceful
+
+info:
+  app:
+    name: ${spring.application.name}
+    version: '@project.version@'
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  info:
+    env:
+      enabled: true

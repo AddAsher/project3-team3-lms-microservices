@@ -47,7 +47,8 @@ The root package is `com.syskan.lms.<service>` (`identity`, `course`, `content`,
 - **Add tables with a new Flyway file**: `V2__create_courses.sql`, `V3__add_course_status.sql`, and so on. **Never edit `V1` or any migration that has already been merged.** Flyway checks every file's checksum and will refuse to start if one changed.
 - **Report errors by throwing an `ApiException` subclass**: `BadRequestException` (400), `UnauthorizedException` (401), `ForbiddenException` (403), `NotFoundException` (404), `ConflictException` (409). Each takes a message, or a code and a message: `throw new ConflictException("EMAIL_TAKEN", "Email is already registered")`. The message is shown to the client, so keep it free of SQL and internal details.
 - **Do not add another `@RestControllerAdvice`.** `GlobalExceptionHandler` already turns every exception into the standard error body.
-- **The copies in `common/` and `security/` are the same in all six services.** If you find a bug there, tell M1 so it is fixed everywhere.
+- **The template files are the same in all six services:** `common/`, `security/SecurityConfig` and its handlers, `config/OpenApiConfig`, the test `support/` package, `Dockerfile`, `.dockerignore`, and the template parts of `application*.yml` and `pom.xml`. Don't edit them yourself. If you find a bug there, tell M1 so it is fixed everywhere.
+- **`ApplicationStartupIntegrationTest` only checks that V1 ran first and succeeded**, so adding `V2__...` and later migrations doesn't break it. Don't pin the full list of versions there.
 
 ### The error body
 
@@ -61,9 +62,26 @@ Every error looks like this (HLD §4.8):
 
 `fieldErrors` is filled for validation errors (`@Valid` on a request body), with one `{ "field", "message" }` per bad field.
 
+Codes the template produces for you:
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `VALIDATION_FAILED` | `@Valid` failed; `fieldErrors` lists the bad fields |
+| 400 | `MALFORMED_REQUEST` | The body is missing, isn't valid JSON, or **has a field the DTO doesn't declare** (see below) |
+| 400 | `INVALID_PARAMETER` | A path or query parameter has the wrong type |
+| 401 | `UNAUTHORIZED` | No token, or the token is invalid, expired, or has the wrong issuer or audience |
+| 403 | `FORBIDDEN` | The role or `@PreAuthorize` check failed |
+| 404 | `NOT_FOUND` | No such path |
+| 405 | `METHOD_NOT_ALLOWED` | Wrong HTTP method |
+| 409 | `CONFLICT` | A database constraint failed (duplicate key and so on) |
+| 409 | `CONCURRENT_MODIFICATION` | Two requests changed the same row at once: a JPA `@Version` check failed (`ObjectOptimisticLockingFailureException` or `OptimisticLockException`). The client should reload and retry. |
+| 500 | `INTERNAL_ERROR` | Anything unexpected (details only in the log) |
+
+**Unknown JSON fields are rejected.** `spring.jackson.deserialization.fail-on-unknown-properties` is `true`, so `{"title":"Java","isAdmin":true}` sent to a DTO without `isAdmin` returns 400 `MALFORMED_REQUEST` instead of silently dropping the field. This catches typos in client code and stops clients from trying to set fields they shouldn't. If a DTO really must ignore extra fields, put `@JsonIgnoreProperties(ignoreUnknown = true)` on that record and say why in a comment.
+
 ### Security in one paragraph
 
-Every path except health, info, metrics and Swagger needs a valid JWT (default-deny). The token's `roles` claim, for example `["TRAINER"]`, becomes the Spring authority `ROLE_TRAINER`, so `@PreAuthorize("hasRole('TRAINER')")` works. The user id is the token's subject: in a controller, take `@AuthenticationPrincipal Jwt jwt` and call `jwt.getSubject()`.
+Every path except health, info, metrics and Swagger needs a valid JWT (default-deny). A token is accepted only if its signature checks out against identity-service's public keys (JWKS), it hasn't expired, its `iss` is `lms-identity` and its `aud` contains `lms-api` (ASSUMPTIONS D-14; override with `JWT_ISSUER` / `JWT_AUDIENCE`). `SecurityConfig.jwtDecoder` builds that check; `SecurityConfig.tokenValidator(...)` is the shared validator list. Tests that use `jwtWithRoles(...)` or `jwt()` skip the decoder, so they need no real token. The token's `roles` claim, for example `["TRAINER"]`, becomes the Spring authority `ROLE_TRAINER`, so `@PreAuthorize("hasRole('TRAINER')")` works. The user id is the token's subject: in a controller, take `@AuthenticationPrincipal Jwt jwt` and call `jwt.getSubject()`.
 
 ## Test templates
 

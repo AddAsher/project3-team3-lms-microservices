@@ -1,0 +1,11 @@
+# prod profile, every service.
+logging:
+  level:
+    com.syskan.lms: INFO
+
+# No API docs in production.
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false

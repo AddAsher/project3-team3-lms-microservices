@@ -1,0 +1,57 @@
+# api-gateway, every profile. Routes, CORS and timeouts.
+# Keep identical to platform/api-gateway/src/main/resources/application.yml (its local defaults):
+# RouteConfigDriftTest in the gateway fails the build if they differ.
+# To add a route: add it in both files, in the right place (first match wins), and add a case
+# to GatewayRoutingTest.
+
+spring:
+  cloud:
+    gateway:
+      server:
+        webflux:
+          httpclient:
+            # A stopped service fails fast (503 within ~2 s); a slow one is cut off after 10 s (504).
+            connect-timeout: 2000
+            response-timeout: 10s
+          globalcors:
+            cors-configurations:
+              '[/**]':
+                # The Vite dev server. No wildcards; prod sets CORS_ALLOWED_ORIGINS (api-gateway-prod.yml).
+                allowed-origins: http://localhost:5173
+                allowed-methods: GET,POST,PUT,PATCH,DELETE,OPTIONS
+                allowed-headers: Authorization,Content-Type,X-Request-Id
+                exposed-headers: X-Request-Id,Location
+                max-age: 3600
+          # First match wins, in this order. Specific paths under /api/v1/courses/{id}/... and
+          # /api/v1/enrolments/{id}/reviews go BEFORE the general courses and enrolments routes.
+          # Each address comes from an environment variable that defaults to the compose hostname.
+          routes:
+            - id: identity-service
+              uri: ${IDENTITY_URI:http://identity-service:8081}
+              predicates:
+                - Path=/api/v1/auth/**,/api/v1/users/**,/api/v1/admin/users/**,/api/v1/identity/**
+            - id: content-service
+              uri: ${CONTENT_URI:http://content-service:8083}
+              predicates:
+                - Path=/api/v1/courses/*/modules/**,/api/v1/courses/*/content,/api/v1/courses/*/progress,/api/v1/modules/**,/api/v1/lessons/**,/api/v1/content/**
+            - id: enrolment-assessment-service
+              uri: ${ENROLMENT_URI:http://enrolment-assessment-service:8084}
+              predicates:
+                - Path=/api/v1/courses/*/enrolments/**,/api/v1/courses/*/assessments/**,/api/v1/assessments/**,/api/v1/enrolment/**
+            - id: review-service
+              uri: ${REVIEW_URI:http://review-service:8085}
+              predicates:
+                - Path=/api/v1/enrolments/*/reviews/**,/api/v1/admin/reviews/**,/api/v1/courses/*/rating,/api/v1/review/**
+            - id: enrolment-assessment-service-enrolments
+              uri: ${ENROLMENT_URI:http://enrolment-assessment-service:8084}
+              predicates:
+                - Path=/api/v1/enrolments/**
+            - id: notification-reporting-service
+              uri: ${NOTIFICATION_URI:http://notification-reporting-service:8086}
+              predicates:
+                - Path=/api/v1/notifications/**,/api/v1/admin/reports/**,/api/v1/notification/**
+            # Last of the course paths: everything else under /api/v1/courses.
+            - id: course-service
+              uri: ${COURSE_URI:http://course-service:8082}
+              predicates:
+                - Path=/api/v1/courses,/api/v1/courses/**,/api/v1/course/**

@@ -34,19 +34,77 @@ docs/          design docs, ADRs, assumptions, runbook
 
 ## Prerequisites
 
-Java 21 · Maven 3.9+ (or `./mvnw`) · Docker Desktop with 8–10 GB RAM allocated · Node.js 22 LTS · Git · GitHub CLI
+- **Docker Desktop**, running, with **at least 8 GB of memory** (Settings → Resources). The stack is eight JVMs plus Kafka, Postgres and Redis.
+- **Git** and **Windows PowerShell 5.1** (built in) or PowerShell 7.
+- To build or test a service outside Docker: **JDK 21 or 25** (Maven comes with each project's `mvnw`).
+- For the frontend: Node.js 22 LTS. Mac/Linux: `make`.
 
 ## Run locally
 
-For now each service runs on its own: see the README in its folder (for example [`services/identity-service`](services/identity-service/README.md)) for the port, database and PowerShell commands. Docker Desktop must be running for the tests. How the services are built is explained in [`docs/SERVICE_TEMPLATE.md`](docs/SERVICE_TEMPLATE.md).
+From the repo root:
 
-The full stack (`make up ENV=dev`) comes in milestone M1 (P3-PLT-005).
+```powershell
+.\scripts\lms.ps1 up
+.\tests\api\smoke.ps1
+```
+
+- The first `up` creates `.env.dev` from `.env.example` if it doesn't exist. **Change every `change-me` password in `.env.dev`**, then run `.\scripts\lms.ps1 reset` and `up` again (the database keeps the passwords it was first created with). `.env.dev` is git-ignored: never commit it.
+- The first `up` builds eight images and takes several minutes. Later runs rebuild only what changed.
+- `up` waits until every container is healthy. `smoke.ps1` checks readiness and that the gateway routes each `/api/v1/<service>/info` to the right service; it ends with "All smoke checks passed."
+
+| Command | What it does |
+|---|---|
+| `.\scripts\lms.ps1 up` | Build what changed, start everything, wait until healthy |
+| `.\scripts\lms.ps1 ps` | Status and health of every container |
+| `.\scripts\lms.ps1 logs course-service` | Follow one container's logs (no name: all of them) |
+| `.\scripts\lms.ps1 rebuild course-service` | Rebuild and restart one service after a code change |
+| `.\scripts\lms.ps1 restart config-server` | Restart without rebuilding (e.g. after editing `config-repo/`) |
+| `.\scripts\lms.ps1 down` | Stop the stack; data is kept |
+| `.\scripts\lms.ps1 reset` | Stop and **delete** the database and Kafka volumes (asks you to type RESET) |
+
+Mac/Linux: `make up ENV=dev`, `make down`, `make logs NAME=course-service`, `make rebuild NAME=course-service`, `make reset`.
+
+### URLs
+
+| What | URL |
+|---|---|
+| API gateway (use this for API calls) | http://localhost:8080/api/v1/... |
+| Swagger UI per service | http://localhost:8081/swagger-ui.html (identity), `:8082` course, `:8083` content, `:8084` enrolment-assessment, `:8085` review, `:8086` notification-reporting |
+| Config server (what a service gets) | http://localhost:8888/identity-service/dev |
+| Health of anything | `http://localhost:<port>/actuator/health/readiness` |
+| Postgres / Kafka / Redis (from the host) | `localhost:5432` (or `POSTGRES_HOST_PORT`) / `localhost:9094` / `localhost:6379` |
+
+Without a token every API call returns 401 JSON; that is expected until login exists (milestone M2). The gateway's routes, and how to add one, are in [`platform/api-gateway`](platform/api-gateway/README.md). The service template is explained in [`docs/SERVICE_TEMPLATE.md`](docs/SERVICE_TEMPLATE.md).
+
+### Common problems
+
+| Problem | Fix |
+|---|---|
+| Containers restart or exit with code **137** | Out of memory. Give Docker Desktop at least 8 GB (Settings → Resources), then `up` again. |
+| `Bind for 0.0.0.0:8082 failed: port is already allocated` | Something else uses the port, often a service you started from the IDE. Stop it, or find it with `Get-NetTCPConnection -LocalPort 8082`. |
+| `ports are not available: ... 127.0.0.1:5432` | A Postgres installed on your machine already uses 5432. Set `POSTGRES_HOST_PORT=5433` in `.env.dev` and `up` again (containers still use 5432 inside Docker). |
+| `Set POSTGRES_ADMIN_PASSWORD in .env.dev` / `required variable ... is missing` | `.env.dev` is missing a value. Compare it with `.env.example`. |
+| `password authentication failed for user "course_user"` | You changed a password in `.env.dev` after the database was created. Run `reset` (deletes data), then `up`. |
+| Flyway `Validate failed` / checksum mismatch after pulling | Someone renumbered or edited a migration. Run `reset`, then `up`. Never edit a merged migration yourself. |
+| You changed `infra/db/init/01-create-databases.sh` | It only runs on an empty volume. Run `reset`, then `up`. |
+| `up` times out waiting for a container | `.\scripts\lms.ps1 logs <name>` shows why. The first build can be slow; run `up` again. |
+| Docker is not running | Start Docker Desktop and wait until it says "running". |
+
+Each service can also run on its own from its folder: see the README there (for example [`services/identity-service`](services/identity-service/README.md)).
 
 ## How we work
 
-- Trunk-based: branch off `main`, merge back within 1–2 days via PR. No `develop` branch.
-- Branch names: `feature/P3-<story-id>-<slug>` or `fix/P3-<story-id>-<slug>`, e.g. `feature/P3-ID-001-login`.
-- Conventional commits: `feat(identity): login endpoint`, `test(course): publish transitions`, `chore(ci): ...`.
-- Every PR links its backlog issue (`Closes #12`), includes tests, and passes CI. Squash merge.
+See [ASSUMPTIONS D-03](docs/ASSUMPTIONS.md#d-03-branching-main--dev--one-module-branch-per-member).
+
+- **Branches:**
+  - `main`: the stable, demo-ready build. Updated from `dev` at the end of each sprint and tagged.
+  - `dev`: the integration branch and the default branch. Everyone pulls from it.
+  - One long-lived branch per member: `module/m1-identity`, `module/m2-course`, `module/m3-content`, `module/m4-enrolment-assessment`, `module/m5-review`, `module/m6-notification`.
+- **Every morning:** pull `dev` into your module branch (`git pull origin dev`) and fix any conflicts there.
+- **Merging:** push your module branch and open a PR into `dev`. Albert (M1, integration lead) merges it with a merge commit.
+- **Never push to `dev` or `main` directly.**
+- Conventional commits: `feat(course): publish endpoint`, `test(content): progress rules`, `chore(infra): ...`.
+- Every PR includes tests and passes `.\mvnw.cmd verify` (95% line and branch coverage).
 - Never commit secrets. Copy `.env.example` to `.env.dev` (git-ignored).
-- Do not import another service's classes or read another service's database. Cross-service calls go through REST or Kafka, defined in `contracts/`.
+- Don't edit another member's service or the template files (`common/`, `security/`, `config/OpenApiConfig`, test `support/`, `Dockerfile`). Ask M1.
+- Don't import another service's classes or read another service's database. Cross-service calls go through REST or Kafka, defined in `contracts/`.

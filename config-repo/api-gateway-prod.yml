@@ -1,0 +1,11 @@
+# api-gateway, prod profile. CORS origins must be set explicitly: there is no default on purpose,
+# so the gateway fails to start instead of allowing the wrong site. Comma-separated, no wildcards.
+spring:
+  cloud:
+    gateway:
+      server:
+        webflux:
+          globalcors:
+            cors-configurations:
+              '[/**]':
+                allowed-origins: ${CORS_ALLOWED_ORIGINS}

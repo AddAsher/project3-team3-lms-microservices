@@ -25,8 +25,19 @@ spring:
         jwt:
           # Public keys (JWKS) of the token issuer. Fetched lazily on the first request with a token.
           jwk-set-uri: ${JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+  jackson:
+    deserialization:
+      # A request body with a field the DTO does not have is rejected (400 MALFORMED_REQUEST).
+      fail-on-unknown-properties: true
   lifecycle:
     timeout-per-shutdown-phase: 20s
+
+lms:
+  security:
+    jwt:
+      # Tokens must carry this "iss" and have this value in "aud" (HLD §4.9, ASSUMPTIONS D-14).
+      issuer: ${JWT_ISSUER:lms-identity}
+      audience: ${JWT_AUDIENCE:lms-api}
 
 server:
   port: ${SERVER_PORT:8085}

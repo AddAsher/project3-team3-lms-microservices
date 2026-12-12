@@ -1,0 +1,3 @@
+source: application
+shared:
+  only-in-application: from-application
