@@ -1,0 +1,4 @@
+# identity-service, dev profile. Loads the demo users (docs/SEED_USERS.md) after the schema migrations.
+spring:
+  flyway:
+    locations: classpath:db/migration,classpath:db/seed/dev

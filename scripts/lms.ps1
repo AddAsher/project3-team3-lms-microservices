@@ -8,6 +8,8 @@
 
       up                 Build what changed, start everything, wait until every container is healthy.
                          Creates .env.dev from .env.example the first time.
+                         Creates the dev JWT signing key secrets/jwt_private.pem the first time.
+                         (git-ignored; made with a throwaway OpenSSL container, as Windows has no OpenSSL).
       down               Stop and remove the containers. Data (database, Kafka) is kept.
       ps                 Show container status and health.
       logs [name]        Follow logs of one container, or of all of them.
@@ -48,6 +50,8 @@ $repoRoot    = Split-Path -Parent $PSScriptRoot
 $composeFile = [System.IO.Path]::Combine($repoRoot, 'infra', 'compose', 'compose.yml')
 $envFile     = [System.IO.Path]::Combine($repoRoot, ".env.$EnvName")
 $envExample  = [System.IO.Path]::Combine($repoRoot, '.env.example')
+$secretsDir  = [System.IO.Path]::Combine($repoRoot, 'secrets')
+$jwtKeyFile  = [System.IO.Path]::Combine($secretsDir, 'jwt_private.pem')
 $project     = 'lms'
 
 function Invoke-Compose {
@@ -79,6 +83,24 @@ function Assert-EnvFile {
     Write-Warning ".env.dev did not exist, so it was created from .env.example. Change every 'change-me' password in it, then run '.\scripts\lms.ps1 reset' and 'up' again (the database keeps the passwords it was created with)."
 }
 
+function Assert-JwtKey {
+    # identity-service signs tokens with this key (compose mounts it as the secret jwt_private.pem).
+    # Dev only: stage and prod get their key from a real secret store, never from this script.
+    if (Test-Path -LiteralPath $jwtKeyFile -PathType Container) {
+        throw "$jwtKeyFile is a folder (docker creates one when the file is missing). Delete it and run up again."
+    }
+    if (Test-Path -LiteralPath $jwtKeyFile -PathType Leaf) { return }
+    New-Item -ItemType Directory -Force -Path $secretsDir | Out-Null
+    Write-Host "Creating the dev JWT signing key secrets\jwt_private.pem (RSA 2048, git-ignored)."
+    $ErrorActionPreference = 'Continue'
+    # chmod 0644: on Linux hosts the bind-mounted file keeps its mode, and the container runs as uid 10001.
+    $output = & docker run --rm -v "${secretsDir}:/out" --entrypoint sh alpine/openssl -c `
+        'openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out /out/jwt_private.pem && chmod 0644 /out/jwt_private.pem' 2>&1
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $jwtKeyFile -PathType Leaf)) {
+        throw "Could not create $jwtKeyFile with the alpine/openssl container (exit code $LASTEXITCODE): $($output -join ' ')"
+    }
+}
+
 function Assert-Name([string] $what) {
     if ([string]::IsNullOrWhiteSpace($Name)) {
         throw "Give a container name: .\scripts\lms.ps1 $what <name>   (e.g. course-service)"
@@ -89,6 +111,7 @@ switch ($Command) {
     'up' {
         Assert-Docker
         Assert-EnvFile
+        Assert-JwtKey
         $timer = [System.Diagnostics.Stopwatch]::StartNew()
         # Build first, then start: "up --wait" times out if it has to wait for a long first build.
         Invoke-Compose @('build')
@@ -118,6 +141,7 @@ switch ($Command) {
         Assert-Name 'rebuild'
         Assert-Docker
         Assert-EnvFile
+        Assert-JwtKey
         Invoke-Compose @('build', $Name)
         Invoke-Compose @('up', '-d', '--no-deps', '--wait', '--wait-timeout', '300', $Name)
     }

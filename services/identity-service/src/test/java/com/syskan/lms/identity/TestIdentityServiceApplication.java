@@ -5,7 +5,7 @@ import org.springframework.boot.SpringApplication;
 
 /**
  * Runs the service locally against a throwaway Testcontainers Postgres:
- * {@code .\mvnw.cmd spring-boot:test-run}. No local database or DB_PASSWORD needed.
+ * {@code .\mvnw.cmd spring-boot:test-run}. No local database or LMS_DB_PASSWORD needed.
  */
 public class TestIdentityServiceApplication {
 

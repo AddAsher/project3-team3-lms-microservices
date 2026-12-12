@@ -1,11 +1,16 @@
 package com.syskan.lms.enrolment.support;
 
+import java.util.List;
+
 import jakarta.persistence.OptimisticLockException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 
+import com.syskan.lms.enrolment.common.ApiException;
+import com.syskan.lms.enrolment.common.ErrorResponse;
 import com.syskan.lms.enrolment.common.NotFoundException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.AccessDeniedException;
@@ -30,6 +35,19 @@ class TestErrorController {
     @GetMapping("/api-exception")
     void apiException() {
         throw new NotFoundException("USER_NOT_FOUND", "User not found");
+    }
+
+    @GetMapping("/api-exception-details")
+    void apiExceptionWithFieldErrorsAndHeaders() {
+        throw new ApiException(HttpStatus.LOCKED, "LOCKED_THING", "Try again later",
+                List.of(new ErrorResponse.FieldError("thing", "is locked"))) {
+            @Override
+            public HttpHeaders getHeaders() {
+                HttpHeaders headers = new HttpHeaders();
+                headers.set(HttpHeaders.RETRY_AFTER, "30");
+                return headers;
+            }
+        };
     }
 
     @PostMapping("/validation")
