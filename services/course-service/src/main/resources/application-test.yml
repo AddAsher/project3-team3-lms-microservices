@@ -13,3 +13,5 @@ management:
     export:
       otlp:
         enabled: false
+
+lms.course.kafka.enabled: false

@@ -1,0 +1,57 @@
+openapi: 3.1.0
+info:
+  title: LMS Assessment Quiz Drafting
+  version: 1.0.0
+security:
+  - bearerAuth: []
+paths:
+  /api/v1/assessments/{id}/questions/ai-draft:
+    post:
+      operationId: draftAssessmentQuestions
+      description: Draft questions from a lesson in the same course. Requires the course owner.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lessonId, count]
+              properties:
+                lessonId: {type: string, format: uuid}
+                count: {type: integer, minimum: 1, maximum: 10}
+      responses:
+        '200':
+          description: Draft questions awaiting review
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/DraftQuestion'}
+        '400': {description: Invalid request or lesson text}
+        '401': {description: Authentication required}
+        '403': {description: Course owner role required}
+        '404': {description: Assessment or lesson was not found}
+        '409': {description: Assessment is no longer eligible for drafting}
+        '503': {description: A downstream dependency failed or returned unusable output}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  schemas:
+    DraftQuestion:
+      type: object
+      required: [id, position, prompt, options, correctIndex, source, status]
+      properties:
+        id: {type: string, format: uuid}
+        position: {type: integer, minimum: 1}
+        prompt: {type: string, minLength: 1, maxLength: 500}
+        options:
+          type: array
+          minItems: 4
+          maxItems: 4
+          uniqueItems: true
+          items: {type: string, minLength: 1, maxLength: 250}
+        correctIndex: {type: integer, minimum: 0, maximum: 3}
+        source: {const: AI_DRAFT}
+        status: {const: DRAFT}

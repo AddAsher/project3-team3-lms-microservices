@@ -66,3 +66,15 @@ The image runs as a non-root user and has a healthcheck on `/actuator/health/rea
 | GET | `/actuator/health/readiness`, `/actuator/health/liveness` | public | Probes (readiness includes the database) |
 | GET | `/actuator/info`, `/actuator/prometheus` | public | Build info and metrics |
 | GET | `/swagger-ui.html`, `/v3/api-docs` | public | API docs |
+
+## AI quiz drafting
+
+Configure `CONTENT_SERVICE_URL` and `COURSE_SERVICE_URL` when using Compose service names.
+For OpenAI, set `AI_CHAT_PROVIDER=openai` and supply `OPENAI_API_KEY` through your environment.
+CI uses a stub model and no provider key.
+
+A trainer who owns the course can call
+`POST /api/v1/assessments/{id}/questions/ai-draft` on an existing draft assessment with
+`lessonId` and `count` (1 to 10). The lesson must belong to that course.
+The generated questions are stored with source `AI_DRAFT` and status `DRAFT`.
+The assessment owner must approve the questions through the assessment review workflow before publishing.

@@ -25,6 +25,12 @@ spring:
         jwt:
           # Public keys (JWKS) of the token issuer. Fetched lazily on the first request with a token.
           jwk-set-uri: ${JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      auto-offset-reset: earliest
+    producer:
+      acks: all
   lifecycle:
     timeout-per-shutdown-phase: 20s
 
