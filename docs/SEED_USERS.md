@@ -65,7 +65,7 @@ Rules:
 
 ## Logging in as a demo user
 
-Works once the identity-service login (milestone M2, the second half of this branch) is in `dev`:
+With the stack running (`.\scripts\lms.ps1 up`). The access token lasts 15 minutes; log in again (or call `/api/v1/auth/refresh`) for a new one:
 
 ```powershell
 $body = @{ email = 'trainer1@lms.test'; password = 'Password123!' } | ConvertTo-Json

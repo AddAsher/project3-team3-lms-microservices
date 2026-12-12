@@ -15,7 +15,7 @@ import org.springframework.stereotype.Component;
 /**
  * identity-service's events on {@code lms.identity.events} (HLD §4.7), key {@code userId}. Each is written
  * to the outbox in the caller's transaction; the relay publishes it after commit. Schemas:
- * {@code contracts/events/lms.identity.events/}.
+ * {@code contracts/events/identity/}.
  */
 @Component
 public class IdentityEvents {
