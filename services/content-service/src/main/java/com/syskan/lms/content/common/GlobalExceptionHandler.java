@@ -1,14 +1,12 @@
 package com.syskan.lms.content.common;
 
-import jakarta.servlet.http.HttpServletRequest;
-import java.time.Instant;
 import java.util.List;
+
+import jakarta.servlet.http.HttpServletRequest;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.slf4j.MDC;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.dao.OptimisticLockingFailureException;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -22,10 +20,9 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
- * Turns every error into an {@link ErrorResponse}. Never exposes stack traces, SQL or class names.
- *
- * <p>Also handles 401 and 403 raised by the security filter chain: the entry point and access
- * denied handler in {@code SecurityConfig} forward to this class.
+ * Turns every exception into an {@link ErrorResponse}. This is the only
+ * {@code @RestControllerAdvice} in the service: do not add another one.
+ * Responses never contain stack traces, SQL or exception class names.
  */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -34,70 +31,76 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(ApiException.class)
     ResponseEntity<ErrorResponse> handleApi(ApiException ex, HttpServletRequest request) {
-        return respond(ex.getStatus(), ex.getCode(), ex.getMessage(), request, List.of());
+        return build(ex.getStatus(), ex.getCode(), ex.getMessage(), request);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     ResponseEntity<ErrorResponse> handleValidation(MethodArgumentNotValidException ex, HttpServletRequest request) {
-        List<ErrorResponse.FieldError> fields = ex.getBindingResult().getFieldErrors().stream()
-                .map(f -> new ErrorResponse.FieldError(f.getField(), f.getDefaultMessage()))
+        List<ErrorResponse.FieldError> fieldErrors = ex.getBindingResult().getFieldErrors().stream()
+                .map(error -> new ErrorResponse.FieldError(error.getField(), error.getDefaultMessage()))
                 .toList();
-        return respond(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Request validation failed", request, fields);
+        return ResponseEntity.badRequest().body(ErrorResponse.of(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED",
+                "Request validation failed", request.getRequestURI(), fieldErrors));
     }
 
-    @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
-    ResponseEntity<ErrorResponse> handleUnreadable(Exception ex, HttpServletRequest request) {
-        return respond(HttpStatus.BAD_REQUEST, "BAD_REQUEST", "Malformed request", request, List.of());
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    ResponseEntity<ErrorResponse> handleUnreadable(HttpMessageNotReadableException ex, HttpServletRequest request) {
+        return build(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST", "Request body is missing or malformed", request);
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    ResponseEntity<ErrorResponse> handleTypeMismatch(MethodArgumentTypeMismatchException ex,
+            HttpServletRequest request) {
+        return build(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER",
+                "Parameter '" + ex.getName() + "' has an invalid value", request);
     }
 
     @ExceptionHandler(NoResourceFoundException.class)
     ResponseEntity<ErrorResponse> handleNoResource(NoResourceFoundException ex, HttpServletRequest request) {
-        return respond(HttpStatus.NOT_FOUND, "NOT_FOUND", "No such endpoint", request, List.of());
+        return build(HttpStatus.NOT_FOUND, "NOT_FOUND", "Resource not found", request);
     }
 
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
-    ResponseEntity<ErrorResponse> handleMethod(HttpRequestMethodNotSupportedException ex, HttpServletRequest request) {
-        return respond(HttpStatus.METHOD_NOT_ALLOWED, "METHOD_NOT_ALLOWED", "Method not allowed", request, List.of());
-    }
-
-    /** Not in M1's template: optimistic-lock losses are a normal concurrent-edit outcome, not a 500. */
-    @ExceptionHandler(OptimisticLockingFailureException.class)
-    ResponseEntity<ErrorResponse> handleOptimisticLock(OptimisticLockingFailureException ex, HttpServletRequest request) {
-        return respond(HttpStatus.CONFLICT, "CONCURRENT_MODIFICATION",
-                "Another change was made at the same time; re-read and retry", request, List.of());
+    ResponseEntity<ErrorResponse> handleMethodNotSupported(HttpRequestMethodNotSupportedException ex,
+            HttpServletRequest request) {
+        return build(HttpStatus.METHOD_NOT_ALLOWED, "METHOD_NOT_ALLOWED",
+                "Method " + ex.getMethod() + " is not supported here", request);
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)
-    ResponseEntity<ErrorResponse> handleIntegrity(DataIntegrityViolationException ex, HttpServletRequest request) {
-        return respond(HttpStatus.CONFLICT, "CONFLICT", "The change conflicts with existing data", request, List.of());
+    ResponseEntity<ErrorResponse> handleDataIntegrity(DataIntegrityViolationException ex, HttpServletRequest request) {
+        log.warn("Data integrity violation on {}: {}", request.getRequestURI(), ex.getMostSpecificCause().getMessage());
+        return build(HttpStatus.CONFLICT, "CONFLICT", "The request conflicts with existing data", request);
     }
 
+    /** Method security ({@code @PreAuthorize}) failures thrown inside controllers land here. */
     @ExceptionHandler(AccessDeniedException.class)
     ResponseEntity<ErrorResponse> handleAccessDenied(AccessDeniedException ex, HttpServletRequest request) {
-        return respond(HttpStatus.FORBIDDEN, "FORBIDDEN", "Access denied", request, List.of());
+        return build(HttpStatus.FORBIDDEN, "FORBIDDEN", "Access denied", request);
     }
 
     @ExceptionHandler(AuthenticationException.class)
     ResponseEntity<ErrorResponse> handleAuthentication(AuthenticationException ex, HttpServletRequest request) {
-        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                .header(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
-                .body(body(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Authentication required", request, List.of()));
+        return build(HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "Authentication required", request);
     }
 
+    /**
+     * Everything else. Spring MVC's own client errors (missing parameter, unsupported media type, ...)
+     * keep their 4xx status with a generic message; anything else is a 500.
+     */
     @ExceptionHandler(Exception.class)
-    ResponseEntity<ErrorResponse> handleUnexpected(Exception ex, HttpServletRequest request) {
+    ResponseEntity<ErrorResponse> handleOther(Exception ex, HttpServletRequest request) {
+        if (ex instanceof org.springframework.web.ErrorResponse springError
+                && springError.getStatusCode().is4xxClientError()) {
+            HttpStatus status = HttpStatus.valueOf(springError.getStatusCode().value());
+            return build(status, status.name(), status.getReasonPhrase(), request);
+        }
         log.error("Unhandled error on {} {}", request.getMethod(), request.getRequestURI(), ex);
-        return respond(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "Unexpected error", request, List.of());
+        return build(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "An unexpected error occurred", request);
     }
 
-    private static ResponseEntity<ErrorResponse> respond(HttpStatus status, String code, String message,
-            HttpServletRequest request, List<ErrorResponse.FieldError> fields) {
-        return ResponseEntity.status(status).body(body(status, code, message, request, fields));
-    }
-
-    private static ErrorResponse body(HttpStatus status, String code, String message,
-            HttpServletRequest request, List<ErrorResponse.FieldError> fields) {
-        return new ErrorResponse(Instant.now(), status.value(), code, message, request.getRequestURI(),
-                MDC.get("traceId"), fields);
+    private static ResponseEntity<ErrorResponse> build(HttpStatus status, String code, String message,
+            HttpServletRequest request) {
+        return ResponseEntity.status(status).body(ErrorResponse.of(status, code, message, request.getRequestURI()));
     }
 }

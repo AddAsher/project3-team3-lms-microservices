@@ -11,7 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
-import com.syskan.lms.content.support.AbstractIntegrationTest;
+import com.syskan.lms.content.ContentIntegrationTest;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -23,7 +23,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  * Course content API (FR-009). Ported from the P2 monolith's ContentApiTest so the extracted service
  * behaves the same (P3-PLT-003), with UUID ids and P3's error body.
  */
-class ContentApiTest extends AbstractIntegrationTest {
+class ContentApiTest extends ContentIntegrationTest {
 
     static final UUID TRAINER = UUID.randomUUID();
     static final UUID OTHER_TRAINER = UUID.randomUUID();
@@ -40,7 +40,7 @@ class ContentApiTest extends AbstractIntegrationTest {
     // ---- helpers -------------------------------------------------------------------------
 
     ResultActions sendAs(UUID user, String role, MockHttpServletRequestBuilder request, String body) throws Exception {
-        return mvc.perform(request.with(as(user, role)).contentType(MediaType.APPLICATION_JSON).content(body));
+        return mockMvc.perform(request.with(as(user, role)).contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
     ResultActions send(MockHttpServletRequestBuilder request, String body) throws Exception {
@@ -48,7 +48,7 @@ class ContentApiTest extends AbstractIntegrationTest {
     }
 
     ResultActions as(UUID user, String role, MockHttpServletRequestBuilder request) throws Exception {
-        return mvc.perform(request.with(as(user, role)));
+        return mockMvc.perform(request.with(as(user, role)));
     }
 
     ResultActions outline() throws Exception {
@@ -275,7 +275,7 @@ class ContentApiTest extends AbstractIntegrationTest {
         send(post("/api/v1/modules/{id}/lessons", module),
                 "{\"title\":\"A\",\"lessonType\":\"PODCAST\",\"resourceUrl\":\"https://a.io\"}")
             .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
+            .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
 
         send(post("/api/v1/courses/{id}/modules", course), "{\"title\":\"\"}")
             .andExpect(status().isBadRequest())
@@ -404,7 +404,7 @@ class ContentApiTest extends AbstractIntegrationTest {
 
     @Test
     void tokenWithoutRolesCannotRead() throws Exception {
-        mvc.perform(get("/api/v1/courses/{id}/modules", course).with(as(LEARNER)))
+        mockMvc.perform(get("/api/v1/courses/{id}/modules", course).with(as(LEARNER)))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
@@ -423,7 +423,7 @@ class ContentApiTest extends AbstractIntegrationTest {
 
     @Test
     void tokenWithNonUuidSubjectIs401() throws Exception {
-        mvc.perform(get("/api/v1/courses/{id}/modules", course)
+        mockMvc.perform(get("/api/v1/courses/{id}/modules", course)
                 .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors
                     .jwt().jwt(j -> j.subject("not-a-uuid"))
                     .authorities(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ADMIN"))))

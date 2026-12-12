@@ -2,8 +2,12 @@ package com.syskan.lms.content.common;
 
 import org.springframework.http.HttpStatus;
 
-/** HTTP 403: the caller may not do this (role, ownership or enrolment). */
+/** The caller may not do this (403). Default code {@code FORBIDDEN}; pass your own code for a more specific error. */
 public class ForbiddenException extends ApiException {
+
+    public ForbiddenException(String message) {
+        this("FORBIDDEN", message);
+    }
 
     public ForbiddenException(String code, String message) {
         super(HttpStatus.FORBIDDEN, code, message);

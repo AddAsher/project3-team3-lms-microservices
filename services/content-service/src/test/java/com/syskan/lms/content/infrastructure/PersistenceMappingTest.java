@@ -11,7 +11,7 @@ import com.syskan.lms.content.domain.CourseRef;
 import com.syskan.lms.content.domain.CourseStatus;
 import com.syskan.lms.content.domain.EnrolmentStatus;
 import com.syskan.lms.content.security.Caller;
-import com.syskan.lms.content.support.AbstractIntegrationTest;
+import com.syskan.lms.content.ContentIntegrationTest;
 import java.time.Instant;
 import java.util.Set;
 import java.util.UUID;
@@ -20,7 +20,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** Entities map onto the Flyway schema (ddl-auto is validate), and the projections round-trip. */
-class PersistenceMappingTest extends AbstractIntegrationTest {
+class PersistenceMappingTest extends ContentIntegrationTest {
 
     @Autowired
     CourseRefRepository courses;

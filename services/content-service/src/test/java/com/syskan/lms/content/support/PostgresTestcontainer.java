@@ -4,14 +4,30 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.DockerImageName;
 
-/** One real Postgres for the test run (HLD §7.1: no H2). */
+/**
+ * One real Postgres for the whole test run (no H2). The container is static and started once,
+ * so every Spring test context reuses it; Testcontainers removes it when the JVM exits.
+ * {@code @ServiceConnection} points the datasource (and Flyway) at it automatically.
+ */
 @TestConfiguration(proxyBeanMethods = false)
 public class PostgresTestcontainer {
 
-    @Bean
+    /** Same major version as the dev compose stack (18: newest major the bundled Flyway is verified with). */
+    public static final String IMAGE = "postgres:18-alpine";
+
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(DockerImageName.parse(IMAGE))
+            .withDatabaseName("content_db")
+            .withUsername("content_user");
+
+    static {
+        POSTGRES.start();
+    }
+
+    @Bean(destroyMethod = "")
     @ServiceConnection
-    PostgreSQLContainer postgres() {
-        return new PostgreSQLContainer("postgres:17-alpine");
+    PostgreSQLContainer postgresContainer() {
+        return POSTGRES;
     }
 }

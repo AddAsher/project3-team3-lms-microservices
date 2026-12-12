@@ -3,8 +3,10 @@ package com.syskan.lms.content.common;
 import org.springframework.http.HttpStatus;
 
 /**
- * Base for errors the API reports on purpose. Throw a subclass; {@link GlobalExceptionHandler}
- * turns it into an {@link ErrorResponse} with this status and code.
+ * Base class for errors the API reports on purpose. Throw one of the subclasses
+ * ({@link BadRequestException}, {@link NotFoundException}, ...) from application code;
+ * {@link GlobalExceptionHandler} turns it into an {@link ErrorResponse}.
+ * The message is shown to the client, so never put SQL, ids of other users or stack details in it.
  */
 public abstract class ApiException extends RuntimeException {
 

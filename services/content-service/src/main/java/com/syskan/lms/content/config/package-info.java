@@ -1,4 +1,4 @@
 /**
- * Spring configuration beans: OpenAPI, Kafka, tracing.
+ * Framework configuration beans (OpenAPI, Kafka, Resilience4j, tracing). Excluded from the coverage gate.
  */
 package com.syskan.lms.content.config;

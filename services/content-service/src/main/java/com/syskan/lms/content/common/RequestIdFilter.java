@@ -1,12 +1,14 @@
 package com.syskan.lms.content.common;
 
+import java.io.IOException;
+import java.util.UUID;
+import java.util.regex.Pattern;
+
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import java.io.IOException;
-import java.util.UUID;
-import java.util.regex.Pattern;
+
 import org.slf4j.MDC;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -14,8 +16,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * Accepts a safe {@code X-Request-Id} from the gateway or generates one, puts it in the MDC as
- * {@code requestId} and echoes it on the response. {@code traceId} is left to Micrometer Tracing.
+ * Gives every request an id for log correlation. Reuses a safe incoming {@code X-Request-Id}
+ * (set by the gateway), otherwise generates a UUID. The id goes into the MDC as {@code requestId}
+ * and back to the caller in the response header. {@code traceId} is left to Micrometer Tracing.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
@@ -23,15 +26,14 @@ public class RequestIdFilter extends OncePerRequestFilter {
 
     public static final String HEADER = "X-Request-Id";
     public static final String MDC_KEY = "requestId";
-    private static final Pattern SAFE = Pattern.compile("[A-Za-z0-9-]{1,64}");
+
+    /** At most 64 letters, digits or dashes: safe to log and to echo back. */
+    private static final Pattern SAFE_ID = Pattern.compile("[A-Za-z0-9-]{1,64}");
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        String incoming = request.getHeader(HEADER);
-        String requestId = incoming != null && SAFE.matcher(incoming).matches()
-                ? incoming
-                : UUID.randomUUID().toString();
+        String requestId = resolve(request.getHeader(HEADER));
         MDC.put(MDC_KEY, requestId);
         response.setHeader(HEADER, requestId);
         try {
@@ -39,5 +41,12 @@ public class RequestIdFilter extends OncePerRequestFilter {
         } finally {
             MDC.remove(MDC_KEY);
         }
+    }
+
+    private static String resolve(String candidate) {
+        if (candidate != null && SAFE_ID.matcher(candidate).matches()) {
+            return candidate;
+        }
+        return UUID.randomUUID().toString();
     }
 }

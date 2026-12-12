@@ -1,3 +1,13 @@
+# Build output and local tooling never go into the build context.
 target/
-*.iml
+.mvn/wrapper/maven-wrapper.jar
 .idea/
+.vscode/
+*.iml
+.classpath
+.project
+.settings/
+.env*
+Dockerfile
+.dockerignore
+README.md

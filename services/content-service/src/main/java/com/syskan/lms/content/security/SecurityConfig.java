@@ -1,6 +1,5 @@
 package com.syskan.lms.content.security;
 
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -9,62 +8,67 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
-import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.access.AccessDeniedHandler;
-import org.springframework.web.servlet.HandlerExceptionResolver;
 
 /**
- * Resource-server setup (HLD §3.4 defence in depth, §4.9), following M1's service template.
- *
- * <p>The gateway already validates the token; this service validates it again so it stays
- * protected if reached directly inside the network. Default-deny: everything except health,
- * metrics and API docs needs a valid JWT.
- *
- * <p>The {@code roles} claim (ADMIN, TRAINER, LEARNER) becomes {@code ROLE_*} authorities, so
- * controllers can use {@code @PreAuthorize("hasRole('TRAINER')")}. Ownership and enrolment
- * checks live in the application layer.
- *
- * <p>401 and 403 raised in the filter chain are forwarded to {@code GlobalExceptionHandler}, so
- * they have the same JSON body as every other error.
+ * Stateless JWT resource server (HLD §4.9). Default-deny: only the paths in {@link #PUBLIC_PATHS}
+ * are open; everything else needs a valid bearer token. Use {@code @PreAuthorize("hasRole('ADMIN')")}
+ * on controller methods for role checks.
  */
 @Configuration
 @EnableMethodSecurity
 public class SecurityConfig {
 
-    @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http,
-            @Qualifier("handlerExceptionResolver") HandlerExceptionResolver resolver) throws Exception {
-        AuthenticationEntryPoint entryPoint = (request, response, ex) ->
-                resolver.resolveException(request, response, null, ex);
-        AccessDeniedHandler deniedHandler = (request, response, ex) ->
-                resolver.resolveException(request, response, null, ex);
+    /** The token claim that holds the user's roles, e.g. {@code ["ADMIN"]}. */
+    public static final String ROLES_CLAIM = "roles";
 
+    static final String[] PUBLIC_PATHS = {
+        "/actuator/health/**",
+        "/actuator/info",
+        "/actuator/prometheus",
+        "/swagger-ui.html",
+        "/swagger-ui/**",
+        "/v3/api-docs/**",
+        "/error",
+    };
+
+    @Bean
+    SecurityFilterChain securityFilterChain(HttpSecurity http, JwtAuthenticationConverter jwtAuthenticationConverter,
+            RestAuthenticationEntryPoint authenticationEntryPoint, RestAccessDeniedHandler accessDeniedHandler)
+            throws Exception {
         http
-            .csrf(AbstractHttpConfigurer::disable)
-            .formLogin(AbstractHttpConfigurer::disable)
-            .httpBasic(AbstractHttpConfigurer::disable)
-            .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-            .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/actuator/health/**", "/actuator/info", "/actuator/prometheus").permitAll()
-                .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html", "/error").permitAll()
-                .anyRequest().authenticated())
-            .exceptionHandling(e -> e.authenticationEntryPoint(entryPoint).accessDeniedHandler(deniedHandler))
-            .oauth2ResourceServer(rs -> rs
-                .authenticationEntryPoint(entryPoint)
-                .accessDeniedHandler(deniedHandler)
-                .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())));
+                // Bearer tokens only, no cookies: CSRF protection is not needed.
+                .csrf(AbstractHttpConfigurer::disable)
+                .formLogin(AbstractHttpConfigurer::disable)
+                .httpBasic(AbstractHttpConfigurer::disable)
+                .logout(AbstractHttpConfigurer::disable)
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(PUBLIC_PATHS).permitAll()
+                        .anyRequest().authenticated())
+                .oauth2ResourceServer(oauth2 -> oauth2
+                        .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter))
+                        .authenticationEntryPoint(authenticationEntryPoint)
+                        .accessDeniedHandler(accessDeniedHandler))
+                .exceptionHandling(exceptions -> exceptions
+                        .authenticationEntryPoint(authenticationEntryPoint)
+                        .accessDeniedHandler(accessDeniedHandler));
         return http.build();
     }
 
+    /** Maps the {@code roles} claim to authorities: {@code ["ADMIN"]} becomes {@code ROLE_ADMIN}. */
     @Bean
     JwtAuthenticationConverter jwtAuthenticationConverter() {
-        JwtGrantedAuthoritiesConverter roles = new JwtGrantedAuthoritiesConverter();
-        roles.setAuthoritiesClaimName("roles");
-        roles.setAuthorityPrefix("ROLE_");
-
         JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
-        converter.setJwtGrantedAuthoritiesConverter(roles);
+        converter.setJwtGrantedAuthoritiesConverter(rolesAuthoritiesConverter());
         return converter;
+    }
+
+    /** The claim-to-authority part on its own; tests pass it to {@code jwt().authorities(...)}. */
+    public static JwtGrantedAuthoritiesConverter rolesAuthoritiesConverter() {
+        JwtGrantedAuthoritiesConverter authorities = new JwtGrantedAuthoritiesConverter();
+        authorities.setAuthoritiesClaimName(ROLES_CLAIM);
+        authorities.setAuthorityPrefix("ROLE_");
+        return authorities;
     }
 }

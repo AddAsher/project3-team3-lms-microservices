@@ -14,7 +14,7 @@ import com.syskan.lms.content.application.CourseAccess;
 import com.syskan.lms.content.common.ForbiddenException;
 import com.syskan.lms.content.infrastructure.OutboxWriter;
 import com.syskan.lms.content.security.Caller;
-import com.syskan.lms.content.support.AbstractIntegrationTest;
+import com.syskan.lms.content.ContentIntegrationTest;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -27,7 +27,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.IllegalTransactionStateException;
 
 /** P3-CN-001 progress and completion (FR-010), including the events written to the outbox. */
-class ProgressApiTest extends AbstractIntegrationTest {
+class ProgressApiTest extends ContentIntegrationTest {
 
     static final UUID TRAINER = UUID.randomUUID();
     static final UUID LEARNER = UUID.randomUUID();
@@ -60,7 +60,7 @@ class ProgressApiTest extends AbstractIntegrationTest {
     }
 
     ResultActions record(UUID lesson, String status, UUID user, String... roles) throws Exception {
-        return mvc.perform(put("/api/v1/lessons/{id}/progress", lesson).with(as(user, roles))
+        return mockMvc.perform(put("/api/v1/lessons/{id}/progress", lesson).with(as(user, roles))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"status\":\"" + status + "\"}"));
     }
@@ -182,7 +182,7 @@ class ProgressApiTest extends AbstractIntegrationTest {
 
     @Test
     void rejectsBadProgressUpdates() throws Exception {
-        mvc.perform(put("/api/v1/lessons/{id}/progress", required1).with(as(LEARNER, "LEARNER"))
+        mockMvc.perform(put("/api/v1/lessons/{id}/progress", required1).with(as(LEARNER, "LEARNER"))
                 .contentType(MediaType.APPLICATION_JSON).content("{}"))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
@@ -190,7 +190,7 @@ class ProgressApiTest extends AbstractIntegrationTest {
             .andExpect(jsonPath("$.fieldErrors[0].message").value("status is required"));
         record(required1, "DONE")
             .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
+            .andExpect(jsonPath("$.code").value("MALFORMED_REQUEST"));
     }
 
     @Test
@@ -198,7 +198,7 @@ class ProgressApiTest extends AbstractIntegrationTest {
         record(required1, "COMPLETED");
         jdbc.update("UPDATE lesson SET is_active = FALSE WHERE id = ?", required2);
         record(required2, "COMPLETED").andExpect(status().isNotFound());
-        mvc.perform(get("/api/v1/courses/{id}/progress", courseId).with(as(LEARNER, "LEARNER")))
+        mockMvc.perform(get("/api/v1/courses/{id}/progress", courseId).with(as(LEARNER, "LEARNER")))
             .andExpect(jsonPath("$.requiredLessons").value(1))
             .andExpect(jsonPath("$.completionPercent").value(100));
     }
@@ -250,7 +250,7 @@ class ProgressApiTest extends AbstractIntegrationTest {
     void courseProgressListsStartedLessonsInOutlineOrder() throws Exception {
         record(required2, "COMPLETED");
         record(optional, "IN_PROGRESS");
-        mvc.perform(get("/api/v1/courses/{id}/progress", courseId).with(as(LEARNER, "LEARNER")))
+        mockMvc.perform(get("/api/v1/courses/{id}/progress", courseId).with(as(LEARNER, "LEARNER")))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.courseId").value(courseId.toString()))
             .andExpect(jsonPath("$.learnerId").value(LEARNER.toString()))
@@ -270,7 +270,7 @@ class ProgressApiTest extends AbstractIntegrationTest {
     void courseWithoutLessonsHasNothingToComplete() throws Exception {
         UUID empty = givenCourse("PUBLISHED", TRAINER);
         givenEnrolment(empty, LEARNER, "CONFIRMED");
-        mvc.perform(get("/api/v1/courses/{id}/progress", empty).with(as(LEARNER, "LEARNER")))
+        mockMvc.perform(get("/api/v1/courses/{id}/progress", empty).with(as(LEARNER, "LEARNER")))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.requiredLessons").value(0))
             .andExpect(jsonPath("$.courseCompleted").value(false))
@@ -279,7 +279,7 @@ class ProgressApiTest extends AbstractIntegrationTest {
 
     @Test
     void courseProgressNeedsEnrolment() throws Exception {
-        mvc.perform(get("/api/v1/courses/{id}/progress", courseId).with(as(UUID.randomUUID(), "LEARNER")))
+        mockMvc.perform(get("/api/v1/courses/{id}/progress", courseId).with(as(UUID.randomUUID(), "LEARNER")))
             .andExpect(status().isForbidden());
     }
 
@@ -288,7 +288,7 @@ class ProgressApiTest extends AbstractIntegrationTest {
         // An enrolment can arrive before the course it belongs to; the course is then unknown here.
         UUID unknown = UUID.randomUUID();
         givenEnrolment(unknown, LEARNER, "CONFIRMED");
-        mvc.perform(get("/api/v1/courses/{id}/progress", unknown).with(as(LEARNER, "LEARNER")))
+        mockMvc.perform(get("/api/v1/courses/{id}/progress", unknown).with(as(LEARNER, "LEARNER")))
             .andExpect(status().isNotFound())
             .andExpect(jsonPath("$.code").value("COURSE_NOT_FOUND"));
     }

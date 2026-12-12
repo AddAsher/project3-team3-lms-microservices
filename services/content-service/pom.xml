@@ -1,36 +1,31 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!--
-  Generated from start.spring.io (Boot 4.1.3, Java 21, Maven) per docs/ASSUMPTIONS.md D-01,
-  with the dependency set of M1's service template (docs/milestones/P3_M0_service_template_milestone.md).
-  Added: JaCoCo 95% line and branch gate (D-11).
--->
 <project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
-
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
         <version>4.1.3</version>
-        <relativePath/>
+        <relativePath/> <!-- lookup parent from repository -->
     </parent>
-
     <groupId>com.syskan.lms</groupId>
     <artifactId>content-service</artifactId>
     <version>0.0.1-SNAPSHOT</version>
     <name>content-service</name>
-    <description>LMS content-service: modules, lessons, progress and completion</description>
+    <description>LMS content-service</description>
 
     <properties>
         <java.version>21</java.version>
         <spring-cloud.version>2025.1.5</spring-cloud.version>
-        <springdoc.version>3.2.1</springdoc.version>
-        <jacoco.version>0.8.14</jacoco.version>
-        <coverage.minimum>0.95</coverage.minimum>
+        <springdoc.version>3.2.0</springdoc.version>
+        <jacoco.version>0.8.16</jacoco.version>
+        <!-- D-11: build fails below these ratios (line and branch) -->
+        <jacoco.minimum.line>0.95</jacoco.minimum.line>
+        <jacoco.minimum.branch>0.95</jacoco.minimum.branch>
     </properties>
 
     <dependencies>
-        <!-- Web, validation, OpenAPI -->
+        <!-- Web, validation, persistence -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-webmvc</artifactId>
@@ -39,13 +34,6 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-validation</artifactId>
         </dependency>
-        <dependency>
-            <groupId>org.springdoc</groupId>
-            <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
-            <version>${springdoc.version}</version>
-        </dependency>
-
-        <!-- Persistence: own Postgres database, own Flyway migrations (D-02) -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-data-jpa</artifactId>
@@ -64,8 +52,7 @@
             <scope>runtime</scope>
         </dependency>
 
-
-        <!-- Security: validates RS256 JWTs from identity-service (defence in depth) -->
+        <!-- Security: JWT resource server -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-security</artifactId>
@@ -75,21 +62,13 @@
             <artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
         </dependency>
 
-        <!-- Central configuration (D-09) -->
+        <!-- Config server client -->
         <dependency>
             <groupId>org.springframework.cloud</groupId>
             <artifactId>spring-cloud-starter-config</artifactId>
         </dependency>
 
-        <!-- Observability: Prometheus metrics, traceId/spanId in logs (D-05) -->
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-micrometer-tracing-brave</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>io.micrometer</groupId>
-            <artifactId>micrometer-tracing-bridge-brave</artifactId>
-        </dependency>
+        <!-- Observability: actuator, Prometheus metrics, tracing (traceId/spanId in logs) -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
@@ -99,11 +78,31 @@
             <artifactId>micrometer-registry-prometheus</artifactId>
             <scope>runtime</scope>
         </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-micrometer-tracing-brave</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-tracing-bridge-brave</artifactId>
+        </dependency>
 
-        <!-- Tests -->
+        <!-- OpenAPI / Swagger UI -->
+        <dependency>
+            <groupId>org.springdoc</groupId>
+            <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+            <version>${springdoc.version}</version>
+        </dependency>
+
+        <!-- Tests: JUnit 5, Mockito, AssertJ, MockMvc, spring-security-test, Testcontainers -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-webmvc-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation-test</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -118,22 +117,22 @@
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-security-oauth2-resource-server-test</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-security-test</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-micrometer-tracing-test</artifactId>
+            <artifactId>spring-boot-starter-security-oauth2-resource-server-test</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-micrometer-tracing-test</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -172,7 +171,29 @@
                 <artifactId>spring-boot-maven-plugin</artifactId>
             </plugin>
 
-            <!-- D-11: fail the build below 95% line and branch coverage -->
+            <!-- Sets ${org.mockito:mockito-core:jar} so Mockito can be loaded as a
+                 Java agent (no "self-attaching" warning on JDK 21+). -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>properties</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- @{argLine} keeps the JaCoCo agent set by prepare-agent -->
+                    <argLine>@{argLine} -javaagent:${org.mockito:mockito-core:jar} -Xshare:off</argLine>
+                </configuration>
+            </plugin>
+
+            <!-- Coverage gate (D-11): report during "test", check during "verify". -->
             <plugin>
                 <groupId>org.jacoco</groupId>
                 <artifactId>jacoco-maven-plugin</artifactId>
@@ -181,7 +202,7 @@
                     <excludes>
                         <exclude>**/*Application.class</exclude>
                         <exclude>**/config/**</exclude>
-                        <exclude>**/security/*Config.class</exclude>
+                        <!-- Logic-free request/response records only. Anything with logic stays out of api/dto. -->
                         <exclude>**/api/dto/**</exclude>
                     </excludes>
                 </configuration>
@@ -213,12 +234,12 @@
                                         <limit>
                                             <counter>LINE</counter>
                                             <value>COVEREDRATIO</value>
-                                            <minimum>${coverage.minimum}</minimum>
+                                            <minimum>${jacoco.minimum.line}</minimum>
                                         </limit>
                                         <limit>
                                             <counter>BRANCH</counter>
                                             <value>COVEREDRATIO</value>
-                                            <minimum>${coverage.minimum}</minimum>
+                                            <minimum>${jacoco.minimum.branch}</minimum>
                                         </limit>
                                     </limits>
                                 </rule>
@@ -229,4 +250,5 @@
             </plugin>
         </plugins>
     </build>
+
 </project>

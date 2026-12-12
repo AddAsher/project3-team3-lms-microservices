@@ -38,7 +38,9 @@ Java 21 · Maven 3.9+ (or `./mvnw`) · Docker Desktop with 8–10 GB RAM allocat
 
 ## Run locally
 
-_Added in P3-PLT-005 (Sprint 1, D2)._ Target: `make up ENV=dev` starts the full stack.
+For now each service runs on its own: see the README in its folder (for example [`services/identity-service`](services/identity-service/README.md)) for the port, database and PowerShell commands. Docker Desktop must be running for the tests. How the services are built is explained in [`docs/SERVICE_TEMPLATE.md`](docs/SERVICE_TEMPLATE.md).
+
+The full stack (`make up ENV=dev`) comes in milestone M1 (P3-PLT-005).
 
 ## How we work
 

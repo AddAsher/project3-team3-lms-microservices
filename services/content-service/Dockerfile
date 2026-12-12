@@ -1,21 +1,32 @@
-# Build: docker build -t lms/content-service:dev services/content-service
-FROM maven:3.9-eclipse-temurin-21 AS build
-WORKDIR /workspace
-COPY pom.xml ./
-RUN mvn -q -B dependency:go-offline
-COPY src/ src/
-RUN mvn -q -B package -DskipTests \
- && java -Djarmode=tools -jar target/content-service-*.jar extract --layers --launcher --destination extracted
+# syntax=docker/dockerfile:1
 
+# ---- Build stage -------------------------------------------------------------
+FROM maven:3.9-eclipse-temurin-21 AS build
+WORKDIR /build
+
+# Dependencies first: this layer is cached until pom.xml changes.
+COPY pom.xml .
+RUN mvn -B -q dependency:go-offline
+
+# Tests run in CI and in "mvnw verify", not in the image build.
+COPY src ./src
+RUN mvn -B -q package -DskipTests && mv target/*.jar app.jar
+
+# ---- Runtime stage -----------------------------------------------------------
 FROM eclipse-temurin:21-jre
-RUN useradd --system --uid 10001 app
+
+RUN groupadd --system --gid 10001 app \
+    && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
+
 WORKDIR /app
-COPY --from=build /workspace/extracted/dependencies/ ./
-COPY --from=build /workspace/extracted/spring-boot-loader/ ./
-COPY --from=build /workspace/extracted/snapshot-dependencies/ ./
-COPY --from=build /workspace/extracted/application/ ./
+COPY --from=build --chown=app:app /build/app.jar app.jar
 USER app
+
 EXPOSE 8083
-# The runtime image has no curl or wget, so the healthcheck lives in compose (M1).
-# Low DNS cache so requests spread across compose replicas (ASSUMPTIONS D-04).
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-Dsun.net.inetaddr.ttl=10", "org.springframework.boot.loader.launch.JarLauncher"]
+
+# curl ships with the base image, so no extra packages are installed for this.
+HEALTHCHECK --interval=15s --timeout=3s --start-period=60s --retries=3 \
+    CMD curl -fsS "http://localhost:${SERVER_PORT:-8083}/actuator/health/readiness" || exit 1
+
+# Container-aware heap sizing. Add more JVM flags at run time with JAVA_TOOL_OPTIONS.
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-XX:+ExitOnOutOfMemoryError", "-jar", "/app/app.jar"]
