@@ -2,25 +2,28 @@
 # Code owners are requested automatically as reviewers on PRs touching their folders.
 
 # Default: integration lead reviews anything not matched below
-*                                           @GITHUB_USER_M1
+*                                           @AddAsher
 
-/services/identity-service/                 @GITHUB_USER_M1
-/services/course-service/                   @GITHUB_USER_M2
-/services/content-service/                  @GITHUB_USER_M3
-/services/enrolment-assessment-service/     @GITHUB_USER_M4
-/services/review-service/                   @GITHUB_USER_M5
-/services/notification-reporting-service/   @GITHUB_USER_M6
+/services/identity-service/                 @AddAsher
+/services/course-service/                   @Tushar221098
 
-/platform/                                  @GITHUB_USER_M1 @GITHUB_USER_M4
-/infra/observability/                       @GITHUB_USER_M6 @GITHUB_USER_M3
-/infra/kafka/                               @GITHUB_USER_M4 @GITHUB_USER_M6
-/infra/                                     @GITHUB_USER_M1
-/config-repo/                               @GITHUB_USER_M1
-/.github/                                   @GITHUB_USER_M1 @GITHUB_USER_M5
-/tests/e2e/                                 @GITHUB_USER_M6
+/services/content-service/                  @OrestesELorda
+/services/enrolment-assessment-service/     @DennisParraga
+/services/review-service/                   @costinianoar
+/services/notification-reporting-service/   @Cyalater00
+
+/platform/                                  @AddAsher @DennisParraga
+/infra/observability/                       @Cyalater00 @OrestesELorda
+/infra/kafka/                               @DennisParraga @Cyalater00
+/infra/                                     @AddAsher
+/config-repo/                               @AddAsher
+/.github/                                   @AddAsher @costinianoar
+/tests/e2e/                                 @Cyalater00
 
 # Contract changes affect other services: producer and main consumers review
-/contracts/openapi/                         @GITHUB_USER_M1 @GITHUB_USER_M2
-/contracts/events/                          @GITHUB_USER_M4 @GITHUB_USER_M2 @GITHUB_USER_M6
+/contracts/openapi/                         @AddAsher @Tushar221098
 
-/docs/                                      @GITHUB_USER_M1
+/contracts/events/                          @DennisParraga @Tushar221098
+@Cyalater00
+
+/docs/                                      @AddAsher
