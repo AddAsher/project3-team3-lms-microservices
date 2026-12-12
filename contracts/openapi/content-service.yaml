@@ -1,0 +1,668 @@
+openapi: 3.1.0
+info:
+  title: LMS content-service API
+  version: 0.1.0
+  summary: Modules, lessons, lesson progress and course completion.
+  description: |
+    Owns the learning content of a course (modules and ordered lessons) and each
+    learner's progress through it (HLD §3.3, FR-009, FR-010, backlog P3-CN-001).
+
+    **Status: draft for team review.** Endpoints marked "Not in HLD §4.8" are
+    additions proposed by M3; see the PR description for the open questions.
+
+    All paths are the public paths routed by api-gateway. The service also checks
+    the JWT itself and applies ownership rules (HLD §3.4, defence in depth).
+
+    **Ordering.** Positions are 1-based and unique per course (modules) and per
+    module (lessons). New modules and lessons are always appended at the end.
+    To move one, call its `/order` endpoint with the new position; the service
+    shifts the others so positions stay contiguous.
+
+    **Who may do what** (HLD §4.9):
+    - Author (create, reorder): the TRAINER who owns the course, or ADMIN.
+    - Read content: the owning TRAINER, ADMIN, or a LEARNER with a confirmed
+      enrolment in the course.
+    - Record progress: a LEARNER with a confirmed enrolment in the course.
+
+    **Completion.** A course is complete for a learner when every lesson with
+    `required = true` is COMPLETED. Completing a lesson publishes `LessonCompleted`
+    on `lms.content.events`; completing the last required lesson also publishes
+    `CourseCompleted` (HLD §4.7). Optional lessons never affect completion.
+
+    **Error codes** used in `ErrorResponse.code`: `VALIDATION_FAILED`,
+    `UNAUTHENTICATED`, `FORBIDDEN`, `COURSE_NOT_FOUND`, `MODULE_NOT_FOUND`,
+    `LESSON_NOT_FOUND`, `COURSE_ARCHIVED`, `CONCURRENT_MODIFICATION`,
+    `PROGRESS_ALREADY_COMPLETED`.
+  contact:
+    name: M3 (content-service owner)
+
+servers:
+  - url: /
+    description: Through api-gateway (same origin as the SPA)
+
+tags:
+  - name: Modules
+    description: Course modules (FR-009)
+  - name: Lessons
+    description: Lessons inside a module (FR-009)
+  - name: Progress
+    description: Lesson progress and course completion (FR-010)
+
+security:
+  - bearerAuth: []
+
+paths:
+  /api/v1/courses/{courseId}/content:
+    parameters:
+      - $ref: '#/components/parameters/CourseId'
+    get:
+      tags: [Modules]
+      operationId: getCourseContent
+      summary: Read the course outline (modules and lessons, in order)
+      description: |
+        Returns modules and their lessons in position order, without lesson bodies.
+        Use `GET /api/v1/lessons/{lessonId}` for a lesson's text.
+
+        Roles: owning TRAINER, ADMIN, or LEARNER with a confirmed enrolment.
+      responses:
+        '200':
+          description: Course outline
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourseContent'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/courses/{courseId}/modules:
+    parameters:
+      - $ref: '#/components/parameters/CourseId'
+    post:
+      tags: [Modules]
+      operationId: createModule
+      summary: Add a module to the end of a course
+      description: 'Roles: owning TRAINER or ADMIN.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateModuleRequest'
+      responses:
+        '201':
+          description: Module created
+          headers:
+            Location:
+              description: URL of the course outline containing the new module
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Module'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/v1/modules/{moduleId}/order:
+    parameters:
+      - $ref: '#/components/parameters/ModuleId'
+    patch:
+      tags: [Modules]
+      operationId: reorderModule
+      summary: Move a module to a new position in its course
+      description: |
+        Moves the module to `position` and shifts the other modules of the course
+        so positions stay 1..n. Returns the full outline in the new order.
+
+        Roles: owning TRAINER or ADMIN.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReorderRequest'
+      responses:
+        '200':
+          description: Module moved; outline in the new order
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourseContent'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/v1/modules/{moduleId}/lessons:
+    parameters:
+      - $ref: '#/components/parameters/ModuleId'
+    post:
+      tags: [Lessons]
+      operationId: createLesson
+      summary: Add a lesson to the end of a module
+      description: 'Roles: owning TRAINER or ADMIN.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateLessonRequest'
+      responses:
+        '201':
+          description: Lesson created
+          headers:
+            Location:
+              description: URL of the new lesson, `/api/v1/lessons/{lessonId}`
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Lesson'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/v1/lessons/{lessonId}:
+    parameters:
+      - $ref: '#/components/parameters/LessonId'
+    get:
+      tags: [Lessons]
+      operationId: getLesson
+      summary: Read one lesson, including its text
+      description: |
+        Not in HLD §4.8. Serves two needs:
+        - a learner or trainer opening a lesson in the SPA;
+        - the "lesson text API" enrolment-assessment-service calls for AI quiz
+          drafting (HLD §4.10, P3-AI-001). That service forwards the trainer's
+          JWT, so the same ownership rules apply and no service credentials are
+          needed. It caps the text at 8,000 characters on its side.
+
+        Roles: owning TRAINER, ADMIN, or LEARNER with a confirmed enrolment.
+        Safe to retry (idempotent GET).
+      responses:
+        '200':
+          description: The lesson
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Lesson'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/v1/lessons/{lessonId}/order:
+    parameters:
+      - $ref: '#/components/parameters/LessonId'
+    patch:
+      tags: [Lessons]
+      operationId: reorderLesson
+      summary: Move a lesson to a new position in its module
+      description: |
+        Not in HLD §4.8, which only lists reordering modules; FR-009 requires
+        lessons to be reorderable too. Same rules as `reorderModule`.
+
+        Roles: owning TRAINER or ADMIN.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReorderRequest'
+      responses:
+        '200':
+          description: Lesson moved; outline in the new order
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourseContent'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/v1/lessons/{lessonId}/progress:
+    parameters:
+      - $ref: '#/components/parameters/LessonId'
+    put:
+      tags: [Progress]
+      operationId: recordLessonProgress
+      summary: Record the caller's progress on a lesson
+      description: |
+        Sets the calling learner's status for this lesson. The learner is the JWT
+        `sub`; it is never taken from the body.
+
+        - `IN_PROGRESS` then `COMPLETED` is the normal path.
+        - Sending `COMPLETED` again returns 200, changes nothing and publishes no
+          event (idempotent).
+        - Sending `IN_PROGRESS` after `COMPLETED` returns 409
+          `PROGRESS_ALREADY_COMPLETED`.
+
+        Roles: LEARNER with a confirmed enrolment in the lesson's course.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordProgressRequest'
+      responses:
+        '200':
+          description: Progress recorded; includes the updated course completion
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LessonProgressResponse'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /api/v1/courses/{courseId}/progress:
+    parameters:
+      - $ref: '#/components/parameters/CourseId'
+    get:
+      tags: [Progress]
+      operationId: getMyCourseProgress
+      summary: Read the caller's progress and completion for a course
+      description: |
+        Not in HLD §4.8. Lets the SPA show per-lesson status and whether the
+        course is complete (FR-010) without recording anything.
+
+        Roles: LEARNER with a confirmed enrolment in the course.
+      responses:
+        '200':
+          description: The caller's progress
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CourseProgress'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: RS256 access token from identity-service (HLD §4.9).
+
+  parameters:
+    CourseId:
+      name: courseId
+      in: path
+      required: true
+      description: Course id (owned by course-service)
+      schema:
+        type: string
+        format: uuid
+    ModuleId:
+      name: moduleId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    LessonId:
+      name: lessonId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    ValidationFailed:
+      description: Request body or parameters are invalid (`VALIDATION_FAILED`)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthenticated:
+      description: Missing, expired or invalid token (`UNAUTHENTICATED`)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Forbidden:
+      description: |
+        Wrong role, not the course owner, or not enrolled (`FORBIDDEN`)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: |
+        Course, module or lesson unknown to content-service
+        (`COURSE_NOT_FOUND`, `MODULE_NOT_FOUND`, `LESSON_NOT_FOUND`)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Conflict:
+      description: |
+        The change conflicts with current state:
+        - `COURSE_ARCHIVED`: the course is archived, so its content is read-only;
+        - `CONCURRENT_MODIFICATION`: another change won the optimistic lock, retry
+          after re-reading;
+        - `PROGRESS_ALREADY_COMPLETED`: the lesson is already completed.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+  schemas:
+    CreateModuleRequest:
+      type: object
+      additionalProperties: false
+      required: [title]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          examples: [Getting started]
+
+    CreateLessonRequest:
+      type: object
+      additionalProperties: false
+      required: [title, bodyText]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          examples: ['What is a microservice?']
+        bodyText:
+          type: string
+          minLength: 1
+          maxLength: 50000
+          description: Lesson text (plain text or Markdown).
+        required:
+          type: boolean
+          default: true
+          description: Whether the lesson counts towards course completion.
+
+    ReorderRequest:
+      type: object
+      additionalProperties: false
+      required: [position]
+      properties:
+        position:
+          type: integer
+          format: int32
+          minimum: 1
+          description: |
+            New 1-based position. Must not exceed the number of siblings;
+            otherwise 400.
+
+    RecordProgressRequest:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [IN_PROGRESS, COMPLETED]
+
+    ProgressStatus:
+      type: string
+      enum: [NOT_STARTED, IN_PROGRESS, COMPLETED]
+
+    CourseStatus:
+      type: string
+      description: Local copy of the course status, refreshed from course events.
+      enum: [PUBLISHED, ARCHIVED]
+
+    Module:
+      type: object
+      required: [id, courseId, position, title, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        courseId:
+          type: string
+          format: uuid
+        position:
+          type: integer
+          format: int32
+          minimum: 1
+        title:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    Lesson:
+      type: object
+      required: [id, moduleId, courseId, position, title, bodyText, required, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        moduleId:
+          type: string
+          format: uuid
+        courseId:
+          type: string
+          format: uuid
+        position:
+          type: integer
+          format: int32
+          minimum: 1
+        title:
+          type: string
+        bodyText:
+          type: string
+        required:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    LessonSummary:
+      type: object
+      required: [id, position, title, required]
+      properties:
+        id:
+          type: string
+          format: uuid
+        position:
+          type: integer
+          format: int32
+          minimum: 1
+        title:
+          type: string
+        required:
+          type: boolean
+
+    ModuleOutline:
+      type: object
+      required: [id, position, title, lessons]
+      properties:
+        id:
+          type: string
+          format: uuid
+        position:
+          type: integer
+          format: int32
+          minimum: 1
+        title:
+          type: string
+        lessons:
+          type: array
+          description: Ordered by position.
+          items:
+            $ref: '#/components/schemas/LessonSummary'
+
+    CourseContent:
+      type: object
+      required: [courseId, courseStatus, modules]
+      properties:
+        courseId:
+          type: string
+          format: uuid
+        courseStatus:
+          $ref: '#/components/schemas/CourseStatus'
+        modules:
+          type: array
+          description: Ordered by position.
+          items:
+            $ref: '#/components/schemas/ModuleOutline'
+
+    LessonProgressItem:
+      type: object
+      required: [lessonId, status]
+      properties:
+        lessonId:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/ProgressStatus'
+        completedAt:
+          type: [string, 'null']
+          format: date-time
+
+    CourseCompletion:
+      type: object
+      required: [courseId, requiredLessons, completedRequiredLessons, percentComplete, courseCompleted]
+      properties:
+        courseId:
+          type: string
+          format: uuid
+        requiredLessons:
+          type: integer
+          format: int32
+          minimum: 0
+        completedRequiredLessons:
+          type: integer
+          format: int32
+          minimum: 0
+        percentComplete:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 100
+          description: completedRequiredLessons / requiredLessons, rounded down; 0 when there are no required lessons.
+        courseCompleted:
+          type: boolean
+        completedAt:
+          type: [string, 'null']
+          format: date-time
+          description: When the last required lesson was completed; null until then.
+
+    LessonProgressResponse:
+      type: object
+      required: [lessonId, learnerId, status, course]
+      properties:
+        lessonId:
+          type: string
+          format: uuid
+        learnerId:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/ProgressStatus'
+        completedAt:
+          type: [string, 'null']
+          format: date-time
+        course:
+          $ref: '#/components/schemas/CourseCompletion'
+
+    CourseProgress:
+      allOf:
+        - $ref: '#/components/schemas/CourseCompletion'
+        - type: object
+          required: [learnerId, lessons]
+          properties:
+            learnerId:
+              type: string
+              format: uuid
+            lessons:
+              type: array
+              description: Every lesson of the course in outline order, including NOT_STARTED ones.
+              items:
+                $ref: '#/components/schemas/LessonProgressItem'
+
+    ErrorResponse:
+      description: Shared error body (HLD §4.8).
+      type: object
+      required: [timestamp, status, code, message, path]
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        status:
+          type: integer
+          format: int32
+        code:
+          type: string
+          examples: [VALIDATION_FAILED]
+        message:
+          type: string
+        path:
+          type: string
+          examples: [/api/v1/courses/3f6c1a2e-0b1d-4c3f-9a10-0a1b2c3d4e5f/modules]
+        traceId:
+          type: string
+        fieldErrors:
+          type: array
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field:
+                type: string
+              message:
+                type: string
