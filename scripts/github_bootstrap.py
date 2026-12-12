@@ -106,8 +106,11 @@ def main():
         if title in titles:
             continue
         sprint = {"Sprint 1": "sprint-1", "Sprint 2": "sprint-2"}.get(s["sprint"], "backlog")
-        labels = ["story", sprint, "stretch" if s["commitment"] == "Stretch" else "commit",
-                  f"owner:{s['owner']}", area_label(s["epic"])]
+        labels = ["story", sprint, f"owner:{s['owner']}", area_label(s["epic"])]
+        if s["commitment"] == "Stretch":
+            labels.append("stretch")
+        elif s["commitment"] == "Commit":
+            labels.append("commit")
         args = ["issue", "create", "--title", title, "--body-file", "-", "--label", ",".join(labels)]
         if s["sprint"] in MILESTONES:
             args += ["--milestone", s["sprint"]]
