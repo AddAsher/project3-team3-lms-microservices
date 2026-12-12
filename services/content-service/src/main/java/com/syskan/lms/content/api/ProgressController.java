@@ -1,15 +1,13 @@
 package com.syskan.lms.content.api;
 
-import com.syskan.lms.content.api.dto.CourseCompletionResponse;
 import com.syskan.lms.content.api.dto.CourseProgressResponse;
-import com.syskan.lms.content.api.dto.LessonProgressResponse;
-import com.syskan.lms.content.api.dto.RecordProgressRequest;
+import com.syskan.lms.content.api.dto.ProgressRequest;
+import com.syskan.lms.content.api.dto.ProgressUpdateResponse;
 import com.syskan.lms.content.application.CourseProgressView;
 import com.syskan.lms.content.application.ProgressResult;
 import com.syskan.lms.content.application.ProgressService;
 import com.syskan.lms.content.domain.CourseCompletion;
 import com.syskan.lms.content.domain.LessonProgress;
-import com.syskan.lms.content.domain.ProgressStatus;
 import com.syskan.lms.content.security.Caller;
 import jakarta.validation.Valid;
 import java.util.UUID;
@@ -22,7 +20,10 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Lesson progress and course completion (FR-010). Learners only; enrolment is checked in the service. */
+/**
+ * The logged-in learner's own progress (FR-010, P2-BE-009, same paths as P2). The learner comes
+ * from the JWT, never from the URL, so a learner can only see and change their own progress.
+ */
 @RestController
 @RequestMapping("/api/v1")
 @PreAuthorize("hasRole('LEARNER')")
@@ -34,33 +35,21 @@ public class ProgressController {
         this.service = service;
     }
 
-    @PutMapping("/lessons/{lessonId}/progress")
-    public LessonProgressResponse recordProgress(@PathVariable UUID lessonId,
-            @Valid @RequestBody RecordProgressRequest body, Authentication auth) {
-        ProgressResult result = service.record(lessonId, body.status().toDomain(), Caller.from(auth));
-        LessonProgress p = result.progress();
-        return new LessonProgressResponse(p.getLessonId(), p.getLearnerId(), p.getStatus(), p.getCompletedAt(),
-                toResponse(result.course()));
-    }
-
     @GetMapping("/courses/{courseId}/progress")
-    public CourseProgressResponse getMyCourseProgress(@PathVariable UUID courseId, Authentication auth) {
+    public CourseProgressResponse getCourseProgress(@PathVariable UUID courseId, Authentication auth) {
         CourseProgressView view = service.courseProgress(courseId, Caller.from(auth));
         CourseCompletion c = view.completion();
-        var lessons = view.lessons().stream()
-                .map(l -> {
-                    LessonProgress p = view.progressByLesson().get(l.getId());
-                    return p == null
-                            ? new CourseProgressResponse.LessonProgressItem(l.getId(), ProgressStatus.NOT_STARTED, null)
-                            : new CourseProgressResponse.LessonProgressItem(l.getId(), p.getStatus(), p.getCompletedAt());
-                })
-                .toList();
-        return new CourseProgressResponse(c.courseId(), c.requiredLessons(), c.completedRequiredLessons(),
-                c.percentComplete(), c.courseCompleted(), c.completedAt(), view.learnerId(), lessons);
+        return new CourseProgressResponse(view.courseId(), view.learnerId(), c.percentComplete(),
+                view.rows().stream().map(ContentMapper::toResponse).toList(),
+                c.requiredLessons(), c.completedRequiredLessons(), c.courseCompleted(), c.completedAt());
     }
 
-    private static CourseCompletionResponse toResponse(CourseCompletion c) {
-        return new CourseCompletionResponse(c.courseId(), c.requiredLessons(), c.completedRequiredLessons(),
-                c.percentComplete(), c.courseCompleted(), c.completedAt());
+    @PutMapping("/lessons/{lessonId}/progress")
+    public ProgressUpdateResponse updateProgress(@PathVariable UUID lessonId,
+            @Valid @RequestBody ProgressRequest body, Authentication auth) {
+        ProgressResult result = service.record(lessonId, body.status(), Caller.from(auth));
+        LessonProgress p = result.progress();
+        return new ProgressUpdateResponse(p.getLessonId(), p.getLearnerId(), p.getStatus(), p.getCompletedAt(),
+                ContentMapper.toResponse(result.course()));
     }
 }

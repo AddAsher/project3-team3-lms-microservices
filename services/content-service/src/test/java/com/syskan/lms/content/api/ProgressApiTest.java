@@ -158,26 +158,49 @@ class ProgressApiTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void completedLessonCannotGoBack() throws Exception {
+    void aCompletedLessonCanBeMovedBackAndCompletedAgain() throws Exception {
         record(required1, "COMPLETED");
         record(required1, "IN_PROGRESS")
-            .andExpect(status().isConflict())
-            .andExpect(jsonPath("$.code").value("PROGRESS_ALREADY_COMPLETED"));
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("IN_PROGRESS"))
+            .andExpect(jsonPath("$.completedAt").value(nullValue()))
+            .andExpect(jsonPath("$.course.completedRequiredLessons").value(0));
+        record(required1, "NOT_STARTED")
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("NOT_STARTED"));
+        record(required1, "COMPLETED").andExpect(jsonPath("$.completedAt").isNotEmpty());
+
+        assertThat(eventTypes()).containsExactly("LessonCompleted", "LessonCompleted");
     }
 
     @Test
-    void notStartedCannotBeRequested() throws Exception {
-        record(required1, "NOT_STARTED")
+    void updatingProgressAgainChangesTheSameRow() throws Exception {
+        record(required1, "IN_PROGRESS");
+        record(required1, "COMPLETED");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM lesson_progress", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void rejectsBadProgressUpdates() throws Exception {
+        mvc.perform(put("/api/v1/lessons/{id}/progress", required1).with(as(LEARNER, "LEARNER"))
+                .contentType(MediaType.APPLICATION_JSON).content("{}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+            .andExpect(jsonPath("$.fieldErrors[0].field").value("status"))
+            .andExpect(jsonPath("$.fieldErrors[0].message").value("status is required"));
+        record(required1, "DONE")
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.code").value("BAD_REQUEST"));
     }
 
     @Test
-    void missingStatusIs400() throws Exception {
-        mvc.perform(put("/api/v1/lessons/{id}/progress", required1).with(as(LEARNER, "LEARNER"))
-                .contentType(MediaType.APPLICATION_JSON).content("{}"))
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    void deletedLessonsAreNotTrackedOrCounted() throws Exception {
+        record(required1, "COMPLETED");
+        jdbc.update("UPDATE lesson SET is_active = FALSE WHERE id = ?", required2);
+        record(required2, "COMPLETED").andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/courses/{id}/progress", courseId).with(as(LEARNER, "LEARNER")))
+            .andExpect(jsonPath("$.requiredLessons").value(1))
+            .andExpect(jsonPath("$.completionPercent").value(100));
     }
 
     @Test
@@ -187,7 +210,9 @@ class ProgressApiTest extends AbstractIntegrationTest {
 
     @Test
     void learnerNotEnrolledIs403() throws Exception {
-        record(required1, "COMPLETED", UUID.randomUUID(), "LEARNER").andExpect(status().isForbidden());
+        record(required1, "COMPLETED", UUID.randomUUID(), "LEARNER")
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.code").value("ACTIVE_ENROLLMENT_REQUIRED"));
     }
 
     @Test
@@ -222,22 +247,23 @@ class ProgressApiTest extends AbstractIntegrationTest {
     // ---- reading progress ---------------------------------------------------------------
 
     @Test
-    void courseProgressListsEveryLessonInOutlineOrder() throws Exception {
-        record(optional, "IN_PROGRESS");
+    void courseProgressListsStartedLessonsInOutlineOrder() throws Exception {
         record(required2, "COMPLETED");
+        record(optional, "IN_PROGRESS");
         mvc.perform(get("/api/v1/courses/{id}/progress", courseId).with(as(LEARNER, "LEARNER")))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.courseId").value(courseId.toString()))
             .andExpect(jsonPath("$.learnerId").value(LEARNER.toString()))
+            .andExpect(jsonPath("$.completionPercent").value(50))
             .andExpect(jsonPath("$.requiredLessons").value(2))
             .andExpect(jsonPath("$.completedRequiredLessons").value(1))
-            .andExpect(jsonPath("$.percentComplete").value(50))
             .andExpect(jsonPath("$.courseCompleted").value(false))
-            .andExpect(jsonPath("$.lessons[*].lessonId").value(
-                    contains(required1.toString(), optional.toString(), required2.toString())))
-            .andExpect(jsonPath("$.lessons[*].status").value(contains("NOT_STARTED", "IN_PROGRESS", "COMPLETED")))
+            .andExpect(jsonPath("$.completedAt").value(nullValue()))
+            .andExpect(jsonPath("$.lessons[*].lessonId").value(contains(optional.toString(), required2.toString())))
+            .andExpect(jsonPath("$.lessons[*].status").value(contains("IN_PROGRESS", "COMPLETED")))
+            .andExpect(jsonPath("$.lessons[0].learnerId").value(LEARNER.toString()))
             .andExpect(jsonPath("$.lessons[0].completedAt").value(nullValue()))
-            .andExpect(jsonPath("$.lessons[2].completedAt").isNotEmpty());
+            .andExpect(jsonPath("$.lessons[1].completedAt").isNotEmpty());
     }
 
     @Test
@@ -259,7 +285,10 @@ class ProgressApiTest extends AbstractIntegrationTest {
 
     @Test
     void courseProgressForUnknownCourseIs404() throws Exception {
-        mvc.perform(get("/api/v1/courses/{id}/progress", UUID.randomUUID()).with(as(LEARNER, "LEARNER")))
+        // An enrolment can arrive before the course it belongs to; the course is then unknown here.
+        UUID unknown = UUID.randomUUID();
+        givenEnrolment(unknown, LEARNER, "CONFIRMED");
+        mvc.perform(get("/api/v1/courses/{id}/progress", unknown).with(as(LEARNER, "LEARNER")))
             .andExpect(status().isNotFound())
             .andExpect(jsonPath("$.code").value("COURSE_NOT_FOUND"));
     }

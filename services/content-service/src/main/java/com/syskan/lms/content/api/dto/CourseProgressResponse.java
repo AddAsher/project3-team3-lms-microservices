@@ -1,15 +1,15 @@
 package com.syskan.lms.content.api.dto;
 
-import com.syskan.lms.content.domain.ProgressStatus;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-/** CourseCompletion fields plus the learner and per-lesson status (spec: CourseProgress, allOf). */
-public record CourseProgressResponse(UUID courseId, int requiredLessons, int completedRequiredLessons,
-        int percentComplete, boolean courseCompleted, Instant completedAt, UUID learnerId,
-        List<LessonProgressItem> lessons) {
-
-    public record LessonProgressItem(UUID lessonId, ProgressStatus status, Instant completedAt) {
-    }
+/**
+ * A learner's progress in one course. The first four fields are P2's: the completion percentage
+ * (completed required lessons / required lessons, rounded down) and a row for every lesson the
+ * learner has started. The rest are new in P3.
+ */
+public record CourseProgressResponse(UUID courseId, UUID learnerId, int completionPercent,
+        List<LessonProgressResponse> lessons, int requiredLessons, int completedRequiredLessons,
+        boolean courseCompleted, Instant completedAt) {
 }

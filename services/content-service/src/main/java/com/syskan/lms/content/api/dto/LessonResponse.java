@@ -1,8 +1,9 @@
 package com.syskan.lms.content.api.dto;
 
-import java.time.Instant;
+import com.syskan.lms.content.domain.LessonType;
 import java.util.UUID;
 
-public record LessonResponse(UUID id, UUID moduleId, UUID courseId, int position, String title, String bodyText,
-        boolean required, Instant createdAt, Instant updatedAt) {
+/** A lesson as P2's frontend Lesson type sees it. */
+public record LessonResponse(UUID id, UUID moduleId, String title, LessonType lessonType, String description,
+        String resourceUrl, Integer durationMinutes, int position, boolean required) {
 }

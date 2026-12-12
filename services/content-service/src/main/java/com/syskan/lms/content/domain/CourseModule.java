@@ -6,7 +6,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.util.UUID;
 
-/** A module of a course: an ordered group of lessons. */
+/** A module (section) of a course, e.g. "Java Basics": an ordered group of lessons. */
 @Entity
 @Table(name = "course_module")
 public class CourseModule extends AuditedEntity implements Positioned {
@@ -23,15 +23,32 @@ public class CourseModule extends AuditedEntity implements Positioned {
     @Column(nullable = false, length = 200)
     private String title;
 
+    @Column(length = 2000)
+    private String description;
+
+    /** False once deleted. Deleted modules are kept so learners' progress history stays intact. */
+    @Column(name = "is_active", nullable = false)
+    private boolean active = true;
+
     protected CourseModule() {
     }
 
-    public CourseModule(UUID courseId, int position, String title, UUID createdBy) {
+    public CourseModule(UUID courseId, int position, String title, String description, UUID createdBy) {
         super(createdBy);
         this.id = UUID.randomUUID();
         this.courseId = courseId;
         this.position = position;
         this.title = title;
+        this.description = description;
+    }
+
+    public void rename(String title, String description) {
+        this.title = title;
+        this.description = description;
+    }
+
+    public void deactivate() {
+        this.active = false;
     }
 
     @Override
@@ -55,5 +72,13 @@ public class CourseModule extends AuditedEntity implements Positioned {
 
     public String getTitle() {
         return title;
+    }
+
+    public String getDescription() {
+        return description;
+    }
+
+    public boolean isActive() {
+        return active;
     }
 }

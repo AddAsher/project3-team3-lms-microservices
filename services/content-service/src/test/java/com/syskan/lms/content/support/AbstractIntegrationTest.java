@@ -64,8 +64,12 @@ public abstract class AbstractIntegrationTest {
     /** Inserts a lesson directly, bypassing the API. */
     protected UUID givenLesson(UUID moduleId, int position, boolean required) {
         UUID id = UUID.randomUUID();
-        jdbc.update("INSERT INTO lesson (id, module_id, position, title, body_text, required) VALUES (?, ?, ?, ?, ?, ?)",
-                id, moduleId, position, "Lesson " + position, "Body " + position, required);
+        jdbc.update("""
+                INSERT INTO lesson (id, module_id, position, title, lesson_type, resource_url, duration_minutes,
+                                    body_text, required)
+                VALUES (?, ?, ?, ?, 'VIDEO', ?, 10, ?, ?)""",
+                id, moduleId, position, "Lesson " + position, "https://example.com/" + position,
+                "Body " + position, required);
         return id;
     }
 

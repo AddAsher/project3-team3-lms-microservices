@@ -66,7 +66,7 @@ class PersistenceMappingTest extends AbstractIntegrationTest {
     void moduleRecordsItsAuthor() {
         UUID trainer = UUID.randomUUID();
         UUID course = givenCourse("PUBLISHED", trainer);
-        CourseModule saved = modules.save(new CourseModule(course, 1, "Intro", trainer));
+        CourseModule saved = modules.save(new CourseModule(course, 1, "Intro", "Start here", trainer));
 
         assertThat(modules.findById(saved.getId())).get()
                 .extracting(CourseModule::getCreatedBy).isEqualTo(trainer);

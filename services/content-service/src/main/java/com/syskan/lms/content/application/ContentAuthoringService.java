@@ -1,7 +1,6 @@
 package com.syskan.lms.content.application;
 
 import com.syskan.lms.content.common.BadRequestException;
-import com.syskan.lms.content.common.NotFoundException;
 import com.syskan.lms.content.domain.CourseModule;
 import com.syskan.lms.content.domain.CourseRef;
 import com.syskan.lms.content.domain.Lesson;
@@ -16,10 +15,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Authoring use cases (FR-009): add modules and lessons, and reorder them.
+ * Authoring use cases (FR-009, P2-BE-006): add, edit, delete and reorder modules and lessons.
+ * Positions are always 1..n with no gaps. Deletes are soft (the row stays, inactive).
  *
  * <p>Each change first locks the course row ({@link CourseAccess#forAuthoring}), so concurrent
- * changes to one course run one at a time and positions stay 1..n.
+ * changes to one course run one at a time.
  */
 @Service
 @Transactional
@@ -38,47 +38,87 @@ public class ContentAuthoringService {
         this.queries = queries;
     }
 
-    public CourseModule createModule(UUID courseId, String title, Caller caller) {
+    // ---- Modules ----
+
+    /** Adds a module at the end of the course. */
+    public CourseModule addModule(UUID courseId, String title, String description, Caller caller) {
         access.forAuthoring(courseId, caller);
-        int position = Ordering.nextPosition(modules.countByCourseId(courseId));
-        return modules.save(new CourseModule(courseId, position, title, caller.userId()));
+        int position = Ordering.nextPosition(modules.findByCourseIdAndActiveTrueOrderByPosition(courseId).size());
+        return modules.save(new CourseModule(courseId, position, title.trim(), description, caller.userId()));
     }
 
-    public LessonDetail createLesson(UUID moduleId, String title, String bodyText, boolean required, Caller caller) {
-        CourseModule module = findModule(moduleId);
-        access.forAuthoring(module.getCourseId(), caller);
-        int position = Ordering.nextPosition(lessons.countByModuleId(moduleId));
-        Lesson lesson = lessons.save(new Lesson(moduleId, position, title, bodyText, required, caller.userId()));
-        return new LessonDetail(lesson, module.getCourseId());
+    public ModuleWithLessons updateModule(UUID moduleId, String title, String description, Caller caller) {
+        CourseModule module = moduleToEdit(moduleId, caller);
+        module.rename(title.trim(), description);
+        return new ModuleWithLessons(module, lessons.findByModuleIdAndActiveTrueOrderByPosition(moduleId));
     }
 
-    public CourseOutline moveModule(UUID moduleId, int position, Caller caller) {
-        CourseModule module = findModule(moduleId);
-        CourseRef course = access.forAuthoring(module.getCourseId(), caller);
-        move(modules.findByCourseIdOrderByPosition(course.getCourseId()), moduleId, position);
+    /** Soft-deletes a module and its lessons, then closes the gap in the course's order. */
+    public void deleteModule(UUID moduleId, Caller caller) {
+        CourseModule module = moduleToEdit(moduleId, caller);
+        lessons.findByModuleIdAndActiveTrueOrderByPosition(moduleId).forEach(Lesson::deactivate);
+        module.deactivate();
+        modules.flush();
+        Ordering.renumber(modules.findByCourseIdAndActiveTrueOrderByPosition(module.getCourseId()));
+    }
+
+    /** Puts the course's modules in the given order. The ids must be exactly the active modules. */
+    public CourseOutline reorderModules(UUID courseId, List<UUID> orderedIds, Caller caller) {
+        CourseRef course = access.forAuthoring(courseId, caller);
+        arrange(modules.findByCourseIdAndActiveTrueOrderByPosition(courseId), orderedIds, "module");
         modules.flush();
         return queries.outlineOf(course);
     }
 
-    public CourseOutline moveLesson(UUID lessonId, int position, Caller caller) {
-        Lesson lesson = lessons.findById(lessonId).orElseThrow(() -> ContentQueryService.lessonNotFound(lessonId));
-        CourseModule module = findModule(lesson.getModuleId());
-        CourseRef course = access.forAuthoring(module.getCourseId(), caller);
-        move(lessons.findByModuleIdOrderByPosition(module.getId()), lessonId, position);
+    // ---- Lessons ----
+
+    /** Adds a lesson at the end of the module. */
+    public LessonDetail addLesson(UUID moduleId, Lesson.Details details, Caller caller) {
+        CourseModule module = moduleToEdit(moduleId, caller);
+        int position = Ordering.nextPosition(lessons.findByModuleIdAndActiveTrueOrderByPosition(moduleId).size());
+        Lesson lesson = lessons.save(new Lesson(moduleId, position, details, caller.userId()));
+        return new LessonDetail(lesson, module.getCourseId());
+    }
+
+    public LessonDetail updateLesson(UUID lessonId, Lesson.Details details, Caller caller) {
+        Lesson lesson = queries.findLesson(lessonId);
+        CourseModule module = moduleToEdit(lesson.getModuleId(), caller);
+        lesson.update(details);
+        return new LessonDetail(lesson, module.getCourseId());
+    }
+
+    /** Soft-deletes a lesson, then closes the gap in the module's order. */
+    public void deleteLesson(UUID lessonId, Caller caller) {
+        Lesson lesson = queries.findLesson(lessonId);
+        moduleToEdit(lesson.getModuleId(), caller);
+        lesson.deactivate();
         lessons.flush();
-        return queries.outlineOf(course);
+        Ordering.renumber(lessons.findByModuleIdAndActiveTrueOrderByPosition(lesson.getModuleId()));
     }
 
-    private CourseModule findModule(UUID moduleId) {
-        return modules.findById(moduleId)
-                .orElseThrow(() -> new NotFoundException("MODULE_NOT_FOUND", "Module " + moduleId + " not found"));
+    /** Puts a module's lessons in the given order. The ids must be exactly the module's active lessons. */
+    public List<Lesson> reorderLessons(UUID moduleId, List<UUID> orderedIds, Caller caller) {
+        moduleToEdit(moduleId, caller);
+        List<Lesson> ordered = arrange(lessons.findByModuleIdAndActiveTrueOrderByPosition(moduleId), orderedIds,
+                "lesson");
+        lessons.flush();
+        return ordered;
     }
 
-    private static <T extends Positioned> void move(List<T> siblings, UUID id, int position) {
+    // ---- Helpers ----
+
+    /** The active module (404 if unknown), after checking the caller may edit its course. */
+    private CourseModule moduleToEdit(UUID moduleId, Caller caller) {
+        CourseModule module = queries.findModule(moduleId);
+        access.forAuthoring(module.getCourseId(), caller);
+        return module;
+    }
+
+    private static <T extends Positioned> List<T> arrange(List<T> items, List<UUID> orderedIds, String kind) {
         try {
-            Ordering.moveTo(siblings, id, position);
+            return Ordering.arrange(items, orderedIds);
         } catch (IllegalArgumentException e) {
-            throw new BadRequestException("VALIDATION_FAILED", e.getMessage());
+            throw new BadRequestException("INVALID_ORDER", "ids must list every " + kind + " exactly once");
         }
     }
 }

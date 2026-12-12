@@ -16,8 +16,8 @@ class ContentServiceSmokeTest extends AbstractIntegrationTest {
     @Test
     void flywayAppliedAllMigrations() {
         Integer applied = jdbc.queryForObject(
-                "SELECT count(*) FROM flyway_schema_history WHERE success AND version IN ('1', '2')", Integer.class);
-        assertThat(applied).isEqualTo(2);
+                "SELECT count(*) FROM flyway_schema_history WHERE success AND version IN ('1', '2', '3')", Integer.class);
+        assertThat(applied).isEqualTo(3);
     }
 
     @Test

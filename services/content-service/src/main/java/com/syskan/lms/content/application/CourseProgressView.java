@@ -1,18 +1,16 @@
 package com.syskan.lms.content.application;
 
 import com.syskan.lms.content.domain.CourseCompletion;
-import com.syskan.lms.content.domain.Lesson;
 import com.syskan.lms.content.domain.LessonProgress;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 /**
- * A learner's progress over a whole course.
+ * A learner's progress in one course.
  *
- * @param lessons every lesson of the course in outline order
- * @param progressByLesson the learner's records; lessons without one are NOT_STARTED
+ * @param rows the learner's progress rows for the course's active lessons, in outline order.
+ *     Lessons the learner never touched have no row (NOT_STARTED), as in P2.
  */
-public record CourseProgressView(UUID learnerId, CourseCompletion completion, List<Lesson> lessons,
-        Map<UUID, LessonProgress> progressByLesson) {
+public record CourseProgressView(UUID courseId, UUID learnerId, CourseCompletion completion,
+        List<LessonProgress> rows) {
 }

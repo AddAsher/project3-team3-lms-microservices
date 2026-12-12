@@ -17,15 +17,20 @@ class CourseCompletionTest {
     static final Instant EARLY = Instant.parse("2026-12-01T10:00:00Z");
     static final Instant LATE = Instant.parse("2026-12-05T10:00:00Z");
 
-    final Lesson req1 = new Lesson(MODULE, 1, "R1", "b", true, null);
-    final Lesson req2 = new Lesson(MODULE, 2, "R2", "b", true, null);
-    final Lesson optional = new Lesson(MODULE, 3, "O", "b", false, null);
+    static Lesson lesson(int position, boolean required) {
+        return new Lesson(MODULE, position, new Lesson.Details("L" + position, LessonType.VIDEO,
+                "https://example.com/" + position, 10, null, required, null), null);
+    }
+
+    final Lesson req1 = lesson(1, true);
+    final Lesson req2 = lesson(2, true);
+    final Lesson optional = lesson(3, false);
     final List<Lesson> lessons = List.of(req1, req2, optional);
     final Map<UUID, LessonProgress> progress = new HashMap<>();
 
     void record(Lesson lesson, ProgressStatus status, Instant at) {
         LessonProgress p = new LessonProgress(LEARNER, lesson.getId());
-        p.moveTo(status, at);
+        p.changeStatus(status, at);
         progress.put(lesson.getId(), p);
     }
 
@@ -62,7 +67,7 @@ class CourseCompletionTest {
 
     @Test
     void percentRoundsDown() {
-        Lesson req3 = new Lesson(MODULE, 4, "R3", "b", true, null);
+        Lesson req3 = lesson(4, true);
         record(req1, ProgressStatus.COMPLETED, EARLY);
         assertThat(CourseCompletion.of(COURSE, List.of(req1, req2, req3), progress).percentComplete()).isEqualTo(33);
     }

@@ -14,7 +14,7 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Read use cases: the course outline and a single lesson. */
+/** Read use cases: the course outline and a single lesson. Deleted modules and lessons are hidden. */
 @Service
 @Transactional(readOnly = true)
 public class ContentQueryService {
@@ -34,22 +34,39 @@ public class ContentQueryService {
     }
 
     public LessonDetail getLesson(UUID lessonId, Caller caller) {
-        Lesson lesson = lessons.findById(lessonId).orElseThrow(() -> lessonNotFound(lessonId));
-        CourseModule module = modules.getReferenceById(lesson.getModuleId());
+        Lesson lesson = findLesson(lessonId);
+        CourseModule module = findModule(lesson.getModuleId());
         CourseRef course = access.forReading(module.getCourseId(), caller);
         return new LessonDetail(lesson, course.getCourseId());
     }
 
-    /** Builds the outline of a course the caller has already been checked against. */
+    /** The outline of a course the caller has already been checked against. */
     public CourseOutline outlineOf(CourseRef course) {
-        List<CourseModule> ordered = modules.findByCourseIdOrderByPosition(course.getCourseId());
-        List<UUID> moduleIds = ordered.stream().map(CourseModule::getId).toList();
-        Map<UUID, List<Lesson>> byModule = lessons.findByModuleIdInOrderByPosition(moduleIds).stream()
-                .collect(Collectors.groupingBy(Lesson::getModuleId));
-        return new CourseOutline(course, ordered, byModule);
+        List<CourseModule> ordered = modules.findByCourseIdAndActiveTrueOrderByPosition(course.getCourseId());
+        return new CourseOutline(course, ordered, lessonsByModule(ordered));
     }
 
-    static NotFoundException lessonNotFound(UUID lessonId) {
-        return new NotFoundException("LESSON_NOT_FOUND", "Lesson " + lessonId + " not found");
+    /** Every active lesson of the course, in outline order (module position, then lesson position). */
+    public List<Lesson> courseLessons(UUID courseId) {
+        List<CourseModule> ordered = modules.findByCourseIdAndActiveTrueOrderByPosition(courseId);
+        Map<UUID, List<Lesson>> byModule = lessonsByModule(ordered);
+        return ordered.stream().flatMap(m -> byModule.getOrDefault(m.getId(), List.of()).stream()).toList();
+    }
+
+    private Map<UUID, List<Lesson>> lessonsByModule(List<CourseModule> ordered) {
+        return lessons
+                .findByModuleIdInAndActiveTrueOrderByPosition(ordered.stream().map(CourseModule::getId).toList())
+                .stream()
+                .collect(Collectors.groupingBy(Lesson::getModuleId));
+    }
+
+    public CourseModule findModule(UUID moduleId) {
+        return modules.findByIdAndActiveTrue(moduleId)
+                .orElseThrow(() -> new NotFoundException("MODULE_NOT_FOUND", "Module " + moduleId + " not found"));
+    }
+
+    public Lesson findLesson(UUID lessonId) {
+        return lessons.findByIdAndActiveTrue(lessonId)
+                .orElseThrow(() -> new NotFoundException("LESSON_NOT_FOUND", "Lesson " + lessonId + " not found"));
     }
 }

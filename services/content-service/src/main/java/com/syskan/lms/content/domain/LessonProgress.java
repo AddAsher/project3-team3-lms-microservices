@@ -10,25 +10,22 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * One learner's progress on one lesson (FR-010).
- *
- * <p>Rules: a lesson can be started and completed; completing it again changes nothing;
- * once completed it cannot go back to in progress.
+ * One learner's progress on one lesson (FR-010). Same rules as P2: any status can be set at any
+ * time. {@code completedAt} is stamped when the lesson becomes COMPLETED, kept if it is completed
+ * again, and cleared when the learner moves it back.
  */
 @Entity
 @Table(name = "lesson_progress")
 public class LessonProgress extends AuditedEntity {
 
-    /** What a requested status change did. */
+    /** What a status change did. */
     public enum Outcome {
-        /** Nothing changed, for example completing an already completed lesson. */
+        /** Same status as before; nothing changed. */
         UNCHANGED,
-        /** The lesson moved to IN_PROGRESS. */
-        STARTED,
-        /** The lesson moved to COMPLETED just now. */
+        /** The lesson just became COMPLETED. */
         COMPLETED,
-        /** Refused: the lesson is already completed and cannot go back. */
-        REJECTED
+        /** Any other change, including moving back from COMPLETED. */
+        CHANGED
     }
 
     @Id
@@ -59,23 +56,18 @@ public class LessonProgress extends AuditedEntity {
         this.status = ProgressStatus.NOT_STARTED;
     }
 
-    /** Applies a requested status at time {@code now}. Only IN_PROGRESS and COMPLETED can be requested. */
-    public Outcome moveTo(ProgressStatus target, Instant now) {
-        if (target == ProgressStatus.NOT_STARTED) {
-            throw new IllegalArgumentException("NOT_STARTED cannot be requested");
-        }
+    /** Sets the status at time {@code now}. */
+    public Outcome changeStatus(ProgressStatus target, Instant now) {
         if (status == target) {
             return Outcome.UNCHANGED;
-        }
-        if (status == ProgressStatus.COMPLETED) {
-            return Outcome.REJECTED;
         }
         status = target;
         if (target == ProgressStatus.COMPLETED) {
             completedAt = now;
             return Outcome.COMPLETED;
         }
-        return Outcome.STARTED;
+        completedAt = null;
+        return Outcome.CHANGED;
     }
 
     public UUID getId() {
