@@ -1,0 +1,39 @@
+# Java / Maven
+target/
+*.class
+*.jar
+!.mvn/wrapper/maven-wrapper.jar
+*.log
+hs_err_pid*
+
+# IDEs
+.idea/
+*.iml
+.vscode/*
+!.vscode/extensions.json
+.classpath
+.project
+.settings/
+*.swp
+
+# Node / frontend
+node_modules/
+dist/
+coverage/
+playwright-report/
+test-results/
+blob-report/
+.vite/
+
+# Environment and secrets — only .env.example is committed
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+deploy-state.json
+
+# OS
+.DS_Store
+Thumbs.db

@@ -1,0 +1,26 @@
+# Replace each @GITHUB_USER_Mx with the teammate's GitHub username.
+# Code owners are requested automatically as reviewers on PRs touching their folders.
+
+# Default: integration lead reviews anything not matched below
+*                                           @GITHUB_USER_M1
+
+/services/identity-service/                 @GITHUB_USER_M1
+/services/course-service/                   @GITHUB_USER_M2
+/services/content-service/                  @GITHUB_USER_M3
+/services/enrolment-assessment-service/     @GITHUB_USER_M4
+/services/review-service/                   @GITHUB_USER_M5
+/services/notification-reporting-service/   @GITHUB_USER_M6
+
+/platform/                                  @GITHUB_USER_M1 @GITHUB_USER_M4
+/infra/observability/                       @GITHUB_USER_M6 @GITHUB_USER_M3
+/infra/kafka/                               @GITHUB_USER_M4 @GITHUB_USER_M6
+/infra/                                     @GITHUB_USER_M1
+/config-repo/                               @GITHUB_USER_M1
+/.github/                                   @GITHUB_USER_M1 @GITHUB_USER_M5
+/tests/e2e/                                 @GITHUB_USER_M6
+
+# Contract changes affect other services: producer and main consumers review
+/contracts/openapi/                         @GITHUB_USER_M1 @GITHUB_USER_M2
+/contracts/events/                          @GITHUB_USER_M4 @GITHUB_USER_M2 @GITHUB_USER_M6
+
+/docs/                                      @GITHUB_USER_M1

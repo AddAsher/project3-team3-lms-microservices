@@ -1,0 +1,29 @@
+name: User story
+description: A backlog story (P3-...)
+labels: ["story"]
+body:
+  - type: input
+    id: backlog_id
+    attributes:
+      label: Backlog ID
+      placeholder: P3-ID-001
+    validations:
+      required: true
+  - type: textarea
+    id: story
+    attributes:
+      label: User story
+      placeholder: As a <role>, I want <capability> so that <benefit>.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+    validations:
+      required: true
+  - type: input
+    id: deps
+    attributes:
+      label: Dependencies
+      placeholder: P3-PLT-001

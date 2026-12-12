@@ -1,0 +1,162 @@
+# Project 3 — Assumptions and Design Decisions
+
+The instructor provided three documents that disagree in places:
+
+- **HLD/LLD** — `Project3_LMS_Microservices_HLD_LLD.md` (also given as a PDF)
+- **Workbook** — `Project3_LMS_Product_and_Sprint_Backlog.xlsx`
+- **Guidelines** — `Repository_and_Implementation_Guidelines.docx`
+
+The instructor asked the team to choose what is best and to record each choice. This file lists those choices. Each one gives the decision and why. If the team changes a decision, edit it here and note the date.
+
+Status: agreed at the Day 1 architecture workshop (Sprint 1, D1).
+
+---
+
+## A-00 Which document takes precedence
+
+1. **This file** comes first.
+2. **HLD/LLD and the workbook** come next. They are the detailed design, and every backlog story and acceptance criterion points to them.
+3. **The guidelines doc** comes last. It is advice. We adopted it where it improves the design (trunk-based branching, the `contracts/` folder, no shared entity library, spreading infra work across members).
+
+## D-01 Framework versions: Spring Boot 4.1.x, not 3.5.x
+
+- **Decision:** Java 21, Spring Boot 4.1.x, the Spring Cloud release train that matches it (check on start.spring.io), and Spring AI 2.0.x. All services use the same versions through the Spring Boot parent POM and the Spring Cloud BOM.
+- **Why:**
+  - The HLD names Spring Boot 3.5.x, but open-source support for 3.5 ended on June 30, 2026, and 3.5 no longer gets security patches.
+  - Spring AI 2.0 requires Boot 4.
+  - Our CI security gate fails on critical or high vulnerabilities, so an unpatched framework would block every build.
+- **Cost:** Boot 4 changed some artifact names, for example the Spring Cloud Gateway starter. Some tutorials still show 3.x code. Generate every service from start.spring.io with the same settings.
+
+## D-02 Database: PostgreSQL with one database per service
+
+- **Decision:**
+  - PostgreSQL, not MySQL.
+  - In **dev and test**, one Postgres container holds six databases (`identity_db`, `course_db`, `content_db`, `enrolment_db`, `review_db`, `notification_db`). Each database has its own user and password.
+  - In **stage and prod-like**, the same images can point at separate containers. Only configuration changes.
+- **Why Postgres:** The design depends on PostgreSQL features:
+  - `jsonb` columns (questions, attempts, outbox).
+  - A **partial unique index**, `UNIQUE (learner_id, course_id) WHERE status IN (...)`, which prevents duplicate enrolments. MySQL has no partial indexes.
+- **Why one container in dev:** Six Postgres containers plus Kafka, Redis and the monitoring stack is too much for a 16 GB laptop.
+- **What still counts as database-per-service:**
+  - Each service connects only with its own user, and that user has no grants on other databases.
+  - Each service runs its own Flyway migrations.
+  - No query joins across databases.
+
+## D-03 Branching: trunk-based, `main` only
+
+- **Decision:**
+  - No long-lived `develop` branch.
+  - Short-lived branches off `main`, merged within 1–2 days: `feature/P3-<story-id>-<slug>`, for example `feature/P3-ID-001-login`, and `fix/P3-<id>-<slug>`.
+  - Squash merge.
+  - Protect `main`: PR only, 1 approval, code-owner review, CI must pass, no force-push.
+  - Tags: `v0.1.0` at the end of Sprint 1 and `v1.0.0` at the end of Sprint 2.
+- **Why:** With 10 days and 6 people, a second integration branch adds merge work and makes integration problems show up later.
+- **Effect on CI/CD:**
+  - A merge to `main` deploys to **dev**. (The HLD deploys on push to `develop`.)
+  - A `v*` tag deploys to **stage**, then to **prod-like** after manual approval.
+
+## D-04 Service discovery: no Eureka
+
+- **Decision:** Services find each other by Docker Compose DNS names, for example `http://course-service:8080`. We do not build a `discovery-server`.
+- **Why:**
+  - Compose already provides DNS.
+  - Eureka would be one more service to run and keep healthy.
+  - The planned production target, Kubernetes, has its own service discovery.
+- **Note:** When a service runs as several replicas, Docker DNS returns all of their addresses. Set the JVM DNS cache time (`networkaddress.cache.ttl`) low so requests spread across replicas.
+
+## D-05 Observability: one Grafana stack; ELK optional
+
+- **Decision:**
+  - **Metrics:** Prometheus.
+  - **Logs:** Loki, with logs shipped by **Grafana Alloy**.
+  - **Traces:** **Grafana Tempo**.
+  - **Dashboards:** Grafana.
+  - Services send traces over OTLP.
+  - **ELK** sits behind a Compose profile (`--profile elk`), is used in stage only, and is the first item cut if Sprint 2 runs short.
+- **Why:**
+  - Promtail, the log shipper in the HLD, reached end of life on March 2, 2026. Alloy replaces it.
+  - Tempo shows traces inside Grafana, so we can jump between a log line and its trace in one tool.
+  - Because traces use OTLP, switching to Jaeger only means changing an exporter endpoint.
+  - This replaces "Jaeger" in NFR-012. The requirement is unchanged: every log line and span carries the same `traceId`.
+
+## D-06 Spring AI quiz drafting
+
+- **Decision:**
+  - The code lives in **enrolment-assessment-service**, which owns assessments and questions.
+  - **M2** implements it and **M4** reviews it.
+  - Test and CI use a stub chat model, so no build calls a paid API.
+- **Why:**
+  - Data ownership decides where the code lives: drafted questions are written to the assessment database.
+  - M4 already owns the saga and the outbox. Giving the AI work to M2 balances the load, which was the guidelines doc's reason for assigning Spring AI to M2.
+
+## D-07 Repository layout and naming
+
+- **Service names:** `identity-service`, `course-service`, `content-service`, `enrolment-assessment-service`, `review-service`, `notification-reporting-service`, plus `api-gateway` and `config-server`.
+- **Spelling:** "enrolment" everywhere: code, URLs, topics, tables. This matches the API paths, events and schema in the HLD. Do not mix it with "enrollment".
+- **Layout:** the HLD's layout plus the guidelines' `platform/` and `contracts/` folders:
+
+```
+project3-lms-microservices/
+├── services/            # six business services, each its own Spring Boot app + pom.xml + Dockerfile
+├── platform/            # api-gateway, config-server
+├── contracts/
+│   ├── openapi/         # one spec per service
+│   └── events/          # JSON Schemas for Kafka event envelopes and payloads
+├── config-repo/         # files served by config-server ({service}-{profile}.yml)
+├── infra/
+│   ├── compose/         # compose.yml + per-environment overrides
+│   ├── observability/   # prometheus, grafana, loki, alloy, tempo, (elk)
+│   ├── kafka/           # topic creation script
+│   └── db/              # init script creating the six databases and users
+├── frontend/            # React + TypeScript + Vite
+├── tests/               # api (curl), e2e (Playwright), perf (k6)
+├── docs/                # HLD/LLD, ADRs, runbook, this file
+├── .github/             # workflows, CODEOWNERS, PR template
+└── Makefile
+```
+
+## D-08 No shared Java library
+
+- **Decision:**
+  - No `common` module that services depend on, and no shared entities.
+  - Services share only `contracts/`: OpenAPI specs and event JSON Schemas.
+  - Each service has its own copy of the small pieces it needs (error model, correlation filter, security config), taken from the service template.
+- **Why:** A shared JAR creates a dependency between services at build time and works against independent deployment.
+
+## D-09 Config server reads from a folder
+
+- **Decision:** In dev, config-server uses the `native` backend and reads `config-repo/` from a mounted volume. The `git` backend stays available through a profile.
+- **Why:** In a monorepo the config is already under version control. The `native` backend avoids giving config-server git credentials, and a config change is picked up on restart without a separate commit.
+
+## D-10 Infrastructure work split across members
+
+The workbook assigns most platform work to M1. Following the guidelines, it is split as follows:
+
+| Work | Owners |
+|---|---|
+| API gateway, JWT, RBAC, rate limiting | M1 (lead), M4 |
+| Config server | M1 |
+| Kafka, outbox, saga | M4 (lead), M6 |
+| Prometheus, Grafana, Loki, Tempo | M6 (lead), M3 |
+| GitHub Actions CI/CD | M1, M5 |
+| Docker Compose | everyone; M1 coordinates |
+| E2E and integration tests | everyone; M6 owns the Playwright suite |
+
+## D-11 Test coverage
+
+- **Decision:**
+  - JaCoCo requires at least 95% line and branch coverage per service on new and migrated code, and the build fails below that.
+  - Excluded from coverage: `*Application` main classes, `@Configuration` classes, generated code, and DTO records with no logic.
+  - On Day 1 we measure coverage of the P2 monolith code. If that legacy code cannot reach 95% by D10, we report the gap and a dated plan to close it.
+- **Why:** Code with no logic only adds to the coverage number. Tests on real behavior are what make the coverage requirement useful.
+
+## D-12 Starting point: our own P2 code
+
+- **Decision:** We extract services from our team's P2 monolith. P2 modules M1–M6 map to the six services in HLD §1.2. Characterization tests of the P2 code are written before each module is moved.
+
+## D-13 Other HLD decisions kept as written
+
+- Asynchronous enrolment: `202 Accepted` with status `PENDING`, and the client polls for the result. The saga is orchestrated and has a 30-second timeout.
+- Kafka runs in KRaft mode with a single broker in dev and stage.
+- RS256 JWTs with JWKS published by identity-service. Access tokens last 15 minutes, refresh tokens 7 days.
+- If Sprint 2 slips, cut in the workbook's order, with ELK cut first (see D-05).
