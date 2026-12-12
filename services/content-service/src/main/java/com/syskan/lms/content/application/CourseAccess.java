@@ -52,6 +52,19 @@ public class CourseAccess {
         throw new ForbiddenException("FORBIDDEN", "Only enrolled learners, the course owner or an admin can read this content");
     }
 
+    /**
+     * Loads the course for studying by {@code caller}: recording progress or reading one's own
+     * progress. Only a LEARNER with a CONFIRMED or COMPLETED enrolment qualifies; owning the
+     * course or being an admin does not.
+     */
+    public CourseRef forStudy(UUID courseId, Caller caller) {
+        CourseRef course = courses.findById(courseId).orElseThrow(() -> courseNotFound(courseId));
+        if (caller.isLearner() && isEnrolled(courseId, caller.userId())) {
+            return course;
+        }
+        throw new ForbiddenException("FORBIDDEN", "Only learners enrolled in this course can record progress");
+    }
+
     private boolean isEnrolled(UUID courseId, UUID learnerId) {
         return enrolments.findByCourseIdAndLearnerId(courseId, learnerId)
                 .map(CourseEnrolment::getStatus)

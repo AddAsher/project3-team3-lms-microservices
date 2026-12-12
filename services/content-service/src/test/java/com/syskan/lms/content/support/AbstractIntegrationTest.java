@@ -33,7 +33,7 @@ public abstract class AbstractIntegrationTest {
 
     @BeforeEach
     void cleanDatabase() {
-        jdbc.execute("TRUNCATE lesson_progress, lesson, course_module, course_ref, course_enrolment CASCADE");
+        jdbc.execute("TRUNCATE outbox, lesson_progress, lesson, course_module, course_ref, course_enrolment CASCADE");
     }
 
     /** A request authenticated as {@code userId} with the given roles (ADMIN, TRAINER, LEARNER). */
@@ -50,6 +50,22 @@ public abstract class AbstractIntegrationTest {
         UUID id = UUID.randomUUID();
         jdbc.update("INSERT INTO course_ref (course_id, status, trainer_id, synced_at) VALUES (?, ?, ?, ?)",
                 id, status, trainerId, Timestamp.from(Instant.now()));
+        return id;
+    }
+
+    /** Inserts a module directly, bypassing the API. */
+    protected UUID givenModule(UUID courseId, int position) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("INSERT INTO course_module (id, course_id, position, title) VALUES (?, ?, ?, ?)",
+                id, courseId, position, "Module " + position);
+        return id;
+    }
+
+    /** Inserts a lesson directly, bypassing the API. */
+    protected UUID givenLesson(UUID moduleId, int position, boolean required) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("INSERT INTO lesson (id, module_id, position, title, body_text, required) VALUES (?, ?, ?, ?, ?, ?)",
+                id, moduleId, position, "Lesson " + position, "Body " + position, required);
         return id;
     }
 

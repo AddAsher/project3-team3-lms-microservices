@@ -42,8 +42,14 @@ Public: `/actuator/health/**`, `/actuator/info`, `/actuator/prometheus`, `/v3/ap
 | `POST /api/v1/modules/{moduleId}/lessons` | owning TRAINER, ADMIN |
 | `GET /api/v1/lessons/{lessonId}` | owning TRAINER, ADMIN, enrolled LEARNER |
 | `PATCH /api/v1/lessons/{lessonId}/order` | owning TRAINER, ADMIN |
+| `PUT /api/v1/lessons/{lessonId}/progress` | enrolled LEARNER |
+| `GET /api/v1/courses/{courseId}/progress` | enrolled LEARNER (own progress) |
 
-Not built yet: lesson progress and course completion, and the Kafka consumers that fill
+A course is complete when every required lesson is completed. Completing a lesson writes
+`LessonCompleted` to the `outbox` table, and completing the last required lesson also writes
+`CourseCompleted` (schemas in `contracts/events/lms.content.events/`).
+
+Not built yet: the outbox relay that publishes to Kafka, and the Kafka consumers that fill
 `course_ref` and `course_enrolment`. Until those exist, insert rows into both tables by hand to try the API.
 
 ## Docker
