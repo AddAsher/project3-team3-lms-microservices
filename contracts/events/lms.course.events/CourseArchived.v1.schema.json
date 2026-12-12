@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CourseArchived v1",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "schemaVersion",
+    "occurredAt",
+    "traceId",
+    "payload"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "CourseArchived"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "traceId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "payload": {
+      "type": "object",
+      "required": [
+        "courseId",
+        "trainerId",
+        "status"
+      ],
+      "properties": {
+        "courseId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "trainerId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "status": {
+          "const": "ARCHIVED"
+        }
+      }
+    }
+  }
+}

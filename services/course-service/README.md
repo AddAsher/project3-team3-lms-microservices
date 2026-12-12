@@ -66,3 +66,12 @@ The image runs as a non-root user and has a healthcheck on `/actuator/health/rea
 | GET | `/actuator/health/readiness`, `/actuator/health/liveness` | public | Probes (readiness includes the database) |
 | GET | `/actuator/info`, `/actuator/prometheus` | public | Build info and metrics |
 | GET | `/swagger-ui.html`, `/v3/api-docs` | public | API docs |
+
+## Kafka integration
+
+Set `KAFKA_BOOTSTRAP_SERVERS` to the broker address (default `localhost:9092`).
+Provision `lms.course.events`, `lms.saga.enrolment.commands`, `lms.saga.enrolment.replies`
+and their `.DLT` topics with the partition counts in the HLD. The outbox relay retries failed
+sends and can deliver an event more than once. Consumers deduplicate by `eventId`.
+Course validation uses `enrolmentId` as the Kafka key. Each repeated command `eventId`
+returns the stored reply, including its original `eventId`.

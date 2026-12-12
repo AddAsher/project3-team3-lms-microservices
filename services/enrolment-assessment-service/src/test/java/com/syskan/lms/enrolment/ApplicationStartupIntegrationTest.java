@@ -20,6 +20,6 @@ class ApplicationStartupIntegrationTest extends AbstractIntegrationTest {
         List<String> applied = jdbcTemplate.queryForList(
                 "select version from flyway_schema_history where success order by installed_rank", String.class);
 
-        assertThat(applied).containsExactly("1");
+        assertThat(applied).containsExactly("1", "2");
     }
 }

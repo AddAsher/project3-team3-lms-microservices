@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CourseRejected v1",
+  "type": "object",
+  "required": [
+    "eventId",
+    "eventType",
+    "schemaVersion",
+    "occurredAt",
+    "traceId",
+    "payload"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "eventType": {
+      "const": "CourseRejected"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "traceId": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "payload": {
+      "type": "object",
+      "required": [
+        "courseId",
+        "enrolmentId",
+        "valid",
+        "reason"
+      ],
+      "properties": {
+        "courseId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "enrolmentId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "valid": {
+          "const": false
+        },
+        "reason": {
+          "enum": [
+            "COURSE_NOT_PUBLISHED",
+            "COURSE_NOT_FOUND"
+          ]
+        }
+      }
+    }
+  }
+}

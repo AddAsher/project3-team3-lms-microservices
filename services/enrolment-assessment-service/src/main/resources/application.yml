@@ -25,6 +25,16 @@ spring:
         jwt:
           # Public keys (JWKS) of the token issuer. Fetched lazily on the first request with a token.
           jwk-set-uri: ${JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+  ai:
+    model:
+      chat: ${AI_CHAT_PROVIDER:none}
+      embedding: none
+      image: none
+      audio:
+        speech: none
+        transcription: none
+    openai:
+      api-key: ${OPENAI_API_KEY:}
   lifecycle:
     timeout-per-shutdown-phase: 20s
 

@@ -1,0 +1,141 @@
+openapi: 3.1.0
+info:
+  title: LMS Course Service
+  version: 1.0.0
+security:
+  - bearerAuth: []
+paths:
+  /api/v1/courses:
+    get:
+      operationId: searchPublishedCourses
+      parameters:
+        - {name: q, in: query, schema: {type: string}}
+        - {name: categoryId, in: query, schema: {type: string, format: uuid}}
+        - {name: level, in: query, schema: {type: string}}
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/Size'}
+        - {name: sort, in: query, schema: {type: string, default: 'title,asc'}}
+      responses:
+        '200': {$ref: '#/components/responses/Page'}
+        '400': {description: Invalid filters, sort, or pagination}
+        '401': {description: Authentication required}
+        '403': {description: Role is not allowed}
+    post:
+      operationId: createCourse
+      requestBody: {$ref: '#/components/requestBodies/Course'}
+      responses:
+        '201':
+          description: Draft created
+          headers:
+            Location: {schema: {type: string}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Course'}
+        '400': {description: Invalid course}
+        '401': {description: Authentication required}
+        '403': {description: Trainer or administrator required}
+  /api/v1/courses/manage:
+    get:
+      operationId: listManagedCourses
+      parameters:
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/Size'}
+      responses:
+        '200': {$ref: '#/components/responses/Page'}
+        '400': {description: Invalid pagination}
+        '401': {description: Authentication required}
+        '403': {description: Trainer or administrator required}
+  /api/v1/courses/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/CourseId'}
+    get:
+      operationId: getCourse
+      responses:
+        '200': {$ref: '#/components/responses/Course'}
+        '401': {description: Authentication required}
+        '403': {description: Role is not allowed}
+        '404': {description: Course is unavailable to caller}
+    put:
+      operationId: updateCourse
+      requestBody: {$ref: '#/components/requestBodies/Course'}
+      responses:
+        '200': {$ref: '#/components/responses/Course'}
+        '400': {description: Invalid course}
+        '401': {description: Authentication required}
+        '403': {description: Owner or administrator required}
+        '404': {description: Course not found}
+        '409': {description: Course is not a draft}
+  /api/v1/courses/{id}/publish:
+    parameters:
+      - {$ref: '#/components/parameters/CourseId'}
+    patch:
+      operationId: publishCourse
+      responses:
+        '200': {$ref: '#/components/responses/Course'}
+        '401': {description: Authentication required}
+        '403': {description: Owner or administrator required}
+        '404': {description: Course not found}
+        '409': {description: Course is not a draft}
+  /api/v1/courses/{id}/archive:
+    parameters:
+      - {$ref: '#/components/parameters/CourseId'}
+    patch:
+      operationId: archiveCourse
+      responses:
+        '200': {$ref: '#/components/responses/Course'}
+        '401': {description: Authentication required}
+        '403': {description: Owner or administrator required}
+        '404': {description: Course not found}
+        '409': {description: Course is not published}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    CourseId: {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    Page: {name: page, in: query, schema: {type: integer, minimum: 0, default: 0}}
+    Size: {name: size, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+  requestBodies:
+    Course:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/CourseRequest'}
+  responses:
+    Course:
+      description: Course details
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Course'}
+    Page:
+      description: Page of courses
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/CoursePage'}
+  schemas:
+    CourseRequest:
+      type: object
+      required: [title, description, level]
+      properties:
+        title: {type: string, minLength: 1, maxLength: 200}
+        description: {type: string, minLength: 1, maxLength: 10000}
+        level: {type: string, minLength: 1, maxLength: 40}
+        categoryId: {type: [string, 'null'], format: uuid}
+    Course:
+      allOf:
+        - {$ref: '#/components/schemas/CourseRequest'}
+        - type: object
+          required: [id, trainerId, status]
+          properties:
+            id: {type: string, format: uuid}
+            trainerId: {type: string, format: uuid}
+            status: {type: string, enum: [DRAFT, PUBLISHED, ARCHIVED]}
+            publishedAt: {type: [string, 'null'], format: date-time}
+    CoursePage:
+      type: object
+      required: [content, page, size, totalElements, totalPages]
+      properties:
+        content: {type: array, items: {$ref: '#/components/schemas/Course'}}
+        page: {type: integer}
+        size: {type: integer}
+        totalElements: {type: integer, format: int64}
+        totalPages: {type: integer}
