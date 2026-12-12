@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 
@@ -66,6 +67,35 @@ class GlobalExceptionHandlerIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(get(BASE + "/data-integrity").with(jwtWithRoles("LEARNER")))
                 .andExpect(errorResponse(409, "CONFLICT", BASE + "/data-integrity"))
                 .andExpect(content().string(not(containsString("users_email_key"))));
+    }
+
+    @Test
+    void springOptimisticLockFailureGives409ConcurrentModification() throws Exception {
+        mockMvc.perform(get(BASE + "/optimistic-lock").with(jwtWithRoles("LEARNER")))
+                .andExpect(errorResponse(409, "CONCURRENT_MODIFICATION", BASE + "/optimistic-lock"))
+                .andExpect(content().string(not(containsString("Course"))));
+    }
+
+    @Test
+    void jpaOptimisticLockExceptionGives409ConcurrentModification() throws Exception {
+        mockMvc.perform(get(BASE + "/jpa-optimistic-lock").with(jwtWithRoles("LEARNER")))
+                .andExpect(errorResponse(409, "CONCURRENT_MODIFICATION", BASE + "/jpa-optimistic-lock"))
+                .andExpect(content().string(not(containsString("another transaction"))));
+    }
+
+    @Test
+    void unknownJsonFieldGives400MalformedRequest() throws Exception {
+        mockMvc.perform(post(BASE + "/validation").with(jwtWithRoles("LEARNER"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"Ada\",\"isAdmin\":true}"))
+                .andExpect(errorResponse(400, "MALFORMED_REQUEST", BASE + "/validation"))
+                .andExpect(content().string(not(containsString("isAdmin"))));
+    }
+
+    @Test
+    void knownJsonFieldsAreAccepted() throws Exception {
+        mockMvc.perform(post(BASE + "/validation").with(jwtWithRoles("LEARNER"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"Ada\"}"))
+                .andExpect(status().isOk());
     }
 
     @Test

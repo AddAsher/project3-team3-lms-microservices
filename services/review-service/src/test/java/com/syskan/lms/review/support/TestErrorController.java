@@ -1,11 +1,13 @@
 package com.syskan.lms.review.support;
 
+import jakarta.persistence.OptimisticLockException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 
 import com.syskan.lms.review.common.NotFoundException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.web.ErrorResponseException;
@@ -49,6 +51,16 @@ class TestErrorController {
     void dataIntegrity() {
         throw new DataIntegrityViolationException(
                 "ERROR: duplicate key value violates unique constraint \"users_email_key\"");
+    }
+
+    @GetMapping("/optimistic-lock")
+    void optimisticLock() {
+        throw new ObjectOptimisticLockingFailureException("Course", 42L);
+    }
+
+    @GetMapping("/jpa-optimistic-lock")
+    void jpaOptimisticLock() {
+        throw new OptimisticLockException("Row was updated or deleted by another transaction");
     }
 
     @GetMapping("/access-denied")

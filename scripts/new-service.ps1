@@ -6,8 +6,8 @@
     Copies services/identity-service to services/<Name> (skipping build output and IDE files)
     and renames everything identity-specific: artifact and application name, Java package and
     folders, the *ServiceApplication class, port, database and user, the /api/v1/<package> path
-    and the README. The JWKS URI keeps port 8081 on purpose: every service validates tokens
-    against identity-service's keys.
+    and the README. The JWKS URI keeps port 8081 and the token issuer stays "lms-identity" on
+    purpose: every service validates tokens against identity-service's keys and issuer.
 
     Works in Windows PowerShell 5.1 and PowerShell 7. Run it from anywhere.
 
@@ -142,7 +142,8 @@ Get-ChildItem -LiteralPath $sourceRoot -Recurse -Force -File | ForEach-Object {
         $text = [System.IO.File]::ReadAllText($_.FullName)
         $converted = Convert-Content $text $relative
         [System.IO.File]::WriteAllText($destination, $converted, $utf8NoBom)
-        if ($converted -match '(?i)identity' -or $newRelative -match '(?i)identity') {
+        # "lms-identity" is the token issuer every service checks (D-14), so it is meant to stay.
+        if (($converted -replace 'lms-identity', '') -match '(?i)identity' -or $newRelative -match '(?i)identity') {
             $leftovers.Add($newRelative)
         }
     }
