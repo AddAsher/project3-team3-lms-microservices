@@ -175,6 +175,10 @@ services:
       LMS_DB_URL: jdbc:postgresql://postgres:5432/identity_db
       LMS_DB_USERNAME: identity_user
       LMS_DB_PASSWORD: ${IDENTITY_DB_PASSWORD}
+      # RS256 signing key (ASSUMPTIONS D-14). Dev: secrets/jwt_private.pem, created by lms.ps1 up / make up.
+      LMS_JWT_PRIVATE_KEY_PATH: ${LMS_JWT_PRIVATE_KEY_PATH:-/run/secrets/jwt_private.pem}
+    secrets:
+      - jwt_private.pem
     depends_on: *service-depends-on
     ports:
       - "8081:8081"
@@ -288,6 +292,12 @@ services:
     healthcheck:
       <<: *java-healthcheck
       test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health/readiness || exit 1"]
+
+# Files mounted read-only at /run/secrets/<name>. Never baked into an image, never committed (secrets/ is
+# git-ignored). Dev only: stage and prod mount the key from their own secret store.
+secrets:
+  jwt_private.pem:
+    file: ../../secrets/jwt_private.pem
 
 networks:
   lms-net:

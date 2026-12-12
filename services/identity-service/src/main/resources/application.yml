@@ -25,6 +25,11 @@ spring:
         jwt:
           # Public keys (JWKS) of the token issuer. Fetched lazily on the first request with a token.
           jwk-set-uri: ${JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+  # identity-service only: the outbox relay publishes to lms.identity.events (same settings as course-service).
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: all
   jackson:
     deserialization:
       # A request body with a field the DTO does not have is rejected (400 MALFORMED_REQUEST).
@@ -43,6 +48,24 @@ lms:
     public-paths:
       - /api/v1/auth/**
       - /.well-known/jwks.json
+  # ---- identity-service only ----
+  # Token signing (HLD §4.9). The private key is a PKCS#8 PEM file mounted as a secret; it is never in
+  # git or the image. With no key file, dev and test make a temporary in-memory key; any other profile
+  # fails at startup. A previous public key keeps old tokens valid during a key change (README).
+  jwt:
+    private-key-path: ${LMS_JWT_PRIVATE_KEY_PATH:}
+    previous-public-key-path: ${LMS_JWT_PREVIOUS_PUBLIC_KEY_PATH:}
+    access-token-ttl: 15m
+  # Login lockout and refresh tokens (HLD §4.9, §3.5).
+  auth:
+    max-failed-logins: 5
+    lock-duration: 15m
+    refresh-token-ttl: 7d
+  identity:
+    kafka:
+      # Off in the test profile, so plain tests need no broker (like lms.course.kafka.enabled).
+      enabled: true
+      relay-delay: 1000
 
 server:
   port: ${SERVER_PORT:8081}
