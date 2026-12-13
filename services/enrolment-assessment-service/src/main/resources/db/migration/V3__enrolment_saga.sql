@@ -1,6 +1,4 @@
 ALTER TABLE assessments
-    ADD COLUMN pass_mark integer NOT NULL DEFAULT 75
-        CONSTRAINT ck_assessment_pass_mark CHECK (pass_mark BETWEEN 0 AND 100),
     ADD COLUMN attempt_limit integer NOT NULL DEFAULT 1
         CONSTRAINT ck_assessment_attempt_limit CHECK (attempt_limit > 0),
     ADD COLUMN created_by UUID,
