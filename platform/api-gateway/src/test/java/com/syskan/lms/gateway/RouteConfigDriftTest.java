@@ -16,13 +16,14 @@ import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 
 /**
- * The routes, CORS and timeouts live in two places: config-repo/api-gateway.yml (what runs in the
- * stack) and the gateway's own application.yml (what runs without config-server, and in these tests).
- * This test fails if they drift apart, so a route added in one place is never missing from the other.
+ * The routes, CORS, timeouts, RBAC rules, JWKS cache and rate limits live in two places:
+ * config-repo/api-gateway.yml (what runs in the stack) and the gateway's own application.yml (what runs
+ * without config-server, and in these tests). This test fails if they drift apart, so a route or rule
+ * added in one place is never missing from the other.
  */
 class RouteConfigDriftTest {
 
-    private static final String PREFIX = "spring.cloud.gateway.";
+    private static final String[] PREFIXES = {"spring.cloud.gateway.", "lms.gateway."};
 
     @Test
     void configRepoAndLocalDefaultsDefineTheSameGatewaySettings() throws IOException {
@@ -30,7 +31,9 @@ class RouteConfigDriftTest {
                 new FileSystemResource(Path.of("..", "..", "config-repo", "api-gateway.yml")));
         Map<String, String> local = gatewaySettings(new ClassPathResource("application.yml"));
 
-        assertThat(configRepo).isNotEmpty().containsKey(PREFIX + "server.webflux.routes[0].id");
+        assertThat(configRepo).isNotEmpty()
+                .containsKey("spring.cloud.gateway.server.webflux.routes[0].id")
+                .containsKey("lms.gateway.rbac.rules[0].path");
         assertThat(configRepo).isEqualTo(local);
     }
 
@@ -39,8 +42,10 @@ class RouteConfigDriftTest {
         for (PropertySource<?> source : new YamlPropertySourceLoader().load(yaml.getFilename(), yaml)) {
             EnumerablePropertySource<?> enumerable = (EnumerablePropertySource<?>) source;
             for (String name : enumerable.getPropertyNames()) {
-                if (name.startsWith(PREFIX)) {
-                    settings.put(name, String.valueOf(enumerable.getProperty(name)));
+                for (String prefix : PREFIXES) {
+                    if (name.startsWith(prefix)) {
+                        settings.put(name, String.valueOf(enumerable.getProperty(name)));
+                    }
                 }
             }
         }

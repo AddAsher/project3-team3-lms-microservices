@@ -17,6 +17,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.micrometer.tracing.test.autoconfigure.AutoConfigureTracing;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webtestclient.autoconfigure.AutoConfigureWebTestClient;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -29,6 +30,7 @@ import org.springframework.test.web.reactive.server.WebTestClient;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
     "spring.cloud.config.enabled=false",
+    "spring.kafka.listener.auto-startup=false",
     "NOTIFICATION_URI=http://no-such-service.invalid:8086",
     "spring.cloud.gateway.server.webflux.httpclient.response-timeout=500ms"
 })
@@ -54,6 +56,15 @@ class GatewayServiceDownTest {
         }
         registry.add("REVIEW_URI", () -> "http://localhost:" + closedPort);
         registry.add("COURSE_URI", () -> "http://localhost:" + SLOW_COURSE.port());
+        registry.add("JWKS_URI", TestJwts::jwksUri);
+        TestRedis.register(registry, 2);
+    }
+
+    /** Requests carry a valid token, so they get past the gateway's security to the routing. */
+    private WebTestClient client() {
+        return webTestClient.mutate()
+                .defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + TestJwts.token("LEARNER", "TRAINER", "ADMIN"))
+                .build();
     }
 
     @AfterAll
@@ -65,10 +76,11 @@ class GatewayServiceDownTest {
     void stoppedServiceGives503JsonWithinTheConnectTimeout() {
         long start = System.nanoTime();
 
-        webTestClient.get().uri("/api/v1/review/info").header(RequestIdWebFilter.HEADER, "req-503").exchange()
+        client().get().uri("/api/v1/review/info").header(RequestIdWebFilter.HEADER, "req-503").exchange()
                 .expectStatus().isEqualTo(503)
                 .expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_JSON)
                 .expectHeader().valueEquals(RequestIdWebFilter.HEADER, "req-503")
+                .expectHeader().valueEquals(GatewayHeaders.REJECTED_BY, "api-gateway")
                 .expectBody()
                 .jsonPath("$.status").isEqualTo(503)
                 .jsonPath("$.code").isEqualTo("SERVICE_UNAVAILABLE")
@@ -83,7 +95,7 @@ class GatewayServiceDownTest {
 
     @Test
     void serviceWhoseHostDoesNotResolveGives503Json() {
-        webTestClient.get().uri("/api/v1/notifications").exchange()
+        client().get().uri("/api/v1/notifications").exchange()
                 .expectStatus().isEqualTo(503)
                 .expectBody()
                 .jsonPath("$.code").isEqualTo("SERVICE_UNAVAILABLE")
@@ -92,7 +104,7 @@ class GatewayServiceDownTest {
 
     @Test
     void slowServiceGives504Json() {
-        webTestClient.get().uri("/api/v1/courses").exchange()
+        client().get().uri("/api/v1/courses").exchange()
                 .expectStatus().isEqualTo(504)
                 .expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_JSON)
                 .expectBody()

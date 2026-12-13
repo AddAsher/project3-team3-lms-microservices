@@ -7,20 +7,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.UUID;
 
-import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 
-/** Request id, trace propagation, CORS and the gateway's own 404, all against WireMock services. */
+/** Request id, trace propagation, CORS and the gateway's own 404 and 401, all against WireMock services. */
 class GatewayBehaviourTest extends AbstractGatewayTest {
 
     private static final String INFO = "/api/v1/course/info";
 
     @Test
     void missingRequestIdIsGeneratedSentDownstreamAndEchoed() {
-        String echoed = webTestClient.get().uri(INFO).exchange()
+        String echoed = authorized().get().uri(INFO).exchange()
                 .expectStatus().isOk()
                 .returnResult(String.class).getResponseHeaders().getFirst(RequestIdWebFilter.HEADER);
 
@@ -30,7 +29,7 @@ class GatewayBehaviourTest extends AbstractGatewayTest {
 
     @Test
     void validRequestIdIsKept() {
-        webTestClient.get().uri(INFO).header(RequestIdWebFilter.HEADER, "abc-123-XYZ").exchange()
+        authorized().get().uri(INFO).header(RequestIdWebFilter.HEADER, "abc-123-XYZ").exchange()
                 .expectStatus().isOk()
                 .expectHeader().valueEquals(RequestIdWebFilter.HEADER, "abc-123-XYZ");
 
@@ -39,7 +38,7 @@ class GatewayBehaviourTest extends AbstractGatewayTest {
 
     @Test
     void unsafeRequestIdIsReplaced() {
-        String echoed = webTestClient.get().uri(INFO).header(RequestIdWebFilter.HEADER, "<script>").exchange()
+        String echoed = authorized().get().uri(INFO).header(RequestIdWebFilter.HEADER, "<script>").exchange()
                 .expectStatus().isOk()
                 .returnResult(String.class).getResponseHeaders().getFirst(RequestIdWebFilter.HEADER);
 
@@ -49,7 +48,7 @@ class GatewayBehaviourTest extends AbstractGatewayTest {
 
     @Test
     void w3cTraceparentIsSentDownstream() {
-        webTestClient.get().uri(INFO).exchange().expectStatus().isOk();
+        authorized().get().uri(INFO).exchange().expectStatus().isOk();
 
         service("course").verify(getRequestedFor(urlEqualTo(INFO))
                 .withHeader("traceparent", matching("00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]")));
@@ -81,7 +80,7 @@ class GatewayBehaviourTest extends AbstractGatewayTest {
 
     @Test
     void corsResponseExposesRequestIdAndLocation() {
-        webTestClient.method(HttpMethod.GET).uri(INFO)
+        authorized().method(HttpMethod.GET).uri(INFO)
                 .header(HttpHeaders.ORIGIN, "http://localhost:5173")
                 .exchange()
                 .expectStatus().isOk()
@@ -91,18 +90,36 @@ class GatewayBehaviourTest extends AbstractGatewayTest {
     }
 
     @Test
-    void unknownPathGives404Json() {
-        webTestClient.get().uri("/api/v1/no-such-thing").header(RequestIdWebFilter.HEADER, "req-404").exchange()
+    void corsHeadersAreOnTheGatewaysOwn401Too() {
+        // Without them the browser hides the 401 from the SPA, which then can't refresh its token.
+        webTestClient.get().uri(INFO).header(HttpHeaders.ORIGIN, "http://localhost:5173").exchange()
+                .expectStatus().isUnauthorized()
+                .expectHeader().valueEquals(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:5173")
+                .expectHeader().value(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS,
+                        exposed -> assertThat(exposed).contains("Retry-After", GatewayHeaders.REJECTED_BY));
+    }
+
+    @Test
+    void unknownPathGives404JsonOnceAuthenticated() {
+        authorized().get().uri("/api/v1/no-such-thing").header(RequestIdWebFilter.HEADER, "req-404").exchange()
                 .expectStatus().isNotFound()
                 .expectHeader().contentTypeCompatibleWith(MediaType.APPLICATION_JSON)
                 .expectHeader().valueEquals(RequestIdWebFilter.HEADER, "req-404")
+                .expectHeader().doesNotExist(GatewayHeaders.REJECTED_BY)
                 .expectBody()
                 .jsonPath("$.status").isEqualTo(404)
                 .jsonPath("$.code").isEqualTo("NOT_FOUND")
                 .jsonPath("$.path").isEqualTo("/api/v1/no-such-thing")
                 .jsonPath("$.traceId").isNotEmpty()
                 .jsonPath("$.fieldErrors").isEmpty();
-        SERVICES.values().forEach(server -> assertThat(server.getAllServeEvents()).isEmpty());
+        assertThat(noServiceWasCalled()).isTrue();
+    }
+
+    @Test
+    void unknownPathWithoutATokenGives401NotAHintThatItDoesNotExist() {
+        webTestClient.get().uri("/api/v1/no-such-thing").exchange()
+                .expectStatus().isUnauthorized()
+                .expectBody().jsonPath("$.code").isEqualTo("UNAUTHORIZED");
     }
 
     @Test
@@ -110,9 +127,5 @@ class GatewayBehaviourTest extends AbstractGatewayTest {
         webTestClient.get().uri("/actuator/health/readiness").exchange()
                 .expectStatus().isOk()
                 .expectBody().jsonPath("$.status").isEqualTo("UP");
-    }
-
-    private static LoggedRequest lastRequestTo(String name) {
-        return service(name).getAllServeEvents().getFirst().getRequest();
     }
 }
