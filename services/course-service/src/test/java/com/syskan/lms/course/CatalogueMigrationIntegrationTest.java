@@ -41,17 +41,34 @@ class CatalogueMigrationIntegrationTest extends AbstractIntegrationTest {
         flyway.migrate();
         flyway.migrate();
 
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM catalogue_seed.categories", Integer.class)).isEqualTo(3);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM catalogue_seed.categories", Integer.class)).isEqualTo(6);
         assertThat(jdbc.queryForList("""
-                SELECT trainer_id::text FROM catalogue_seed.courses
+                SELECT lpad(right(id::text, 2), 2, '0') || ':' || right(trainer_id::text, 2) || ':' || title
+                FROM catalogue_seed.courses
                 WHERE status = 'PUBLISHED' AND category_id IS NOT NULL AND published_at IS NOT NULL
-                ORDER BY trainer_id
+                  AND id::text LIKE '00000000-0000-4000-8100-%'
+                ORDER BY id
                 """, String.class)).containsExactly(
-                "00000000-0000-4000-8000-000000000003", "00000000-0000-4000-8000-000000000004",
-                "00000000-0000-4000-8000-000000000005", "00000000-0000-4000-8000-000000000006");
+                "01:03:Java Fundamentals",
+                "02:04:React Development",
+                "03:05:Database Essentials",
+                "04:06:Python for Data Analysis",
+                "05:07:Cloud Foundations",
+                "06:07:Cybersecurity Basics",
+                "07:04:TypeScript Essentials",
+                "08:05:SQL Query Workshop",
+                "09:06:Responsive Web Design",
+                "10:06:Object-Oriented Python",
+                "11:07:Introduction to Machine Learning");
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM catalogue_seed.courses
+                WHERE id = '00000000-0000-4000-8100-000000000012'
+                  AND trainer_id = '00000000-0000-4000-8000-000000000003'
+                  AND title = 'Advanced Spring Boot' AND status = 'DRAFT' AND published_at IS NULL
+                """, Integer.class)).isEqualTo(1);
         assertThat(jdbc.queryForObject("""
                 SELECT count(*) FROM catalogue_seed.outbox
                 WHERE event_type = 'CoursePublished' AND published_at IS NULL
-                """, Integer.class)).isEqualTo(4);
+                """, Integer.class)).isEqualTo(11);
     }
 }

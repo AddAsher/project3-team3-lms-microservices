@@ -85,4 +85,7 @@ Use `BEGINNER`, `INTERMEDIATE`, or `ADVANCED` for a course's level. The API acce
 values case-insensitively and returns the canonical spelling. The level migration maps unsupported
 legacy values to `BEGINNER`.
 
-The `dev` profile adds three categories and four published courses owned by the demo trainers.
+The `dev` profile seeds the 12 P2 demo courses with the same UUIDs and trainer owners as
+the content-service sample data. Eleven are published. Advanced Spring Boot stays a draft.
+Course IDs follow `00000000-0000-4000-8100-0000000000CC`, where `CC` is the position
+in P2's `demo-courses.sql`. Existing courses keep their IDs and data.
