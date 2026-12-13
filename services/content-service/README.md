@@ -111,3 +111,42 @@ required lesson is completed.
 
 Known gap: course-service has no event for a new draft course, so a trainer can add content only
 once the course is published.
+
+## Sample data (P3-ENV-001)
+
+`src/main/resources/db/seed/dev/R__seed_content.sql` loads demo content in the **dev** and **stage**
+profiles only (`config-repo/content-service-dev.yml` and `-stage.yml` add `classpath:db/seed/dev` to
+Flyway's locations). prod never loads it. It is a Flyway repeatable migration: it runs again when the
+file changes, every insert is idempotent, and rows users have changed or deleted are left alone.
+`SeedDataIntegrationTest` loads it twice and checks the demo accounts below.
+
+- **Courses:** the 12 P2 demo courses (11 published, *Advanced Spring Boot* still a draft), each with
+  3 modules and 6 lessons (4 required). Every lesson has body text for AI quiz drafting.
+- **Enrolments and progress:**
+
+| Account | Course | Enrolment | Progress |
+|---|---|---|---|
+| learner1 | Java Fundamentals | CONFIRMED | 50% |
+| learner1 | React Development | CONFIRMED | 25% |
+| learner1 | Database Essentials | COMPLETED | 100%, course complete |
+| learner2 | Java Fundamentals, Python for Data Analysis | CONFIRMED | some lessons |
+| learner3 | Cloud Foundations, Cybersecurity Basics | CONFIRMED | some lessons |
+| learner4 | Java Fundamentals | PENDING | no access (403) |
+
+- **Trainers** (course owners): trainer1 Java Fundamentals and the Advanced Spring Boot draft,
+  trainer2 React and TypeScript, trainer3 Database Essentials and SQL, trainer4 Python, Responsive
+  Web Design and Object-Oriented Python, trainer5 Cloud, Cybersecurity and Machine Learning.
+
+Fixed UUIDs, so other services' seeds can refer to the same rows (users as in `docs/SEED_USERS.md`):
+
+| Rows | UUID | Meaning |
+|---|---|---|
+| courses | `00000000-0000-4000-8100-0000000000CC` | CC = the course's position in P2's `demo-courses.sql` (01 Java Fundamentals ... 12 Advanced Spring Boot) |
+| modules | `00000000-0000-4000-8200-00000000CCMM` | course, module |
+| lessons | `00000000-0000-4000-8300-000000CCMMLL` | course, module, lesson |
+| progress | `00000000-0000-4000-8400-0000NNCCMMLL` | learner NN, lesson |
+| enrolments | `00000000-0000-4000-8500-00000000NNCC` | learner NN, course CC |
+
+The course and enrolment ids are proposals for course-service's and enrolment-assessment-service's own
+seeds. Until those exist, the seeded courses aren't in course-service's catalogue, and a real event
+for the same id replaces the seeded copy (its `synced_at` is old on purpose).
