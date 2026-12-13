@@ -13,14 +13,19 @@
        7. admin1 GET /admin/users -> 200;
        8. revocation: a throwaway learner signs in, admin1 changes its roles, its old access token gets
           401 TOKEN_REVOKED within 10 s (polled; the time is printed), and signing in again works;
-       9. 101 quick requests with one token -> at least one 429 RATE_LIMITED with Retry-After;
-      10. 21 quick sign-ins with an unknown email -> at least one 429 RATE_LIMITED with Retry-After;
+       9. quick requests with one token -> at least one 429 RATE_LIMITED with Retry-After, and no more let
+          through than 100/min allows;
+      10. quick sign-ins with an unknown email -> at least one 429 RATE_LIMITED with Retry-After, and no more
+          let through than 20/min allows;
       11. a sign-in with a forged "X-Forwarded-For: 203.0.113.99" is counted under the real client IP: the
           only sign-in bucket in Redis is neither the forged IP nor the HA edge's IP (D-17, D-18).
       12. security headers (P3-SEC-001, D-20) on the 401 of check 1 and the 200 of check 7, once each:
           Content-Security-Policy "default-src 'none'; frame-ancestors 'none'", Referrer-Policy no-referrer,
           X-Content-Type-Options nosniff, Permissions-Policy, X-Frame-Options DENY, and no HSTS over HTTP.
-    Checks 9 and 10 send their requests at the same time, so the bucket can't refill in between.
+    Checks 9 and 10 send their requests 20 at a time, batch after batch, until one batch gets a 429. The
+    bucket refills while they run, so they allow the limit plus the refill for the time taken (plus one).
+    Requests that time out (60 s each) or fail are counted on their own and printed; they never count as let
+    through. An unexpected exception anywhere prints a FAIL line and exits 1.
 
     Seed users are only read (learner1, trainer1 and admin1 sign in; trainer1 creates a draft course).
     Every user that is changed is a fresh one with a random email, and the sign-ins of check 10 use an
@@ -48,6 +53,18 @@ $ErrorActionPreference = 'Stop'
 $script:failures = 0
 $SeedPassword = 'Password123!'
 
+# Any exception no check caught: a FAIL line with the script line, then the buckets are emptied and the
+# script exits 1, instead of stopping with a PowerShell error record.
+trap {
+    $script:failures++
+    Write-Host ("FAIL  unexpected error at line {0}: {1}" -f $_.InvocationInfo.ScriptLineNumber, $_.Exception.Message) -ForegroundColor Red
+    if (-not $SkipRateLimitReset) {
+        try { & ([System.IO.Path]::Combine($PSScriptRoot, 'reset-rate-limits.ps1')) | Out-Null } catch { }
+    }
+    Write-Host ("{0} check(s) failed." -f $script:failures) -ForegroundColor Red
+    exit 1
+}
+
 # Status, headers and body for any status: lib/http.ps1, one code path for PowerShell 5.1 and 7.
 . ([System.IO.Path]::Combine($PSScriptRoot, 'lib', 'http.ps1'))
 
@@ -65,46 +82,84 @@ function Invoke-Http {
     return Send-LmsHttp -Method $Method -Url $Url -Json $Json -Headers $all -TimeoutSec 15
 }
 
-# Sends $Count copies of one request at the same time (HttpClient), and returns status, Retry-After,
-# X-Rejected-By and error code of each. Invoke-WebRequest one by one is too slow: the bucket would refill.
+# Sends up to $Count copies of one request, $Parallel at a time (HttpClient), and returns one result per
+# request: Status (null when there was no answer), Outcome ('response', 'timeout' or 'error'), Retry-After,
+# X-Rejected-By, error code and Error (the message when there was no answer). With -UntilLimited it stops
+# after the first batch that got a 429. Invoke-WebRequest one by one is too slow: the bucket would refill.
+# Batches keep a small CI runner (2 CPUs, the whole stack) from timing out requests: 101 at once did (CI #2).
 function Invoke-Burst {
-    param([string] $Method, [string] $Url, [int] $Count, [string] $Token = $null, [string] $Json = $null, [hashtable] $Headers = @{})
+    param(
+        [string] $Method, [string] $Url, [int] $Count, [string] $Token = $null, [string] $Json = $null,
+        [hashtable] $Headers = @{}, [int] $Parallel = 20, [int] $TimeoutSec = 60, [switch] $UntilLimited
+    )
     Add-Type -AssemblyName System.Net.Http
     # .NET Framework allows 2 connections per host by default.
     [System.Net.ServicePointManager]::DefaultConnectionLimit = 64
     $client = New-Object System.Net.Http.HttpClient
-    $client.Timeout = [TimeSpan]::FromSeconds(30)
+    $client.Timeout = [TimeSpan]::FromSeconds($TimeoutSec)
+    $results = @()
     try {
-        $tasks = @()
-        for ($i = 0; $i -lt $Count; $i++) {
-            $request = New-Object System.Net.Http.HttpRequestMessage((New-Object System.Net.Http.HttpMethod($Method)), $Url)
-            if ($Token) {
-                $request.Headers.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue('Bearer', $Token)
+        while ($results.Count -lt $Count) {
+            $tasks = @()
+            $size = [math]::Min($Parallel, $Count - $results.Count)
+            for ($i = 0; $i -lt $size; $i++) {
+                $request = New-Object System.Net.Http.HttpRequestMessage((New-Object System.Net.Http.HttpMethod($Method)), $Url)
+                if ($Token) {
+                    $request.Headers.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue('Bearer', $Token)
+                }
+                foreach ($h in $Headers.Keys) { [void] $request.Headers.TryAddWithoutValidation($h, [string] $Headers[$h]) }
+                if ($Json) {
+                    $request.Content = New-Object System.Net.Http.StringContent($Json, [System.Text.Encoding]::UTF8, 'application/json')
+                }
+                $tasks += $client.SendAsync($request)
             }
-            foreach ($h in $Headers.Keys) { [void] $request.Headers.TryAddWithoutValidation($h, [string] $Headers[$h]) }
-            if ($Json) {
-                $request.Content = New-Object System.Net.Http.StringContent($Json, [System.Text.Encoding]::UTF8, 'application/json')
+            try {
+                [System.Threading.Tasks.Task]::WaitAll([System.Threading.Tasks.Task[]] $tasks)
+            } catch [System.Management.Automation.MethodInvocationException] {
+                # An AggregateException: some requests timed out or failed. Each task is looked at below.
+                if ($_.Exception.InnerException -isnot [System.AggregateException]) { throw }
             }
-            $tasks += $client.SendAsync($request)
-        }
-        [System.Threading.Tasks.Task]::WaitAll([System.Threading.Tasks.Task[]] $tasks)
-        $results = @()
-        foreach ($task in $tasks) {
-            $response = $task.Result
-            $retryAfter = $null
-            if ($null -ne $response.Headers.RetryAfter -and $null -ne $response.Headers.RetryAfter.Delta) {
-                $retryAfter = [int] $response.Headers.RetryAfter.Delta.TotalSeconds
+            foreach ($task in $tasks) {
+                $results += Read-BurstResult $task
             }
-            $rejectedBy = $null
-            if ($response.Headers.Contains('X-Rejected-By')) { $rejectedBy = @($response.Headers.GetValues('X-Rejected-By')) -join ',' }
-            $code = Get-Field (ConvertFrom-JsonOrNull $response.Content.ReadAsStringAsync().Result) 'code'
-            $results += [pscustomobject]@{ Status = [int] $response.StatusCode; RetryAfter = $retryAfter; RejectedBy = $rejectedBy; Code = $code }
-            $response.Dispose()
+            if ($UntilLimited -and @($results | Where-Object { $_.Status -eq 429 }).Count -gt 0) { break }
         }
         return $results
     } finally {
         $client.Dispose()
     }
+}
+
+# One result of Invoke-Burst from a finished SendAsync task.
+function Read-BurstResult($task) {
+    $result = [pscustomobject]@{ Status = $null; Outcome = 'response'; RetryAfter = $null; RejectedBy = $null; Code = $null; Error = $null }
+    if ($task.IsCanceled) {
+        $result.Outcome = 'timeout'
+        $result.Error = 'the request was canceled (HttpClient timeout)'
+        return $result
+    }
+    if ($task.IsFaulted) {
+        $base = $task.Exception.GetBaseException()
+        if ($base -is [System.OperationCanceledException] -or $base -is [System.TimeoutException]) {
+            $result.Outcome = 'timeout'
+        } else {
+            $result.Outcome = 'error'
+        }
+        $result.Error = $base.Message
+        return $result
+    }
+    $response = $task.Result
+    try {
+        $result.Status = [int] $response.StatusCode
+        if ($null -ne $response.Headers.RetryAfter -and $null -ne $response.Headers.RetryAfter.Delta) {
+            $result.RetryAfter = [int] $response.Headers.RetryAfter.Delta.TotalSeconds
+        }
+        if ($response.Headers.Contains('X-Rejected-By')) { $result.RejectedBy = @($response.Headers.GetValues('X-Rejected-By')) -join ',' }
+        $result.Code = Get-Field (ConvertFrom-JsonOrNull $response.Content.ReadAsStringAsync().Result) 'code'
+    } finally {
+        $response.Dispose()
+    }
+    return $result
 }
 
 function ConvertFrom-JsonOrNull([string] $text) {
@@ -162,22 +217,51 @@ function Get-AccessToken([string] $email) {
     return Get-Field (ConvertFrom-JsonOrNull (Login-User $email $SeedPassword).Body) 'accessToken'
 }
 
+# "100x200, 20x429, 2xtimeout": HTTP statuses, then requests without an answer by outcome.
 function Summarize-Burst($results) {
-    $groups = $results | Group-Object Status | ForEach-Object { '{0}x{1}' -f $_.Count, $_.Name }
+    $labels = $results | ForEach-Object { if ($null -ne $_.Status) { [string] $_.Status } else { $_.Outcome } }
+    $groups = $labels | Group-Object | ForEach-Object { '{0}x{1}' -f $_.Count, $_.Name }
     return ($groups -join ', ')
 }
 
-function Test-Burst([string] $label, $results) {
+# Runs a burst (a script block returning Invoke-Burst results) against a limit of $PerMinute requests a
+# minute, and checks that the limit holds:
+#   - at least one 429 RATE_LIMITED from the gateway with Retry-After >= 1 s;
+#   - no more requests got through than the limit allows: the bucket holds $PerMinute requests and refills
+#     $PerMinute a minute while the burst runs, so at most $PerMinute + ceil($PerMinute * seconds / 60) + 1
+#     (one for rounding). Requests that timed out or failed are counted on their own, never as let through;
+#     they can only lower the count, so they can't make a broken limit pass.
+# Any exception becomes a FAIL line for this check, and the next checks still run.
+function Test-Burst([string] $label, [int] $PerMinute, [scriptblock] $Burst) {
+    try {
+        $watch = [System.Diagnostics.Stopwatch]::StartNew()
+        $results = @(& $Burst)
+        $seconds = $watch.Elapsed.TotalSeconds
+    } catch {
+        Write-Check $false $label ("unexpected error: {0}" -f $_.Exception.Message)
+        return
+    }
     $limited = @($results | Where-Object { $_.Status -eq 429 })
+    $through = @($results | Where-Object { $null -ne $_.Status -and $_.Status -ne 429 }).Count
+    $noAnswer = @($results | Where-Object { $null -eq $_.Status })
+    $allowed = $PerMinute + [int] [math]::Ceiling($PerMinute * $seconds / 60) + 1
     $first = $null
     if ($limited.Count -gt 0) { $first = $limited[0] }
-    $ok = $null -ne $first -and $first.RetryAfter -ge 1 -and $first.RejectedBy -eq 'api-gateway' -and $first.Code -eq 'RATE_LIMITED'
-    $detail = 'statuses: {0}' -f (Summarize-Burst $results)
+    $ok = $null -ne $first -and $first.RetryAfter -ge 1 -and $first.RejectedBy -eq 'api-gateway' -and $first.Code -eq 'RATE_LIMITED' `
+        -and $through -le $allowed
+    $summary = '{0} requests in {1:0.0} s: {2}; {3} let through (at most {4} allowed)' -f `
+        $results.Count, $seconds, (Summarize-Burst $results), $through, $allowed
+    if ($noAnswer.Count -gt 0) {
+        $summary += ('; {0} without an answer, e.g. {1}' -f $noAnswer.Count, $noAnswer[0].Error)
+    }
+    $detail = $summary
     if ($null -ne $first) {
         $detail += ("; first 429: Retry-After '{0}', X-Rejected-By '{1}', code '{2}'" -f $first.RetryAfter, $first.RejectedBy, $first.Code)
+    } else {
+        $detail += '; no 429'
     }
     Write-Check $ok $label $detail
-    if ($ok) { Write-Host ("      {0}; Retry-After {1} s" -f (Summarize-Burst $results), $first.RetryAfter) }
+    if ($ok) { Write-Host ("      {0}; Retry-After {1} s" -f $summary, $first.RetryAfter) }
 }
 
 Write-Host "Gateway security checks against $Gateway"
@@ -252,14 +336,17 @@ Write-Check ($before.Status -eq 200 -and $patch.Status -eq 200 -and $revoked -an
     ('8. role change -> old token 401 TOKEN_REVOKED in {0} s; signing in again works' -f $seconds) `
     ("before {0}; patch {1}; old token {2}; new token {3}" -f (Show $before), (Show $patch), (Show $after), (Show $again))
 
-# 9. per-user limit (100/min): 101 requests at once with one token (the fresh user's, so no seed user is limited)
-$results = Invoke-Burst -Method GET -Url "$Gateway/api/v1/course/info" -Count 101 -Token $newToken
-Test-Burst '9. 101 quick requests with one token -> 429 RATE_LIMITED + Retry-After' $results
+# 9. per-user limit (100/min): quick requests with one token (the fresh user's, so no seed user is limited),
+#    20 at a time, until a 429; at most 220.
+Test-Burst '9. quick requests with one token -> 429 RATE_LIMITED + Retry-After, at most 100/min let through' 100 {
+    Invoke-Burst -Method GET -Url "$Gateway/api/v1/course/info" -Count 220 -Token $newToken -UntilLimited
+}
 
-# 10. sign-in limit per IP (20/min): 21 sign-ins at once with an email nobody has
+# 10. sign-in limit per IP (20/min): quick sign-ins with an email nobody has, 20 at a time, until a 429; at most 60.
 $unknown = '{"email":"' + (New-Email 'gw-nobody') + '","password":"Wrong-password-1"}'
-$results = Invoke-Burst -Method POST -Url "$Gateway/api/v1/auth/login" -Count 21 -Json $unknown
-Test-Burst '10. 21 quick sign-ins -> 429 RATE_LIMITED + Retry-After' $results
+Test-Burst '10. quick sign-ins -> 429 RATE_LIMITED + Retry-After, at most 20/min let through' 20 {
+    Invoke-Burst -Method POST -Url "$Gateway/api/v1/auth/login" -Count 60 -Json $unknown -UntilLimited
+}
 
 # 11. a forged X-Forwarded-For does not pick the sign-in bucket: the gateway trusts X-Forwarded-For only from
 #     its trusted proxies (none in the normal mode; the edge network in HA mode, D-18). Reads the bucket key
