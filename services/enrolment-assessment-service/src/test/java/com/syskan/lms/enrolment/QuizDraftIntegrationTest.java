@@ -9,6 +9,8 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.syskan.lms.enrolment.api.QuizDraftController;
 import com.syskan.lms.enrolment.application.QuizDraftGenerator;
@@ -34,6 +36,7 @@ import org.springframework.cloud.client.circuitbreaker.CircuitBreakerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.test.web.client.MockRestServiceServer;
@@ -100,6 +103,27 @@ class QuizDraftIntegrationTest extends AbstractIntegrationTest {
         expectLesson(UUID.randomUUID());
         assertThatThrownBy(() -> controller.draft(assessmentId, request(), caller))
                 .isInstanceOf(BadRequestException.class);
+    }
+
+    @Test
+    void adminCanDraftForAnotherTrainerWithoutSkippingTheLessonCheck() {
+        var admin = new JwtAuthenticationToken(
+                Jwt.withTokenValue("token").header("alg", "RS256").subject(UUID.randomUUID().toString()).build(),
+                List.of(new SimpleGrantedAuthority("ROLE_ADMIN")));
+        expectLesson(courseId);
+        assertThat(controller.draft(assessmentId, request(), admin)).hasSize(1);
+        courses.verify();
+        content.verify();
+    }
+
+    @Test
+    void quizDraftRouteAdmitsAdminsAndRejectsLearners() throws Exception {
+        String path = "/api/v1/assessments/" + UUID.randomUUID() + "/questions/ai-draft";
+        String body = json.writeValueAsString(request());
+        mockMvc.perform(post(path).with(jwtWithRoles("ADMIN")).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(post(path).with(jwtWithRoles("LEARNER")).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden());
     }
 
     @Test

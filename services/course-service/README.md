@@ -75,3 +75,17 @@ and their `.DLT` topics with the partition counts in the HLD. The outbox relay r
 sends and can deliver an event more than once. Consumers deduplicate by `eventId`.
 Course validation uses `enrolmentId` as the Kafka key. Each repeated command `eventId`
 returns the stored reply, including its original `eventId`.
+
+The relay checks up to 100 pending events per run under a PostgreSQL advisory lock.
+If the batch transaction rolls back, acknowledged events can be sent again with their original IDs.
+
+## Catalogue data
+
+Use `BEGINNER`, `INTERMEDIATE`, or `ADVANCED` for a course's level. The API accepts these
+values case-insensitively and returns the canonical spelling. The level migration maps unsupported
+legacy values to `BEGINNER`.
+
+The `dev` profile seeds the 12 P2 demo courses with the same UUIDs and trainer owners as
+the content-service sample data. Eleven are published. Advanced Spring Boot stays a draft.
+Course IDs follow `00000000-0000-4000-8100-0000000000CC`, where `CC` is the position
+in P2's `demo-courses.sql`. Existing courses keep their IDs and data.

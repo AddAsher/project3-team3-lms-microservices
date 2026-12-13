@@ -11,7 +11,7 @@ paths:
       parameters:
         - {name: q, in: query, schema: {type: string}}
         - {name: categoryId, in: query, schema: {type: string, format: uuid}}
-        - {name: level, in: query, schema: {type: string}}
+        - {name: level, in: query, schema: {$ref: '#/components/schemas/CourseLevel'}}
         - {$ref: '#/components/parameters/Page'}
         - {$ref: '#/components/parameters/Size'}
         - {name: sort, in: query, schema: {type: string, default: 'title,asc'}}
@@ -112,13 +112,17 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/CoursePage'}
   schemas:
+    CourseLevel:
+      type: string
+      description: BEGINNER, INTERMEDIATE, or ADVANCED. Input is case-insensitive and surrounding whitespace is ignored.
+      examples: [BEGINNER, INTERMEDIATE, ADVANCED]
     CourseRequest:
       type: object
       required: [title, description, level]
       properties:
         title: {type: string, minLength: 1, maxLength: 200}
         description: {type: string, minLength: 1, maxLength: 10000}
-        level: {type: string, minLength: 1, maxLength: 40}
+        level: {$ref: '#/components/schemas/CourseLevel'}
         categoryId: {type: [string, 'null'], format: uuid}
     Course:
       allOf:
@@ -128,6 +132,7 @@ components:
           properties:
             id: {type: string, format: uuid}
             trainerId: {type: string, format: uuid}
+            level: {type: string, enum: [BEGINNER, INTERMEDIATE, ADVANCED]}
             status: {type: string, enum: [DRAFT, PUBLISHED, ARCHIVED]}
             publishedAt: {type: [string, 'null'], format: date-time}
     CoursePage:

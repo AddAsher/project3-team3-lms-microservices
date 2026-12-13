@@ -118,6 +118,38 @@ class CourseKafkaIntegrationTest extends AbstractIntegrationTest {
         });
     }
 
+    @Test
+    void capsEachRelayRunAtOneHundredAndPreservesOrder() {
+        KafkaTemplate<String, String> kafka = kafka();
+        var sentKeys = new java.util.ArrayList<String>();
+        when(kafka.send(eq("lms.course.events"), anyString(), anyString())).thenAnswer(call -> {
+            sentKeys.add(call.getArgument(1));
+            return CompletableFuture.completedFuture(null);
+        });
+        CourseOutboxRelay relay = new CourseOutboxRelay(jdbc, kafka);
+        int pending = jdbc.queryForObject("SELECT count(*) FROM outbox WHERE published_at IS NULL", Integer.class);
+        for (int count = 0; count < pending; count += 100) {
+            runRelay(relay);
+        }
+        sentKeys.clear();
+        String prefix = UUID.randomUUID().toString();
+        jdbc.update("""
+                INSERT INTO outbox (id, aggregate_type, aggregate_id, event_type, event_key, payload, occurred_at)
+                SELECT gen_random_uuid(), 'Course', gen_random_uuid(), 'CoursePublished',
+                       ? || n::text, '{}'::jsonb, now() + n * interval '1 millisecond'
+                FROM generate_series(1, 101) n
+                """, prefix);
+        var expected = java.util.stream.IntStream.rangeClosed(1, 101).mapToObj(n -> prefix + n).toList();
+
+        runRelay(relay);
+        assertThat(sentKeys).containsExactlyElementsOf(expected.subList(0, 100));
+        assertThat(jdbc.queryForList(
+                "SELECT event_key FROM outbox WHERE published_at IS NULL AND event_key LIKE ?", String.class, prefix + "%"))
+                .containsExactly(prefix + "101");
+        runRelay(relay);
+        assertThat(sentKeys).containsExactlyElementsOf(expected);
+    }
+
     private static String command(UUID eventId, UUID courseId, UUID enrolmentId) {
         return """
                 {"eventId":"%s","eventType":"ValidateCourse","schemaVersion":1,"traceId":"test-trace",
