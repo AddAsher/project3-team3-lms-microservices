@@ -46,7 +46,6 @@ public class SecurityConfig {
 
     static final String[] PUBLIC_PATHS = {
         "/actuator/health/**",
-        "/actuator/info",
         "/actuator/prometheus",
         "/swagger-ui.html",
         "/swagger-ui/**",

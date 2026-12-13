@@ -35,7 +35,7 @@ decisions are in [`docs/ASSUMPTIONS.md`](../../docs/ASSUMPTIONS.md) D-17.
 CORS preflight (`OPTIONS` with `Origin` and `Access-Control-Request-Method`).
 Everything else needs a token, including paths no route knows: without a token they get 401, with one 404, so an
 anonymous caller can't find out which paths exist. That includes `/actuator/**` on 8080: the actuator lives on the
-management port 8090 (health, info, prometheus, no token), which is not published, so Prometheus scrapes
+management port 8090 (health and prometheus only, no token), which is not published, so Prometheus scrapes
 `api-gateway:8090` inside `lms-net` and the metrics are not public (D-17).
 
 ## Filter order

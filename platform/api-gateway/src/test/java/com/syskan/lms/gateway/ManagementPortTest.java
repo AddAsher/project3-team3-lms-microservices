@@ -7,8 +7,8 @@ import org.springframework.boot.test.web.server.LocalManagementPort;
 import org.springframework.test.web.reactive.server.WebTestClient;
 
 /**
- * The actuator lives on the management port (8090 in the stack, random here): health, info and
- * prometheus need no token there. The public port serves no {@code /actuator/**}: an anonymous caller
+ * The actuator lives on the management port (8090 in the stack, random here): health and prometheus,
+ * the only endpoints exposed (P3-SEC-001), need no token there. The public port serves no {@code /actuator/**}: an anonymous caller
  * gets 401 like for any other path, a caller with a token gets 404.
  */
 class ManagementPortTest extends AbstractGatewayTest {
@@ -21,16 +21,23 @@ class ManagementPortTest extends AbstractGatewayTest {
     }
 
     @Test
-    void healthInfoAndPrometheusNeedNoTokenOnTheManagementPort() {
+    void healthAndPrometheusNeedNoTokenOnTheManagementPort() {
         management().get().uri("/actuator/health/readiness").exchange()
                 .expectStatus().isOk()
                 .expectBody().jsonPath("$.status").isEqualTo("UP");
         management().get().uri("/actuator/health/liveness").exchange().expectStatus().isOk();
-        management().get().uri("/actuator/info").exchange().expectStatus().isOk();
         String metrics = management().get().uri("/actuator/prometheus").exchange()
                 .expectStatus().isOk()
                 .expectBody(String.class).returnResult().getResponseBody();
         assertThat(metrics).contains("jvm_memory_used_bytes");
+    }
+
+    /** P3-SEC-001: only health and prometheus. Any other actuator endpoint is 404 on the management port. */
+    @Test
+    void infoAndEveryOtherEndpointAreNotExposedOnTheManagementPort() {
+        for (String path : new String[] {"/actuator/info", "/actuator/env", "/actuator/beans", "/actuator/gateway"}) {
+            management().get().uri(path).exchange().expectStatus().isNotFound();
+        }
     }
 
     @Test

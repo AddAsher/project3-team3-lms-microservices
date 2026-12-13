@@ -1,6 +1,8 @@
 package com.syskan.lms.content.common;
 
+import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import jakarta.persistence.OptimisticLockException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -20,6 +22,11 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.exc.InputCoercionException;
+import tools.jackson.core.exc.StreamReadException;
+import tools.jackson.databind.exc.InvalidFormatException;
+import tools.jackson.databind.exc.UnrecognizedPropertyException;
 
 /**
  * Turns every exception into an {@link ErrorResponse}. This is the only
@@ -46,9 +53,38 @@ public class GlobalExceptionHandler {
                 "Request validation failed", request.getRequestURI(), fieldErrors));
     }
 
+    /**
+     * A request body that could not be read. The code is always {@code MALFORMED_REQUEST}; the message (and
+     * {@code fieldErrors} when one field is to blame) says what was wrong, never how the parser failed.
+     */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     ResponseEntity<ErrorResponse> handleUnreadable(HttpMessageNotReadableException ex, HttpServletRequest request) {
-        return build(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST", "Request body is missing or malformed", request);
+        JacksonException cause = jacksonCause(ex);
+        String field = cause == null ? "" : fieldPath(cause);
+        String message;
+        List<ErrorResponse.FieldError> fieldErrors = List.of();
+        if (cause == null) {
+            message = "Request body is missing";
+        } else if (cause instanceof UnrecognizedPropertyException) {
+            message = "Unknown field '" + field + "'";
+            fieldErrors = List.of(new ErrorResponse.FieldError(field, "unknown field"));
+        } else if (field.isEmpty()) {
+            message = cause instanceof StreamReadException
+                    ? "Request body is not valid JSON"
+                    : "Request body does not have the expected structure";
+        } else if (cause instanceof InvalidFormatException invalid && invalid.getTargetType().isEnum()) {
+            message = "Invalid value '" + invalid.getValue() + "' for '" + field + "'";
+            fieldErrors = List.of(new ErrorResponse.FieldError(field,
+                    "must be one of " + enumNames(invalid.getTargetType())));
+        } else if (cause instanceof StreamReadException && !(cause instanceof InputCoercionException)) {
+            // A syntax error inside a field's value (e.g. a trailing comma): still a JSON problem, not a value problem.
+            message = "Request body is not valid JSON";
+        } else {
+            message = "Invalid value for '" + field + "'";
+            fieldErrors = List.of(new ErrorResponse.FieldError(field, "invalid value"));
+        }
+        return ResponseEntity.badRequest().body(ErrorResponse.of(HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST",
+                message, request.getRequestURI(), fieldErrors));
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
@@ -110,6 +146,30 @@ public class GlobalExceptionHandler {
         }
         log.error("Unhandled error on {} {}", request.getMethod(), request.getRequestURI(), ex);
         return build(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "An unexpected error occurred", request);
+    }
+
+    /** The Jackson exception Spring wrapped, or {@code null} when there was no body to parse. */
+    private static JacksonException jacksonCause(HttpMessageNotReadableException ex) {
+        return ex.getCause() instanceof JacksonException jackson ? jackson : null;
+    }
+
+    /** The JSON path of the bad field, e.g. {@code level} or {@code lessons[2].title}; empty for the whole body. */
+    private static String fieldPath(JacksonException ex) {
+        StringBuilder path = new StringBuilder();
+        for (JacksonException.Reference reference : ex.getPath()) {
+            if (reference.getPropertyName() != null) {
+                path.append(path.isEmpty() ? "" : ".").append(reference.getPropertyName());
+            } else {
+                path.append('[').append(reference.getIndex()).append(']');
+            }
+        }
+        return path.toString();
+    }
+
+    private static String enumNames(Class<?> enumType) {
+        return Arrays.stream(enumType.getEnumConstants())
+                .map(constant -> ((Enum<?>) constant).name())
+                .collect(Collectors.joining(", "));
     }
 
     private static ResponseEntity<ErrorResponse> build(HttpStatus status, String code, String message,

@@ -13,6 +13,7 @@ import static org.hamcrest.Matchers.not;
 import com.syskan.lms.course.support.AbstractIntegrationTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.ResultActions;
 
 /** One test per exception mapping, using the test-only TestErrorController. */
 class GlobalExceptionHandlerIntegrationTest extends AbstractIntegrationTest {
@@ -47,10 +48,83 @@ class GlobalExceptionHandlerIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void malformedJsonGives400() throws Exception {
-        mockMvc.perform(post(BASE + "/validation").with(jwtWithRoles("LEARNER"))
-                        .contentType(MediaType.APPLICATION_JSON).content("{not json"))
-                .andExpect(errorResponse(400, "MALFORMED_REQUEST", BASE + "/validation"));
+    void malformedJsonGives400WithoutParserDetails() throws Exception {
+        malformed("/validation", "{not json", "Request body is not valid JSON")
+                .andExpect(jsonPath("$.fieldErrors").isEmpty())
+                .andExpect(content().string(not(containsString("line"))))
+                .andExpect(content().string(not(containsString("column"))));
+    }
+
+    @Test
+    void trailingCommaIsNotValidJson() throws Exception {
+        malformed("/validation", "{\"name\":\"Ada\",}", "Request body is not valid JSON")
+                .andExpect(jsonPath("$.fieldErrors").isEmpty());
+    }
+
+    @Test
+    void syntaxErrorInsideANestedValueIsNotValidJson() throws Exception {
+        malformed("/body", "{\"items\":[{\"title\":\"a\",}]}", "Request body is not valid JSON")
+                .andExpect(jsonPath("$.fieldErrors").isEmpty());
+    }
+
+    @Test
+    void missingBodyIsNamedAsMissing() throws Exception {
+        malformed("/validation", "", "Request body is missing")
+                .andExpect(jsonPath("$.fieldErrors").isEmpty());
+    }
+
+    @Test
+    void unknownFieldIsNamed() throws Exception {
+        malformed("/validation", "{\"name\":\"Ada\",\"isAdmin\":true}", "Unknown field 'isAdmin'")
+                .andExpect(jsonPath("$.fieldErrors.length()").value(1))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("isAdmin"))
+                .andExpect(jsonPath("$.fieldErrors[0].message").value("unknown field"));
+    }
+
+    @Test
+    void unknownNestedFieldIsNamedWithItsPath() throws Exception {
+        malformed("/body", "{\"items\":[{\"title\":\"a\",\"x\":1}]}", "Unknown field 'items[0].x'")
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("items[0].x"));
+    }
+
+    @Test
+    void invalidEnumValueListsTheAllowedValues() throws Exception {
+        malformed("/body", "{\"level\":\"TEST\"}", "Invalid value 'TEST' for 'level'")
+                .andExpect(jsonPath("$.fieldErrors.length()").value(1))
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("level"))
+                .andExpect(jsonPath("$.fieldErrors[0].message")
+                        .value("must be one of BEGINNER, INTERMEDIATE, ADVANCED"));
+    }
+
+    @Test
+    void wrongTypeNamesTheFieldWithoutJavaTypes() throws Exception {
+        malformed("/body", "{\"count\":\"abc\"}", "Invalid value for 'count'")
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("count"))
+                .andExpect(jsonPath("$.fieldErrors[0].message").value("invalid value"))
+                .andExpect(content().string(not(containsString("Integer"))))
+                .andExpect(content().string(not(containsString("java"))));
+    }
+
+    @Test
+    void numberTooLargeNamesTheField() throws Exception {
+        malformed("/body", "{\"count\":99999999999999999999}", "Invalid value for 'count'")
+                .andExpect(jsonPath("$.fieldErrors[0].field").value("count"));
+    }
+
+    @Test
+    void bodyOfTheWrongShapeSaysSo() throws Exception {
+        malformed("/body", "\"just text\"", "Request body does not have the expected structure")
+                .andExpect(jsonPath("$.fieldErrors").isEmpty());
+    }
+
+    private ResultActions malformed(String path, String body,
+            String expectedMessage) throws Exception {
+        return mockMvc.perform(post(BASE + path).with(jwtWithRoles("LEARNER"))
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(errorResponse(400, "MALFORMED_REQUEST", BASE + path))
+                .andExpect(jsonPath("$.message").value(expectedMessage))
+                .andExpect(content().string(not(containsString("tools.jackson"))))
+                .andExpect(content().string(not(containsString("Exception"))));
     }
 
     @Test
@@ -91,14 +165,6 @@ class GlobalExceptionHandlerIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(get(BASE + "/jpa-optimistic-lock").with(jwtWithRoles("LEARNER")))
                 .andExpect(errorResponse(409, "CONCURRENT_MODIFICATION", BASE + "/jpa-optimistic-lock"))
                 .andExpect(content().string(not(containsString("another transaction"))));
-    }
-
-    @Test
-    void unknownJsonFieldGives400MalformedRequest() throws Exception {
-        mockMvc.perform(post(BASE + "/validation").with(jwtWithRoles("LEARNER"))
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"Ada\",\"isAdmin\":true}"))
-                .andExpect(errorResponse(400, "MALFORMED_REQUEST", BASE + "/validation"))
-                .andExpect(content().string(not(containsString("isAdmin"))));
     }
 
     @Test

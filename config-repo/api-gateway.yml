@@ -124,7 +124,7 @@ spring:
             - id: content-service
               uri: ${CONTENT_URI:http://content-service:8083}
               predicates:
-                - Path=/api/v1/courses/*/modules/**,/api/v1/courses/*/content,/api/v1/courses/*/progress,/api/v1/modules/**,/api/v1/lessons/**,/api/v1/content/**
+                - Path=/api/v1/courses/*/modules/**,/api/v1/courses/*/progress,/api/v1/modules/**,/api/v1/lessons/**,/api/v1/content/**
             - id: enrolment-assessment-service
               uri: ${ENROLMENT_URI:http://enrolment-assessment-service:8084}
               predicates:
@@ -210,9 +210,7 @@ lms:
         - { method: PUT, path: /api/v1/courses/*/modules/order, access: "TRAINER,ADMIN" }
         - { method: POST, path: /api/v1/modules/*/lessons, access: "TRAINER,ADMIN" }
         - { method: PUT, path: /api/v1/modules/*/lessons/order, access: "TRAINER,ADMIN" }
-        - { method: PATCH, path: /api/v1/modules/*/order, access: "TRAINER,ADMIN" }
         - { method: "PUT,DELETE", path: /api/v1/modules/*, access: "TRAINER,ADMIN" }
-        - { method: GET, path: /api/v1/courses/*/content, access: authenticated }
         - { method: GET, path: /api/v1/courses/*/progress, access: LEARNER }
         - { method: PUT, path: /api/v1/lessons/*/progress, access: LEARNER }
         - { method: GET, path: /api/v1/lessons/*, access: authenticated }

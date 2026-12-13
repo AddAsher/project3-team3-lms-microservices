@@ -64,7 +64,7 @@ The image runs as a non-root user and has a healthcheck on `/actuator/health/rea
 |---|---|---|---|
 | GET | `/api/v1/enrolment/info` | any valid token | Service name, version and active profiles |
 | GET | `/actuator/health/readiness`, `/actuator/health/liveness` | public | Probes (readiness includes the database) |
-| GET | `/actuator/info`, `/actuator/prometheus` | public | Build info and metrics |
+| GET | `/actuator/prometheus` | public | Metrics (the actuator exposes only health and prometheus, P3-SEC-001) |
 | GET | `/swagger-ui.html`, `/v3/api-docs` | public | API docs |
 
 ## AI quiz drafting

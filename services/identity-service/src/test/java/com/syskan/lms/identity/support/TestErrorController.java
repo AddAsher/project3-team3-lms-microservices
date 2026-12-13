@@ -32,6 +32,19 @@ class TestErrorController {
     record NameRequest(@NotBlank String name) {
     }
 
+    enum Level { BEGINNER, INTERMEDIATE, ADVANCED }
+
+    record Item(String title) {
+    }
+
+    record ShapeRequest(Level level, Integer count, List<Item> items) {
+    }
+
+    @PostMapping("/body")
+    void body(@RequestBody ShapeRequest body) {
+        // reaching here means the body was readable
+    }
+
     @GetMapping("/api-exception")
     void apiException() {
         throw new NotFoundException("USER_NOT_FOUND", "User not found");

@@ -37,7 +37,7 @@ import org.springframework.web.util.pattern.PathPatternParser;
 /**
  * The gateway as security checkpoint (HLD §3.4, P3-GW-002/003). Two stateless filter chains:
  * <ol>
- * <li><b>public</b>: CORS preflight, everything on the management port (health, info, prometheus;
+ * <li><b>public</b>: CORS preflight, everything on the management port (health and prometheus;
  *     D-17) and every path whose first RBAC rule is {@code public} (sign-up and sign-in). No token is read at all, so an old token a client
  *     sends along with {@code /auth/refresh} can't turn the refresh into a 401.</li>
  * <li><b>everything else</b>: a valid RS256 token is required (JWKS from identity-service, expiry,

@@ -35,7 +35,7 @@ COPY --from=build --chown=app:app /build/extracted/snapshot-dependencies/ ./
 COPY --from=build --chown=app:app /build/extracted/application/ ./
 USER app
 
-# 8080: the API. 8090: actuator (health, info, prometheus), for the healthcheck and Prometheus inside the network.
+# 8080: the API. 8090: actuator (health, prometheus), for the healthcheck and Prometheus inside the network.
 EXPOSE 8080 8090
 
 # curl ships with the base image, so no extra packages are installed for this.

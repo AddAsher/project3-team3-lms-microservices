@@ -209,6 +209,7 @@ The workbook assigns most platform work to M1. Following the guidelines, it is s
   - **`scripts/lms.ps1` is the main command** (`up`, `down`, `ps`, `logs`, `rebuild`, `restart`, `reset`). The root `Makefile` has the same targets for Mac and Linux (`make up ENV=dev`).
   - **Observability** (team member M6) goes in its own file, `infra/compose/compose.observability.yml`, and **ELK** in another file later. Both are added with an extra `-f`; `compose.yml` stays the base.
   - **Kafka auto topic creation is off.** A one-shot `kafka-init` container runs `infra/kafka/create-topics.sh`, which creates every HLD §4.7 topic and its `.DLT` (3 partitions, replication factor 1). Services that use Kafka start only after it exits successfully. A new topic is added to that script, never created by a producer on first use.
+  - **Topic consumers beyond HLD §4.7:** content-service also consumes `lms.enrolment.events` (group `content-service`; it keeps a local copy of who is enrolled, to check access to lessons, M3), and api-gateway consumes `lms.identity.events` (token revocation, D-17). Listed in the comments of `create-topics.sh`.
   - Ports: services and the gateway are published on the host for debugging; Postgres, Kafka (9094), Redis and config-server only on `127.0.0.1`.
 - **Why:**
   - One command that works the same for everyone removes "works on my machine" problems before the demo.
@@ -233,15 +234,15 @@ The workbook assigns most platform work to M1. Following the guidelines, it is s
   - **The gateway checks every request first** (P3-GW-002, -003, -004), and **the services still check the token themselves** (defence in depth). Plain-language overview: [`security/gateway.md`](security/gateway.md); developer details: [`platform/api-gateway/README.md`](../platform/api-gateway/README.md).
   - **Token check:** RS256 signature with identity's JWKS, expiry, issuer and audience (D-14). The JWKS is cached **5 minutes**; an unknown `kid` refetches it at once, at most every 10 s. If the keys can't be fetched (2 s timeout) the answer is **503**, never an unchecked pass: there is no fallback to keys older than 5 minutes.
   - **Public without a token:** `POST /api/v1/auth/register`, `/login`, `/refresh`, `/logout` and CORS preflight. No token is read on these, so an expired token sent along with a refresh can't turn it into a 401. Everything else needs a token, unknown paths included (401 without a token, 404 with one).
-  - **Gateway actuator on its own port (M4):** `management.server.port: 8090` serves `health`, `info` and `prometheus` without a token. 8090 is **not published** to the host: the Docker healthcheck runs inside the container and Prometheus scrapes `api-gateway:8090` inside `lms-net`, so the metrics aren't public. Port 8080 serves no `/actuator/**` at all (401 without a token, 404 with one, like any unknown path). On 8090 only `/actuator/**` is open, and Spring Cloud Gateway routes nothing there.
+  - **Gateway actuator on its own port (M4):** `management.server.port: 8090` serves `health` and `prometheus` without a token (nothing else since M5, P3-SEC-001, D-20). 8090 is **not published** to the host: the Docker healthcheck runs inside the container and Prometheus scrapes `api-gateway:8090` inside `lms-net`, so the metrics aren't public. Port 8080 serves no `/actuator/**` at all (401 without a token, 404 with one, like any unknown path). On 8090 only `/actuator/**` is open, and Spring Cloud Gateway routes nothing there.
   - **Identity headers:** client `X-User-Id` / `X-User-Roles` are removed and set from the token. `Authorization` is passed on unchanged.
   - **RBAC at the gateway** is an ordered list in config (`lms.gateway.rbac.rules`): method (or `*`) + path → `public`, `authenticated` or roles; first match wins; no match = any valid token. It is coarse (role only); owner and enrolment checks stay in the services. It follows the HLD §4.9 matrix and is **never stricter than the HLD**. Where the code has paths the matrix doesn't, rules were added from the services' `@PreAuthorize`:
 
     | Path | HLD §4.9 | Service code | Gateway rule | Effect |
     |---|---|---|---|---|
     | `POST /assessments/{id}/questions/ai-draft` | TRAINER, ADMIN | `hasRole('TRAINER')` | TRAINER,ADMIN (HLD) | an admin passes the gateway and gets 403 from the service |
-    | `PATCH /modules/{id}/order` | TRAINER, ADMIN | not implemented; the code has `PUT /courses/{id}/modules/order` and `PUT /modules/{id}/lessons/order` | HLD rule kept; both code paths added, TRAINER,ADMIN | none |
-    | `GET /courses/{id}/content` | authenticated | not implemented; the code has `GET /courses/{id}/modules` (`isAuthenticated()`) | HLD rule kept; code path added, authenticated | none |
+    | `PATCH /modules/{id}/order` | TRAINER, ADMIN | not implemented; the code has `PUT /courses/{id}/modules/order` and `PUT /modules/{id}/lessons/order` | both code paths, TRAINER,ADMIN; the HLD rule was removed in M5 (no service serves it) | none |
+    | `GET /courses/{id}/content` | authenticated | not implemented; the code has `GET /courses/{id}/modules` (`isAuthenticated()`) | code path, authenticated; the HLD rule and its route path were removed in M5 (no service serves it) | none |
     | `GET /courses/manage`, `PUT/DELETE /modules/{id}`, `PUT/DELETE /lessons/{id}` | not listed | `hasAnyRole('TRAINER','ADMIN')` | TRAINER,ADMIN | none |
     | `GET /lessons/{id}` | not listed | `isAuthenticated()` | authenticated | none |
     | `GET /courses/{id}/progress` | not listed | `hasRole('LEARNER')` | LEARNER | none |
@@ -289,3 +290,9 @@ The workbook assigns most platform work to M1. Following the guidelines, it is s
   - **Off in prod:** `config-repo/api-gateway-prod.yml` turns off the UI, springdoc's endpoints and the six routes (`lms.gateway.api-docs.enabled: false` sets the routes' `enabled`).
   - `tests/api/swagger-check.ps1` checks the running stack: the dropdown has six entries, and each document read through the gateway has the same endpoints as the service's own (NFR-018).
 - **Why:** one place to read and try the whole API, with real tokens, through the real entry point. Relative URLs keep the documents right behind any host name (localhost, the edge, a stage domain) without per-environment config.
+
+## D-20 CI and security scanning
+
+- **Decision (M5):**
+  - **Actuator: only `health` and `prometheus`** (P3-SEC-001) in every service, the gateway's management port (8090) and config-server; `config-repo/application.yml` says the same. `/actuator/info` and every other endpoint are 404 (on a service port without a token they are 401 first, like any unknown path). Health probes (`/actuator/health/readiness`, `/liveness`) are unchanged. config-server has `UnexposedActuatorPathFilter`, because a path such as `/actuator/info` would otherwise reach its own `GET /{application}/{profile}` and return the shared config of an application called "actuator". The `info.app.*` properties stay: `GET /api/v1/<pkg>/info` and the OpenAPI document read them.
+- **Why:** an endpoint nobody uses is only something to leak or attack. Health is needed by Docker and the HA edge, prometheus by M6's monitoring; nothing reads `info`.

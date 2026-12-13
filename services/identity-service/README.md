@@ -77,7 +77,7 @@ Every error body is the template's `ErrorResponse`. Swagger UI shows examples fo
 | PATCH | `/api/v1/admin/users/{id}/status` | ADMIN | 200, body `{status: "INACTIVE"}`; `ACTIVE` also clears a lockout | 400 `CANNOT_MODIFY_SELF`, 401, 403, 404, 409 `LAST_ADMIN` |
 | GET | `/api/v1/identity/info` | any valid token | Service name, version and active profiles | 401 |
 | GET | `/actuator/health/readiness`, `/actuator/health/liveness` | public | Probes (readiness includes the database) | |
-| GET | `/actuator/info`, `/actuator/prometheus` | public | Build info and metrics | |
+| GET | `/actuator/prometheus` | public | Metrics (the actuator exposes only health and prometheus, P3-SEC-001) | |
 | GET | `/swagger-ui.html`, `/v3/api-docs` | public | API docs | |
 
 A user is `{id, email, firstName, lastName, roles, status, createdAt, lastLoginAt}`. The password hash, lockout fields and tokens are never returned.
