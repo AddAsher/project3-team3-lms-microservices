@@ -13,6 +13,14 @@ spring:
             # A stopped service fails fast (503 within ~2 s); a slow one is cut off after 10 s (504).
             connect-timeout: 2000
             response-timeout: 10s
+            # Connections to the services are reused, but each lives at most 5 s (and is dropped after 5 s
+            # idle), so a replica added by --scale gets traffic within seconds and connections to a replica that
+            # is gone are not kept. A new connection goes to the next replica in turn (ReplicaRotatingResolverGroup,
+            # ASSUMPTIONS D-18).
+            pool:
+              max-idle-time: 5s
+              max-life-time: 5s
+              eviction-interval: 5s
           globalcors:
             cors-configurations:
               '[/**]':
@@ -32,6 +40,23 @@ spring:
                 key-resolver: "#{@userKeyResolver}"
                 deny-empty-key: false
                 throw-on-limit: true
+            # Replica failover (P3-HA-001, NFR-001, D-18): a GET or HEAD whose connection to the service fails
+            # (refused, reset, connect timeout) or that gets 502/503 is tried again, at most twice, on a new
+            # connection, which goes to the next replica. Never POST, PUT, PATCH or DELETE (NFR-010: retry only
+            # idempotent calls), never a slow answer (504 after the response timeout), never another 5xx.
+            # After the rate limiter, so a retried request is counted once.
+            - name: Retry
+              args:
+                retries: 2
+                methods: GET,HEAD
+                statuses: BAD_GATEWAY,SERVICE_UNAVAILABLE
+                series:
+                exceptions: java.io.IOException
+                backoff:
+                  firstBackoff: 100ms
+                  maxBackoff: 200ms
+                  factor: 2
+                  basedOnPreviousValue: false
           # First match wins, in this order. Specific paths under /api/v1/courses/{id}/... and
           # /api/v1/enrolments/{id}/reviews go BEFORE the general courses and enrolments routes.
           # Each address comes from an environment variable that defaults to the compose hostname.

@@ -6,7 +6,8 @@
     Checks, printing one PASS/FAIL line each:
       1. config-server readiness (port 8888) is UP;
       2. readiness of every service on its own port is UP, and of the gateway inside its container(s)
-         (docker exec + curl: the gateway's actuator port 8090 is not published to the host, D-17);
+         (docker exec + curl: the gateway's actuator port 8090 is not published to the host, D-17).
+         A service whose port is not published (HA mode, D-18) is checked the same way, in every replica;
       3. signs in once as learner1, then GET /api/v1/<pkg>/info through the gateway with that token
          returns 200 JSON whose "service" is that service's name. Only that service answers that path,
          so this proves the route is right;
@@ -136,7 +137,14 @@ Test-Readiness 'config-server' "http://${HostName}:8888/actuator/health/readines
 # 2. gateway (inside its container: port 8090 is internal) and services, each on its own port
 Test-ContainerReadiness 'api-gateway' 8090
 foreach ($pkg in $services.Keys) {
-    Test-Readiness "$pkg-service" ("http://{0}:{1}/actuator/health/readiness" -f $HostName, $services[$pkg].Port)
+    $port = $services[$pkg].Port
+    $url = "http://${HostName}:$port/actuator/health/readiness"
+    if ((Invoke-Http $url).Status -eq 0) {
+        # Not published on the host: in HA mode (D-18) the replicated services are reached through the edge only.
+        Test-ContainerReadiness $services[$pkg].Name $port
+    } else {
+        Test-Readiness "$pkg-service" $url
+    }
 }
 
 # 3. routing: with a token (the gateway checks it since M3), 200 JSON from the right service

@@ -34,7 +34,7 @@ docs/          design docs, ADRs, assumptions, runbook
 
 ## Prerequisites
 
-- **Docker Desktop**, running, with **at least 8 GB of memory** (Settings → Resources). The stack is eight JVMs plus Kafka, Postgres and Redis.
+- **Docker Desktop**, running, with **at least 8 GB of memory** (Settings → Resources). The stack is eight JVMs plus Kafka, Postgres and Redis. HA mode (`up -Ha`) runs twelve JVMs and uses about 5 GB.
 - **Git** and **Windows PowerShell 5.1** (built in) or PowerShell 7.
 - To build or test a service outside Docker: **JDK 21 or 25** (Maven comes with each project's `mvnw`).
 - For the frontend: Node.js 22 LTS. Mac/Linux: `make`.
@@ -48,16 +48,19 @@ From the repo root:
 .\tests\api\smoke.ps1
 .\tests\api\identity-flow.ps1
 .\tests\api\gateway-security.ps1
+.\tests\api\swagger-check.ps1
 ```
 
 - The first `up` creates `.env.dev` from `.env.example` if it doesn't exist. **Change every `change-me` password in `.env.dev`**, then run `.\scripts\lms.ps1 reset` and `up` again (the database keeps the passwords it was first created with). `.env.dev` is git-ignored: never commit it.
 - The first `up` builds eight images and takes several minutes. Later runs rebuild only what changed.
 - `up` waits until every container is healthy. `smoke.ps1` checks readiness, signs in as `learner1@lms.test` and checks that the gateway routes each `/api/v1/<service>/info` to the right service; it ends with "All smoke checks passed."
 - `identity-flow.ps1` checks sign-up, sign-in, refresh, lockout and the admin API; `gateway-security.ps1` checks the gateway's token and role checks, token revocation and rate limits. Each script prints one PASS/FAIL line per check and exits 1 if any fails. They can run back to back in any order: each first empties the gateway's rate-limit counters in the dev Redis (`tests\api\reset-rate-limits.ps1`, dev only; revocation markers are kept).
+- `swagger-check.ps1` checks the aggregated Swagger UI: all six services in the dropdown, and each document read through the gateway has the same endpoints as the service's own.
 
 | Command | What it does |
 |---|---|
 | `.\scripts\lms.ps1 up` | Build what changed, start everything, wait until healthy |
+| `.\scripts\lms.ps1 up -Ha` | The same in HA mode: two replicas of the gateway, identity, course and enrolment-assessment behind an nginx edge (see below) |
 | `.\scripts\lms.ps1 ps` | Status and health of every container |
 | `.\scripts\lms.ps1 logs course-service` | Follow one container's logs (no name: all of them) |
 | `.\scripts\lms.ps1 rebuild course-service` | Rebuild and restart one service after a code change |
@@ -65,19 +68,37 @@ From the repo root:
 | `.\scripts\lms.ps1 down` | Stop the stack; data is kept |
 | `.\scripts\lms.ps1 reset` | Stop and **delete** the database and Kafka volumes (asks you to type RESET) |
 
-Mac/Linux: `make up ENV=dev`, `make down`, `make logs NAME=course-service`, `make rebuild NAME=course-service`, `make reset`.
+Mac/Linux: `make up ENV=dev`, `make up-ha`, `make down`, `make logs NAME=course-service`, `make rebuild NAME=course-service`, `make reset`.
 
 ### URLs
 
 | What | URL |
 |---|---|
 | API gateway (use this for API calls) | http://localhost:8080/api/v1/... |
-| Swagger UI per service | http://localhost:8081/swagger-ui.html (identity), `:8082` course, `:8083` content, `:8084` enrolment-assessment, `:8085` review, `:8086` notification-reporting |
+| Swagger UI, all services (dropdown) | http://localhost:8080/swagger-ui.html: click **Authorize** and paste an access token; "Try it out" goes through the gateway |
+| Swagger UI of one service | http://localhost:8081/swagger-ui.html (identity), `:8082` course, `:8083` content, `:8084` enrolment-assessment, `:8085` review, `:8086` notification-reporting (normal mode only for identity, course and enrolment-assessment) |
 | Config server (what a service gets) | http://localhost:8888/identity-service/dev |
-| Health of anything | `http://localhost:<port>/actuator/health/readiness` |
+| Health of a service | `http://localhost:<port>/actuator/health/readiness` (the gateway's actuator is internal: `docker exec lms-api-gateway-1 curl -s localhost:8090/actuator/health/readiness`) |
 | Postgres / Kafka / Redis (from the host) | `localhost:5432` (or `POSTGRES_HOST_PORT`) / `localhost:9094` / `localhost:6379` |
 
 Every API call except sign-up and sign-in needs a token: sign in with a seed user ([`docs/SEED_USERS.md`](docs/SEED_USERS.md), password `Password123!`) and send `Authorization: Bearer <accessToken>`. Without one the gateway answers 401 JSON. The gateway's routes, security checks and rate limits, and how to add a route or a role rule, are in [`platform/api-gateway`](platform/api-gateway/README.md) and [`docs/security/gateway.md`](docs/security/gateway.md). The service template is explained in [`docs/SERVICE_TEMPLATE.md`](docs/SERVICE_TEMPLATE.md).
+
+### HA mode
+
+```powershell
+.\scripts\lms.ps1 up -Ha
+.\tests\api\smoke.ps1                  # the four scripts above work the same through the edge
+$env:LMS_RATE_LIMIT_USER_PER_MINUTE = '1000'; .\scripts\lms.ps1 up -Ha   # the drill sends 600 requests/min with one user
+.\tests\api\ha-drill.ps1               # kills replicas under load; passes only with 0 failed requests
+.\tests\api\ha-scale.ps1               # a third course-service replica gets traffic, then back to two
+Remove-Item Env:LMS_RATE_LIMIT_USER_PER_MINUTE
+.\scripts\lms.ps1 down
+```
+
+Two replicas each of the gateway, identity, course and enrolment-assessment, behind an nginx **edge** on
+http://localhost:8080 (same URL as always). Those four are then not published on the host. `down`, `ps`, `logs` and
+`rebuild` notice HA mode by themselves. What runs twice and why, how a dead replica is skipped, and the drill results:
+[`docs/HA.md`](docs/HA.md).
 
 ### Common problems
 

@@ -3,7 +3,7 @@
     End-to-end check of the gateway's security (M3: P3-GW-002, P3-GW-003, P3-GW-004) on the running dev stack.
 
 .DESCRIPTION
-    Ten checks, one PASS/FAIL line each, all through the gateway:
+    Eleven checks, one PASS/FAIL line each, all through the gateway:
        1. no token -> 401 UNAUTHORIZED, WWW-Authenticate: Bearer, X-Rejected-By: api-gateway;
        2. a garbage token -> 401 INVALID_TOKEN from the gateway;
        3. learner1 with a forged "X-User-Roles: ADMIN" header -> GET /admin/users still 403;
@@ -14,7 +14,9 @@
        8. revocation: a throwaway learner signs in, admin1 changes its roles, its old access token gets
           401 TOKEN_REVOKED within 10 s (polled; the time is printed), and signing in again works;
        9. 101 quick requests with one token -> at least one 429 RATE_LIMITED with Retry-After;
-      10. 21 quick sign-ins with an unknown email -> at least one 429 RATE_LIMITED with Retry-After.
+      10. 21 quick sign-ins with an unknown email -> at least one 429 RATE_LIMITED with Retry-After;
+      11. a sign-in with a forged "X-Forwarded-For: 203.0.113.99" is counted under the real client IP: the
+          only sign-in bucket in Redis is neither the forged IP nor the HA edge's IP (D-17, D-18).
     Checks 9 and 10 send their requests at the same time, so the bucket can't refill in between.
 
     Seed users are only read (learner1, trainer1 and admin1 sign in; trainer1 creates a draft course).
@@ -95,7 +97,7 @@ function Invoke-Http {
 # Sends $Count copies of one request at the same time (HttpClient), and returns status, Retry-After,
 # X-Rejected-By and error code of each. Invoke-WebRequest one by one is too slow: the bucket would refill.
 function Invoke-Burst {
-    param([string] $Method, [string] $Url, [int] $Count, [string] $Token = $null, [string] $Json = $null)
+    param([string] $Method, [string] $Url, [int] $Count, [string] $Token = $null, [string] $Json = $null, [hashtable] $Headers = @{})
     Add-Type -AssemblyName System.Net.Http
     # .NET Framework allows 2 connections per host by default.
     [System.Net.ServicePointManager]::DefaultConnectionLimit = 64
@@ -108,6 +110,7 @@ function Invoke-Burst {
             if ($Token) {
                 $request.Headers.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue('Bearer', $Token)
             }
+            foreach ($h in $Headers.Keys) { [void] $request.Headers.TryAddWithoutValidation($h, [string] $Headers[$h]) }
             if ($Json) {
                 $request.Content = New-Object System.Net.Http.StringContent($Json, [System.Text.Encoding]::UTF8, 'application/json')
             }
@@ -284,6 +287,29 @@ Test-Burst '9. 101 quick requests with one token -> 429 RATE_LIMITED + Retry-Aft
 $unknown = '{"email":"' + (New-Email 'gw-nobody') + '","password":"Wrong-password-1"}'
 $results = Invoke-Burst -Method POST -Url "$Gateway/api/v1/auth/login" -Count 21 -Json $unknown
 Test-Burst '10. 21 quick sign-ins -> 429 RATE_LIMITED + Retry-After' $results
+
+# 11. a forged X-Forwarded-For does not pick the sign-in bucket: the gateway trusts X-Forwarded-For only from
+#     its trusted proxies (none in the normal mode; the edge network in HA mode, D-18). Reads the bucket key
+#     from the dev Redis, so it needs Docker and the local stack, like reset-rate-limits.ps1.
+if ($SkipRateLimitReset) {
+    Write-Host 'SKIP  11. forged X-Forwarded-For (needs the dev stack Redis; -SkipRateLimitReset was given)' -ForegroundColor Yellow
+} else {
+    & "$PSScriptRoot\reset-rate-limits.ps1" | Out-Null
+    $spoofed = '203.0.113.99'
+    $results = Invoke-Burst -Method POST -Url "$Gateway/api/v1/auth/login" -Count 1 -Json $unknown -Headers @{ 'X-Forwarded-For' = $spoofed }
+    $ErrorActionPreference = 'Continue'
+    $keys = @(& docker exec lms-redis-1 redis-cli --scan --pattern 'request_rate_limiter.*auth-ip*' 2>$null)
+    $edgeIps = @()
+    foreach ($id in @(& docker ps -q --filter 'label=com.docker.compose.project=lms' --filter 'label=com.docker.compose.service=edge' 2>$null)) {
+        $edgeIps += @((& docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' $id) -split ' ' | Where-Object { $_ })
+    }
+    $ErrorActionPreference = 'Stop'
+    $ips = @($keys | ForEach-Object { if ($_ -match 'auth-ip\.([^}]+)\}') { $Matches[1] } } | Select-Object -Unique)
+    $ok = $results[0].Status -eq 401 -and $ips.Count -eq 1 -and $ips[0] -ne $spoofed -and $edgeIps -notcontains $ips[0]
+    Write-Check $ok '11. forged X-Forwarded-For -> sign-in bucket keyed by the real client IP' `
+        ("sign-in HTTP {0}; bucket IP(s) '{1}'; forged '{2}'; edge IP(s) '{3}'" -f $results[0].Status, ($ips -join ','), $spoofed, ($edgeIps -join ','))
+    if ($ok) { Write-Host ("      bucket key IP {0} (forged {1} ignored)" -f $ips[0], $spoofed) }
+}
 
 if (-not $SkipRateLimitReset) { & "$PSScriptRoot\reset-rate-limits.ps1" }
 
