@@ -38,7 +38,7 @@ import org.testcontainers.utility.DockerImageName;
 
 /**
  * The Kafka wiring end to end, against a real broker (same image as the compose stack): the
- * course-events listener, the dead-letter topic and the outbox relay.
+ * course-events and enrolment-events listeners, the dead-letter topics and the outbox relay.
  *
  * <p>This class gets its own Spring context (Kafka switched on). It is not closed afterwards:
  * closing a context also stops the shared Postgres container, which the other test classes still
@@ -59,6 +59,8 @@ class ContentKafkaIntegrationTest extends ContentIntegrationTest {
             admin.createTopics(List.of(
                     new NewTopic(CourseEventListener.TOPIC, 1, (short) 1),
                     new NewTopic(CourseEventListener.TOPIC + ".DLT", 1, (short) 1),
+                    new NewTopic(EnrolmentEventListener.TOPIC, 1, (short) 1),
+                    new NewTopic(EnrolmentEventListener.TOPIC + ".DLT", 1, (short) 1),
                     new NewTopic(ContentEvents.TOPIC, 1, (short) 1))).all().get(30, TimeUnit.SECONDS);
         } catch (Exception e) {
             throw new IllegalStateException("Could not create test topics", e);
@@ -146,6 +148,34 @@ class ContentKafkaIntegrationTest extends ContentIntegrationTest {
         ConsumerRecord<String, String> dead = consumeKey(CourseEventListener.TOPIC + ".DLT", key);
         assertThat(dead.value()).isEqualTo("{broken");
         assertThat(courseStatus(UUID.fromString(key))).isNull();
+    }
+
+    @Test
+    void enrolmentEventsFromKafkaUpdateTheLocalEnrolmentCopy() throws Exception {
+        UUID course = givenCourse("PUBLISHED", UUID.randomUUID());
+        UUID learner = UUID.randomUUID();
+
+        produce(EnrolmentEventListener.TOPIC, learner.toString(),
+                EnrolmentEventListenerTest.event(UUID.randomUUID(), "EnrolmentConfirmed", Instant.now(),
+                        UUID.randomUUID(), learner, course));
+
+        await().atMost(WAIT).until(() -> "CONFIRMED".equals(enrolmentStatus(course, learner)));
+    }
+
+    @Test
+    void aMalformedEnrolmentEventGoesToTheDeadLetterTopic() throws Exception {
+        String key = UUID.randomUUID().toString();
+        produce(EnrolmentEventListener.TOPIC, key, "{\"eventType\":\"EnrolmentConfirmed\"}");
+
+        ConsumerRecord<String, String> dead = consumeKey(EnrolmentEventListener.TOPIC + ".DLT", key);
+        assertThat(dead.value()).isEqualTo("{\"eventType\":\"EnrolmentConfirmed\"}");
+    }
+
+    String enrolmentStatus(UUID courseId, UUID learnerId) {
+        List<String> rows = jdbc.queryForList(
+                "SELECT status FROM course_enrolment WHERE course_id = ? AND learner_id = ?", String.class,
+                courseId, learnerId);
+        return rows.isEmpty() ? null : rows.get(0);
     }
 
     @Test

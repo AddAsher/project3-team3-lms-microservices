@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.syskan.lms.content.ContentIntegrationTest;
 import com.syskan.lms.content.application.CourseSyncService;
+import com.syskan.lms.content.application.SyncResult;
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
@@ -93,11 +94,11 @@ class CourseEventListenerTest extends ContentIntegrationTest {
         UUID eventId = UUID.randomUUID();
         String published = event(eventId, "CoursePublished", T1, course, trainer, "PUBLISHED");
         assertThat(sync.apply(listener.parse(course.toString(), published).orElseThrow()))
-                .isEqualTo(CourseSyncService.Result.APPLIED);
+                .isEqualTo(SyncResult.APPLIED);
         Object version = courseRow().get("version");
 
         assertThat(sync.apply(listener.parse(course.toString(), published).orElseThrow()))
-                .isEqualTo(CourseSyncService.Result.DUPLICATE);
+                .isEqualTo(SyncResult.DUPLICATE);
         assertThat(courseRow().get("version")).isEqualTo(version);
         assertThat(count("processed_events")).isEqualTo(1);
     }
@@ -108,7 +109,7 @@ class CourseEventListenerTest extends ContentIntegrationTest {
         String late = event(UUID.randomUUID(), "CoursePublished", T1, course, trainer, "PUBLISHED");
 
         assertThat(sync.apply(listener.parse(course.toString(), late).orElseThrow()))
-                .isEqualTo(CourseSyncService.Result.STALE);
+                .isEqualTo(SyncResult.STALE);
         assertThat(courseRow()).containsEntry("status", "ARCHIVED");
         assertThat(count("processed_events")).isEqualTo(2);
     }

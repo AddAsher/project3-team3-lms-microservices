@@ -90,6 +90,7 @@ required lesson is completed.
 | Direction | Topic | Events |
 |---|---|---|
 | Consumes | `lms.course.events` | `CoursePublished`, `CourseArchived` (from course-service) |
+| Consumes | `lms.enrolment.events` | `EnrolmentRequested`, `EnrolmentConfirmed`, `EnrolmentRejected`, `EnrolmentCompleted` (from enrolment-assessment-service) |
 | Publishes | `lms.content.events` | `LessonCompleted`, `CourseCompleted` (schemas in `contracts/events/lms.content.events/`) |
 
 - **Course copy.** content-service keeps its own copy of each course's status and trainer
@@ -97,13 +98,16 @@ required lesson is completed.
   never calls course-service while serving a request. Each event is applied once (its id is kept in
   `processed_events`), and an event older than the copy is ignored. Other event types are ignored.
   A malformed event goes to `lms.course.events.DLT`.
+- **Enrolment copy.** The same for each learner's enrolment (`course_enrolment`), filled from
+  `lms.enrolment.events`. A learner may read a course and record progress only while the
+  enrolment is CONFIRMED or COMPLETED. Until enrolment-assessment-service publishes JSON schemas,
+  the contract is HLD §4.7: key = `learnerId`, payload `{enrolmentId, learnerId, courseId}`, the
+  event type gives the status. A malformed event goes to `lms.enrolment.events.DLT`.
 - **Outbox.** Completing a lesson writes `LessonCompleted` to the `outbox` table in the same
   transaction, and completing the last required lesson also writes `CourseCompleted`. A relay sends
   unpublished rows to Kafka, oldest first, every second, and marks each one published only after
   Kafka confirms it.
-- `lms.content.kafka.enabled=false` switches both off (the test profile does).
+- `lms.content.kafka.enabled=false` switches all of this off (the test profile does).
 
-Not built yet: the consumer for enrolment events (`course_enrolment`), waiting on M4. Until then,
-learners can't read content in the stack unless a row is inserted into `course_enrolment` by hand.
-Also, course-service has no event for a new draft course, so a trainer can add content only once
-the course is published.
+Known gap: course-service has no event for a new draft course, so a trainer can add content only
+once the course is published.

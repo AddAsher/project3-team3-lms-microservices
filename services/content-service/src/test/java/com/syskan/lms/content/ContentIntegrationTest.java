@@ -64,7 +64,7 @@ public abstract class ContentIntegrationTest extends AbstractIntegrationTest {
         return id;
     }
 
-    /** Inserts an enrolment into the local projection, as the enrolment-events consumer will. */
+    /** Inserts an enrolment into the local projection, as the enrolment-events consumer does. */
     protected void givenEnrolment(UUID courseId, UUID learnerId, String status) {
         jdbc.update("INSERT INTO course_enrolment (course_id, learner_id, status) VALUES (?, ?, ?)",
                 courseId, learnerId, status);

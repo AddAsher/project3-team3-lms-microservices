@@ -24,9 +24,6 @@ public class CourseSyncService {
 
     private static final Logger log = LoggerFactory.getLogger(CourseSyncService.class);
 
-    /** What happened to an event. */
-    public enum Result { APPLIED, DUPLICATE, STALE }
-
     private final ProcessedEvents processed;
     private final CourseRefRepository courses;
 
@@ -36,18 +33,18 @@ public class CourseSyncService {
     }
 
     @Transactional
-    public Result apply(CourseChange change) {
+    public SyncResult apply(CourseChange change) {
         if (!processed.markProcessed(change.eventId(), change.eventType())) {
             log.debug("Skipping {} {}: already processed", change.eventType(), change.eventId());
-            return Result.DUPLICATE;
+            return SyncResult.DUPLICATE;
         }
         int updated = courses.upsert(change.courseId(), change.status().name(), change.trainerId(),
                 change.occurredAt());
         if (updated == 0) {
             log.info("Ignoring {} {} for course {}: a newer change is already applied", change.eventType(),
                     change.eventId(), change.courseId());
-            return Result.STALE;
+            return SyncResult.STALE;
         }
-        return Result.APPLIED;
+        return SyncResult.APPLIED;
     }
 }
