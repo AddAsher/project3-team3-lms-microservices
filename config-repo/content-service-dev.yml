@@ -1,0 +1,5 @@
+# content-service, dev profile. Loads the demo content (P2's demo courses with modules, lessons,
+# enrolments and progress) after the schema migrations. See the content-service README, "Sample data".
+spring:
+  flyway:
+    locations: classpath:db/migration,classpath:db/seed/dev

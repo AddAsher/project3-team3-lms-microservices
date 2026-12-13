@@ -29,10 +29,26 @@ spring:
     deserialization:
       # A request body with a field the DTO does not have is rejected (400 MALFORMED_REQUEST).
       fail-on-unknown-properties: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9094}
+    consumer:
+      group-id: content-service
+      # A new consumer group starts from the oldest event, so no course is missed.
+      auto-offset-reset: earliest
+    producer:
+      # The broker confirms only once the event is safely stored; the relay waits for that.
+      acks: all
   lifecycle:
     timeout-per-shutdown-phase: 20s
 
 lms:
+  content:
+    kafka:
+      # Off in the "test" profile; the Kafka tests switch it back on with their own broker.
+      enabled: true
+      # How often the relay looks for unpublished outbox rows, and how many it sends per run.
+      relay-delay: 1000
+      relay-batch-size: 50
   security:
     jwt:
       # Tokens must carry this "iss" and have this value in "aud" (HLD §4.9, ASSUMPTIONS D-14).

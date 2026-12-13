@@ -13,3 +13,6 @@ management:
     export:
       otlp:
         enabled: false
+
+# No Kafka broker in ordinary tests. ContentKafkaIntegrationTest starts one and turns this back on.
+lms.content.kafka.enabled: false
