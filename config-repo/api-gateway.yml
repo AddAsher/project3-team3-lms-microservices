@@ -36,6 +36,51 @@ spring:
           # /api/v1/enrolments/{id}/reviews go BEFORE the general courses and enrolments routes.
           # Each address comes from an environment variable that defaults to the compose hostname.
           routes:
+            # Aggregated Swagger (P3-API-001, ASSUMPTIONS D-19): /v3/api-docs/<service> -> that service's own
+            # /v3/api-docs. The Swagger UI's dropdown (springdoc.swagger-ui.urls) loads these. Public, never
+            # rate-limited (no user). Off in prod: lms.gateway.api-docs.enabled is false in api-gateway-prod.yml.
+            - id: api-docs-identity-service
+              uri: ${IDENTITY_URI:http://identity-service:8081}
+              enabled: ${lms.gateway.api-docs.enabled:true}
+              predicates:
+                - Path=/v3/api-docs/identity-service
+              filters:
+                - SetPath=/v3/api-docs
+            - id: api-docs-course-service
+              uri: ${COURSE_URI:http://course-service:8082}
+              enabled: ${lms.gateway.api-docs.enabled:true}
+              predicates:
+                - Path=/v3/api-docs/course-service
+              filters:
+                - SetPath=/v3/api-docs
+            - id: api-docs-content-service
+              uri: ${CONTENT_URI:http://content-service:8083}
+              enabled: ${lms.gateway.api-docs.enabled:true}
+              predicates:
+                - Path=/v3/api-docs/content-service
+              filters:
+                - SetPath=/v3/api-docs
+            - id: api-docs-enrolment-assessment-service
+              uri: ${ENROLMENT_URI:http://enrolment-assessment-service:8084}
+              enabled: ${lms.gateway.api-docs.enabled:true}
+              predicates:
+                - Path=/v3/api-docs/enrolment-assessment-service
+              filters:
+                - SetPath=/v3/api-docs
+            - id: api-docs-review-service
+              uri: ${REVIEW_URI:http://review-service:8085}
+              enabled: ${lms.gateway.api-docs.enabled:true}
+              predicates:
+                - Path=/v3/api-docs/review-service
+              filters:
+                - SetPath=/v3/api-docs
+            - id: api-docs-notification-reporting-service
+              uri: ${NOTIFICATION_URI:http://notification-reporting-service:8086}
+              enabled: ${lms.gateway.api-docs.enabled:true}
+              predicates:
+                - Path=/v3/api-docs/notification-reporting-service
+              filters:
+                - SetPath=/v3/api-docs
             # Sign-up and sign-in, with the per-IP limit (NFR-009). Before identity-service's other paths.
             - id: identity-auth
               uri: ${IDENTITY_URI:http://identity-service:8081}
@@ -98,6 +143,9 @@ lms:
     revocation:
       topic: lms.identity.events
       marker-ttl: 20m
+    # Aggregated Swagger (D-19): the /v3/api-docs/<service> routes above. false in prod.
+    api-docs:
+      enabled: true
     # Route-level RBAC (P3-GW-003, HLD §4.8 and the §4.9 matrix). ASSUMPTIONS D-17.
     # - Ordered: the FIRST rule whose method and path match decides. Put specific paths before general ones.
     # - method: one method, several separated by commas, or "*". path: "*" is one segment, "**" any number.
@@ -108,6 +156,11 @@ lms:
     # src/test/resources/rbac-matrix.csv in the gateway (RbacMatrixTest).
     rbac:
       rules:
+        # aggregated Swagger UI and the services' API docs through the gateway (D-19; off in prod)
+        - { method: GET, path: /swagger-ui.html, access: public }
+        - { method: GET, path: /swagger-ui/**, access: public }
+        - { method: GET, path: /webjars/**, access: public }
+        - { method: GET, path: /v3/api-docs/**, access: public }
         # identity: sign-up and sign-in
         - { method: POST, path: /api/v1/auth/register, access: public }
         - { method: POST, path: /api/v1/auth/login, access: public }
@@ -153,3 +206,30 @@ lms:
         - { method: PATCH, path: /api/v1/notifications/*/read, access: authenticated }
         # every service's /api/v1/<pkg>/info
         - { method: GET, path: /api/v1/*/info, access: authenticated }
+
+# Aggregated Swagger UI (P3-API-001, ASSUMPTIONS D-19) at /swagger-ui.html: a dropdown with every service's
+# API docs, loaded through the gateway (routes api-docs-* above). Each document's server URL is "/", so
+# "Try it out" goes through the gateway too. The gateway has no API of its own, so it publishes no
+# /v3/api-docs (enable-default-api-docs: false); springdoc only serves the UI and /v3/api-docs/swagger-config.
+# To add a service: a route api-docs-<name>, an entry here, both in the two files (RouteConfigDriftTest).
+# Off in prod (api-gateway-prod.yml).
+springdoc:
+  enable-default-api-docs: false
+  swagger-ui:
+    path: /swagger-ui.html
+    # Keep the token from Authorize when switching services in the dropdown (browser storage).
+    persist-authorization: true
+    urls-primary-name: identity-service
+    urls:
+      - name: identity-service
+        url: /v3/api-docs/identity-service
+      - name: course-service
+        url: /v3/api-docs/course-service
+      - name: content-service
+        url: /v3/api-docs/content-service
+      - name: enrolment-assessment-service
+        url: /v3/api-docs/enrolment-assessment-service
+      - name: review-service
+        url: /v3/api-docs/review-service
+      - name: notification-reporting-service
+        url: /v3/api-docs/notification-reporting-service

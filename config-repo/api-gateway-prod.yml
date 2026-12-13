@@ -9,3 +9,15 @@ spring:
             cors-configurations:
               '[/**]':
                 allowed-origins: ${CORS_ALLOWED_ORIGINS}
+
+# No API docs in production (D-19): no aggregated Swagger UI and no /v3/api-docs/<service> routes
+# (application-prod.yml turns springdoc off in the services too).
+lms:
+  gateway:
+    api-docs:
+      enabled: false
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
