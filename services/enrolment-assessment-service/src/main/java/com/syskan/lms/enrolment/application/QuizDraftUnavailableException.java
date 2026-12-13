@@ -5,6 +5,6 @@ import org.springframework.http.HttpStatus;
 
 public class QuizDraftUnavailableException extends ApiException {
     public QuizDraftUnavailableException(String message) {
-        super(HttpStatus.SERVICE_UNAVAILABLE, "QUIZ_DRAFT_UNAVAILABLE", message);
+        super(HttpStatus.SERVICE_UNAVAILABLE, "AI_UNAVAILABLE", message);
     }
 }
