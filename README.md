@@ -46,11 +46,14 @@ From the repo root:
 ```powershell
 .\scripts\lms.ps1 up
 .\tests\api\smoke.ps1
+.\tests\api\identity-flow.ps1
+.\tests\api\gateway-security.ps1
 ```
 
 - The first `up` creates `.env.dev` from `.env.example` if it doesn't exist. **Change every `change-me` password in `.env.dev`**, then run `.\scripts\lms.ps1 reset` and `up` again (the database keeps the passwords it was first created with). `.env.dev` is git-ignored: never commit it.
 - The first `up` builds eight images and takes several minutes. Later runs rebuild only what changed.
-- `up` waits until every container is healthy. `smoke.ps1` checks readiness and that the gateway routes each `/api/v1/<service>/info` to the right service; it ends with "All smoke checks passed."
+- `up` waits until every container is healthy. `smoke.ps1` checks readiness, signs in as `learner1@lms.test` and checks that the gateway routes each `/api/v1/<service>/info` to the right service; it ends with "All smoke checks passed."
+- `identity-flow.ps1` checks sign-up, sign-in, refresh, lockout and the admin API; `gateway-security.ps1` checks the gateway's token and role checks, token revocation and rate limits. Each script prints one PASS/FAIL line per check and exits 1 if any fails. They can run back to back in any order: each first empties the gateway's rate-limit counters in the dev Redis (`tests\api\reset-rate-limits.ps1`, dev only; revocation markers are kept).
 
 | Command | What it does |
 |---|---|
@@ -74,7 +77,7 @@ Mac/Linux: `make up ENV=dev`, `make down`, `make logs NAME=course-service`, `mak
 | Health of anything | `http://localhost:<port>/actuator/health/readiness` |
 | Postgres / Kafka / Redis (from the host) | `localhost:5432` (or `POSTGRES_HOST_PORT`) / `localhost:9094` / `localhost:6379` |
 
-Without a token every API call returns 401 JSON; that is expected until login exists (milestone M2). The gateway's routes, and how to add one, are in [`platform/api-gateway`](platform/api-gateway/README.md). The service template is explained in [`docs/SERVICE_TEMPLATE.md`](docs/SERVICE_TEMPLATE.md).
+Every API call except sign-up and sign-in needs a token: sign in with a seed user ([`docs/SEED_USERS.md`](docs/SEED_USERS.md), password `Password123!`) and send `Authorization: Bearer <accessToken>`. Without one the gateway answers 401 JSON. The gateway's routes, security checks and rate limits, and how to add a route or a role rule, are in [`platform/api-gateway`](platform/api-gateway/README.md) and [`docs/security/gateway.md`](docs/security/gateway.md). The service template is explained in [`docs/SERVICE_TEMPLATE.md`](docs/SERVICE_TEMPLATE.md).
 
 ### Common problems
 

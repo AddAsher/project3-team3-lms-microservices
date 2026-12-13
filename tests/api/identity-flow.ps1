@@ -16,11 +16,15 @@
       10. the identity access token on another service: GET /api/v1/course/info -> 200
           (course-service checks it with identity's public key from the JWKS).
     Seed users are only read (learner1 and admin1 log in); every user that is changed or locked is a fresh
-    one with a random email, so the seed data stays usable. Exits 1 if any check fails.
+    one with a random email, so the seed data stays usable. Empties the dev stack's rate-limit buckets first
+    (reset-rate-limits.ps1): the gateway allows 20 sign-in requests per minute per IP. Exits 1 if any check fails.
     Windows PowerShell 5.1 and PowerShell 7.
 
 .PARAMETER Gateway
     Gateway base URL. Default http://localhost:8080.
+
+.PARAMETER SkipRateLimitReset
+    Don't empty the dev stack's rate-limit buckets first.
 
 .PARAMETER Identity
     identity-service base URL, for the JWKS check. Default http://localhost:8081.
@@ -30,7 +34,8 @@
 #>
 param(
     [string] $Gateway = 'http://localhost:8080',
-    [string] $Identity = 'http://localhost:8081'
+    [string] $Identity = 'http://localhost:8081',
+    [switch] $SkipRateLimitReset
 )
 
 Set-StrictMode -Version Latest
@@ -138,6 +143,7 @@ function Refresh-Token([string] $refreshToken) {
 }
 
 Write-Host "Identity flow against $Gateway"
+if (-not $SkipRateLimitReset) { & "$PSScriptRoot\reset-rate-limits.ps1" }
 
 # 1. register
 $email = New-Email 'flow'

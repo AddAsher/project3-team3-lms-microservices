@@ -80,9 +80,11 @@ When an admin changes a user's roles or deactivates them, identity-service, in o
 
 The user's next refresh fails, so they must log in again, and their new token has the new roles.
 
-**The trade-off:** an access token the user already holds keeps its old roles **until it expires, at most 15 minutes**. Services trust the token and don't ask identity-service on every request.
+**The trade-off inside the services:** an access token the user already holds keeps its old roles **until it expires, at most 15 minutes**. Services trust the token and don't ask identity-service on every request.
 
-**Compared with P2:** P2 loaded the user from the database on every request, so a change applied at once, but every request cost a database read, and in a microservice system that would mean every service calling identity-service (or sharing its database) on every request. We accept the 15-minute window instead. Milestone M3 can close it at the gateway, for example by listening to `UserRolesChanged` / `UserStatusChanged` and refusing tokens issued before the change.
+**The gateway closes that gap (milestone M3).** It listens to `UserRolesChanged` and `UserStatusChanged` and notes in Redis, per user, "tokens are valid only from the time of this change". From then on the gateway answers a request with an older token with **401 `TOKEN_REVOKED`**, "Your access was changed. Please sign in again." On the dev stack this takes effect in under a second. The user signs in again and gets a token with the new roles. Since every request from the browser goes through the gateway, the 15-minute window is closed for users; it only remains for a call made straight to a service's own port, which isn't reachable from outside in a deployment. How this works, and what happens when Redis or Kafka is down: [`gateway.md`](gateway.md).
+
+**Compared with P2:** P2 loaded the user from the database on every request, so a change applied at once, but every request cost a database read, and in a microservice system that would mean every service calling identity-service (or sharing its database) on every request. The gateway gets the same effect with one fast Redis read per request and no call to identity-service.
 
 ## What's audited and what's never logged
 
