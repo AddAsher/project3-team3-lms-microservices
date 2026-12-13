@@ -73,7 +73,7 @@ Configure `CONTENT_SERVICE_URL` and `COURSE_SERVICE_URL` when using Compose serv
 For OpenAI, set `AI_CHAT_PROVIDER=openai` and supply `OPENAI_API_KEY` through your environment.
 CI uses a stub model and no provider key.
 
-A trainer who owns the course can call
+An administrator or the trainer who owns the course can call
 `POST /api/v1/assessments/{id}/questions/ai-draft` on an existing draft assessment with
 `lessonId` and `count` (1 to 10). The lesson must belong to that course.
 The generated questions are stored with source `AI_DRAFT` and status `DRAFT`.

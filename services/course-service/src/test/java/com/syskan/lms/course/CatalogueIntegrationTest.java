@@ -117,6 +117,26 @@ class CatalogueIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void rejectsUnsupportedLevelsOnCreateUpdateAndSearch() throws Exception {
+        RequestPostProcessor owner = trainer();
+        String valid = """
+                {"title":"Course levels","description":"Material","level":" Intermediate "}
+                """;
+        String invalid = valid.replace(" Intermediate ", "TEST");
+        mockMvc.perform(post(COURSES).with(owner).contentType(MediaType.APPLICATION_JSON).content(invalid))
+                .andExpect(status().isBadRequest());
+        String location = mockMvc.perform(post(COURSES).with(owner)
+                        .contentType(MediaType.APPLICATION_JSON).content(valid))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.level").value("INTERMEDIATE"))
+                .andReturn().getResponse().getHeader("Location");
+        mockMvc.perform(put(location).with(owner).contentType(MediaType.APPLICATION_JSON).content(invalid))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get(COURSES).with(jwtWithRoles("LEARNER")).param("level", "TEST"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void rejectsMissingOrMalformedTrainerSubject() throws Exception {
         mockMvc.perform(get(COURSES + "/manage").with(caller("TRAINER", "malformed")))
                 .andExpect(status().isUnauthorized());
