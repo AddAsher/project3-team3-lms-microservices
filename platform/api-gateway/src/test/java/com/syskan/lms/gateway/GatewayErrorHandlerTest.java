@@ -22,7 +22,8 @@ import tools.jackson.databind.json.JsonMapper;
 /** Unit tests for the branches the integration tests can't reach easily. */
 class GatewayErrorHandlerTest {
 
-    private static final GatewayErrorHandler HANDLER = new GatewayErrorHandler(JsonMapper.builder().build());
+    private static final GatewayErrorHandler HANDLER = new GatewayErrorHandler(
+            new GatewayErrorWriter(JsonMapper.builder().build()));
 
     @Test
     void unexpectedErrorGives500WithoutDetails() {

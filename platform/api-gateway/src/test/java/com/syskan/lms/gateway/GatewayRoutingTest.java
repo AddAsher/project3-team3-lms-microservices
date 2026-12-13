@@ -7,7 +7,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-/** Every route in the HLD §4.8 table (plus each /info path) reaches the right service, path unchanged. */
+/**
+ * Every route in the HLD §4.8 table (plus each /info path) reaches the right service, path unchanged.
+ * Uses a token with every role, so RBAC never gets in the way (RbacMatrixTest covers the roles).
+ */
 class GatewayRoutingTest extends AbstractGatewayTest {
 
     @ParameterizedTest(name = "{0} -> {1}")
@@ -55,7 +58,7 @@ class GatewayRoutingTest extends AbstractGatewayTest {
         "/api/v1/course/info, course",
     })
     void pathReachesTheRightService(String path, String expectedService) {
-        webTestClient.get().uri(path).exchange()
+        authorized().get().uri(path).exchange()
                 .expectStatus().isOk()
                 .expectBody().jsonPath("$.service").isEqualTo(expectedService);
 

@@ -2,29 +2,25 @@ package com.syskan.lms.gateway;
 
 import java.net.ConnectException;
 import java.net.UnknownHostException;
-import java.time.Instant;
-import java.util.List;
 
-import io.micrometer.tracing.handler.TracingObservationHandler.TracingContext;
+import com.syskan.lms.gateway.ratelimit.RetryAfter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.webflux.error.ErrorWebExceptionHandler;
 import org.springframework.core.annotation.Order;
-import org.springframework.core.io.buffer.DataBuffer;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
-import org.springframework.http.server.reactive.ServerHttpResponse;
-import org.springframework.http.server.reactive.observation.ServerRequestObservationContext;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Turns every gateway error into an {@link ErrorResponse} JSON body instead of Spring's default page.
  * <ul>
  * <li>Service down (connection refused, unknown host, connect timeout): 503 {@code SERVICE_UNAVAILABLE}.</li>
+ * <li>Rate limit exceeded: 429 {@code RATE_LIMITED} with {@code Retry-After} (whole seconds).</li>
  * <li>Errors with an HTTP status (no route = 404, response timeout = 504, ...): that status,
  *     with the status name as the code.</li>
  * <li>Anything else: 500 {@code INTERNAL_ERROR}, details only in the log.</li>
@@ -37,15 +33,15 @@ public class GatewayErrorHandler implements ErrorWebExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GatewayErrorHandler.class);
 
-    private final JsonMapper jsonMapper;
-    public GatewayErrorHandler(JsonMapper jsonMapper) {
-        this.jsonMapper = jsonMapper;
+    private final GatewayErrorWriter writer;
+
+    public GatewayErrorHandler(GatewayErrorWriter writer) {
+        this.writer = writer;
     }
 
     @Override
     public Mono<Void> handle(ServerWebExchange exchange, Throwable ex) {
-        ServerHttpResponse response = exchange.getResponse();
-        if (response.isCommitted()) {
+        if (exchange.getResponse().isCommitted()) {
             return Mono.error(ex);
         }
         String path = exchange.getRequest().getPath().value();
@@ -57,6 +53,13 @@ public class GatewayErrorHandler implements ErrorWebExceptionHandler {
             code = status.name();
             message = "The service is not available. Try again later";
             log.warn("Service unreachable for {}: {}", path, ex.getMessage());
+        } else if (ex instanceof HttpClientErrorException.TooManyRequests limited) {
+            // From the RequestRateLimiter filter (throw-on-limit: true); its X-RateLimit-* headers stay on.
+            long retryAfter = RetryAfter.seconds(limited.getResponseHeaders());
+            exchange.getResponse().getHeaders().set(HttpHeaders.RETRY_AFTER, String.valueOf(retryAfter));
+            status = HttpStatus.TOO_MANY_REQUESTS;
+            code = "RATE_LIMITED";
+            message = "Too many requests. Try again in " + retryAfter + " s";
         } else if (ex instanceof ResponseStatusException statusException) {
             status = HttpStatus.valueOf(statusException.getStatusCode().value());
             code = status.name();
@@ -67,12 +70,7 @@ public class GatewayErrorHandler implements ErrorWebExceptionHandler {
             message = "An unexpected error occurred";
             log.error("Unhandled gateway error on {}", path, ex);
         }
-        ErrorResponse body = new ErrorResponse(Instant.now(), status.value(), code, message, path,
-                traceId(exchange), List.of());
-        response.setStatusCode(status);
-        response.getHeaders().setContentType(MediaType.APPLICATION_JSON);
-        DataBuffer buffer = response.bufferFactory().wrap(jsonMapper.writeValueAsBytes(body));
-        return response.writeWith(Mono.just(buffer));
+        return writer.write(exchange, status, code, message);
     }
 
     /** True if the gateway could not reach the service at all (stopped, not resolvable, not answering). */
@@ -83,14 +81,5 @@ public class GatewayErrorHandler implements ErrorWebExceptionHandler {
             }
         }
         return false;
-    }
-
-    /** Trace id of this request's server span (the error handler runs outside the span's scope). */
-    private static String traceId(ServerWebExchange exchange) {
-        return ServerRequestObservationContext.findCurrent(exchange.getAttributes())
-                .map(context -> context.<TracingContext>get(TracingContext.class))
-                .map(TracingContext::getSpan)
-                .map(span -> span.context().traceId())
-                .orElse(null);
     }
 }

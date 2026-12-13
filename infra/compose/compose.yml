@@ -4,7 +4,7 @@
 #
 # Start order (each step waits for the previous one's healthcheck):
 #   postgres, kafka, redis, config-server -> kafka-init (creates topics, then exits 0)
-#   -> the six services -> (api-gateway only needs config-server and redis)
+#   -> the six services. api-gateway needs only config-server, redis and kafka-init (not the six services).
 #
 # Later stacks go in their own files, added with another -f; they are not part of this file:
 #   - observability (Prometheus, Grafana, Loki, Tempo; team member M6): infra/compose/compose.observability.yml
@@ -272,7 +272,8 @@ services:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8086/actuator/health/readiness || exit 1"]
 
   # ---- Edge ---------------------------------------------------------------------------------
-  # Does NOT depend on the six services: it must start, and answer 503 for any that is down.
+  # Does NOT depend on the six services: it must start, and answer 503 for any that is down. It waits for
+  # kafka-init so the topic it reads (lms.identity.events) exists.
   api-gateway:
     <<: *java-service
     image: lms/api-gateway:dev
@@ -282,9 +283,22 @@ services:
       CONFIG_SERVER_URL: http://config-server:8888
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      # Token checks at the gateway (ASSUMPTIONS D-14, D-17): identity's public keys, issuer and audience.
+      # The JWKS is fetched on the first request with a token, so identity-service need not be up at start.
+      JWKS_URI: http://identity-service:8081/.well-known/jwks.json
+      JWT_ISSUER: ${JWT_ISSUER:-lms-identity}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-lms-api}
+      # Token revocation (D-17): reads UserRolesChanged / UserStatusChanged from lms.identity.events.
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      # Rate limits per minute (NFR-009, D-17). Trusted proxies: whose X-Forwarded-For is believed (none).
+      LMS_RATE_LIMIT_USER_PER_MINUTE: ${LMS_RATE_LIMIT_USER_PER_MINUTE:-100}
+      LMS_RATE_LIMIT_AUTH_IP_PER_MINUTE: ${LMS_RATE_LIMIT_AUTH_IP_PER_MINUTE:-20}
+      LMS_TRUSTED_PROXIES: ${LMS_TRUSTED_PROXIES:-}
     depends_on:
       config-server:
         condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
     ports:

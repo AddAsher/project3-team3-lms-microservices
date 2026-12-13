@@ -1,6 +1,6 @@
 # Local defaults. When config-server is up, config-repo/api-gateway*.yml overrides these.
-# The routes, CORS and timeouts below are kept identical to config-repo/api-gateway.yml:
-# RouteConfigDriftTest fails the build if the two differ.
+# The routes, CORS, timeouts and everything under lms.gateway are kept identical to
+# config-repo/api-gateway.yml: RouteConfigDriftTest fails the build if the two differ.
 
 spring:
   application:
@@ -8,10 +8,25 @@ spring:
   config:
     # "optional:" lets the gateway start when config-server is not running.
     import: optional:configserver:${CONFIG_SERVER_URL:http://localhost:8888}
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # identity-service's public keys (JWKS). Fetched on the first request with a token, then cached.
+          jwk-set-uri: ${JWKS_URI:http://localhost:8081/.well-known/jwks.json}
   data:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
+      # Fail fast when Redis is down (the checks that use it then fail open, D-17), never hang a request.
+      timeout: 500ms
+      connect-timeout: 500ms
+  # Consumer of lms.identity.events (group api-gateway, set on the listener) for token revocation.
+  # earliest: a new group reads what it missed; events older than the marker lifetime are skipped.
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      auto-offset-reset: earliest
   lifecycle:
     timeout-per-shutdown-phase: 20s
   cloud:
@@ -29,16 +44,37 @@ spring:
                 allowed-origins: http://localhost:5173
                 allowed-methods: GET,POST,PUT,PATCH,DELETE,OPTIONS
                 allowed-headers: Authorization,Content-Type,X-Request-Id
-                exposed-headers: X-Request-Id,Location
+                exposed-headers: X-Request-Id,Location,Retry-After,X-Rejected-By
                 max-age: 3600
+          # Rate limit per authenticated user on every route (NFR-009, D-17); numbers in lms.gateway.rate-limit.
+          # Requests without a user (sign-up, sign-in) are not counted here: deny-empty-key: false.
+          # throw-on-limit: the 429 becomes JSON with Retry-After (GatewayErrorHandler).
+          default-filters:
+            - name: RequestRateLimiter
+              args:
+                rate-limiter: "#{@userRateLimiter}"
+                key-resolver: "#{@userKeyResolver}"
+                deny-empty-key: false
+                throw-on-limit: true
           # First match wins, in this order. Specific paths under /api/v1/courses/{id}/... and
           # /api/v1/enrolments/{id}/reviews go BEFORE the general courses and enrolments routes.
           # Each address comes from an environment variable that defaults to the compose hostname.
           routes:
+            # Sign-up and sign-in, with the per-IP limit (NFR-009). Before identity-service's other paths.
+            - id: identity-auth
+              uri: ${IDENTITY_URI:http://identity-service:8081}
+              predicates:
+                - Path=/api/v1/auth/**
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    rate-limiter: "#{@authIpRateLimiter}"
+                    key-resolver: "#{@clientIpKeyResolver}"
+                    throw-on-limit: true
             - id: identity-service
               uri: ${IDENTITY_URI:http://identity-service:8081}
               predicates:
-                - Path=/api/v1/auth/**,/api/v1/users/**,/api/v1/admin/users/**,/api/v1/identity/**
+                - Path=/api/v1/users/**,/api/v1/admin/users/**,/api/v1/identity/**
             - id: content-service
               uri: ${CONTENT_URI:http://content-service:8083}
               predicates:
@@ -64,6 +100,88 @@ spring:
               uri: ${COURSE_URI:http://course-service:8082}
               predicates:
                 - Path=/api/v1/courses,/api/v1/courses/**,/api/v1/course/**
+
+lms:
+  security:
+    jwt:
+      # Tokens must carry this "iss" and have this value in "aud" (ASSUMPTIONS D-14), as in every service.
+      issuer: ${JWT_ISSUER:lms-identity}
+      audience: ${JWT_AUDIENCE:lms-api}
+  gateway:
+    # identity-service's public keys (HLD §3.4): kept 5 minutes; a token with an unknown kid (key rotation)
+    # fetches them again early, at most once per refetch-cooldown. A fetch slower than fetch-timeout fails (503).
+    jwks:
+      cache-ttl: 5m
+      refetch-cooldown: 10s
+      fetch-timeout: 2s
+    # Rate limits (NFR-009, D-17). Per minute; the arithmetic for Redis's per-second token bucket is in
+    # PerMinuteRedisRateLimiter and the gateway README. Load tests raise them through the env variables.
+    # trusted-proxies: addresses whose X-Forwarded-For is believed (comma-separated); empty = use the
+    # connection's own address.
+    rate-limit:
+      user-per-minute: ${LMS_RATE_LIMIT_USER_PER_MINUTE:100}
+      auth-ip-per-minute: ${LMS_RATE_LIMIT_AUTH_IP_PER_MINUTE:20}
+      trusted-proxies: ${LMS_TRUSTED_PROXIES:}
+    # Token revocation (D-17): UserRolesChanged / UserStatusChanged on this topic make the user's older
+    # tokens fail with 401 TOKEN_REVOKED. A marker lives longer than an access token (15 minutes).
+    revocation:
+      topic: lms.identity.events
+      marker-ttl: 20m
+    # Route-level RBAC (P3-GW-003, HLD §4.8 and the §4.9 matrix). ASSUMPTIONS D-17.
+    # - Ordered: the FIRST rule whose method and path match decides. Put specific paths before general ones.
+    # - method: one method, several separated by commas, or "*". path: "*" is one segment, "**" any number.
+    # - access: public (no token), authenticated (any valid token), or roles separated by commas (any one).
+    # - A path no rule matches needs a valid token. Unknown paths: 401 without a token, 404 with one.
+    # - Coarse on purpose: owner and enrolment checks stay in the services.
+    # To add a rule: add it here AND in the other file (RouteConfigDriftTest), and add rows to
+    # src/test/resources/rbac-matrix.csv in the gateway (RbacMatrixTest).
+    rbac:
+      rules:
+        # identity: sign-up and sign-in
+        - { method: POST, path: /api/v1/auth/register, access: public }
+        - { method: POST, path: /api/v1/auth/login, access: public }
+        - { method: POST, path: /api/v1/auth/refresh, access: public }
+        - { method: POST, path: /api/v1/auth/logout, access: public }
+        # identity: own profile
+        - { method: "GET,PATCH", path: /api/v1/users/me, access: authenticated }
+        - { method: PUT, path: /api/v1/users/me/password, access: authenticated }
+        # admin area: users and roles (identity), review moderation (review), reports (notification-reporting)
+        - { method: "*", path: /api/v1/admin/**, access: ADMIN }
+        # course-service: catalogue and course management (/courses/manage before /courses/*)
+        - { method: GET, path: /api/v1/courses, access: authenticated }
+        - { method: GET, path: /api/v1/courses/manage, access: "TRAINER,ADMIN" }
+        - { method: GET, path: /api/v1/courses/*, access: authenticated }
+        - { method: POST, path: /api/v1/courses, access: "TRAINER,ADMIN" }
+        - { method: PUT, path: /api/v1/courses/*, access: "TRAINER,ADMIN" }
+        - { method: PATCH, path: /api/v1/courses/*/publish, access: "TRAINER,ADMIN" }
+        - { method: PATCH, path: /api/v1/courses/*/archive, access: "TRAINER,ADMIN" }
+        # content-service: authoring (owner checked by the service), reading (enrolment checked by the service)
+        - { method: GET, path: /api/v1/courses/*/modules, access: authenticated }
+        - { method: POST, path: /api/v1/courses/*/modules, access: "TRAINER,ADMIN" }
+        - { method: PUT, path: /api/v1/courses/*/modules/order, access: "TRAINER,ADMIN" }
+        - { method: POST, path: /api/v1/modules/*/lessons, access: "TRAINER,ADMIN" }
+        - { method: PUT, path: /api/v1/modules/*/lessons/order, access: "TRAINER,ADMIN" }
+        - { method: PATCH, path: /api/v1/modules/*/order, access: "TRAINER,ADMIN" }
+        - { method: "PUT,DELETE", path: /api/v1/modules/*, access: "TRAINER,ADMIN" }
+        - { method: GET, path: /api/v1/courses/*/content, access: authenticated }
+        - { method: GET, path: /api/v1/courses/*/progress, access: LEARNER }
+        - { method: PUT, path: /api/v1/lessons/*/progress, access: LEARNER }
+        - { method: GET, path: /api/v1/lessons/*, access: authenticated }
+        - { method: "PUT,DELETE", path: /api/v1/lessons/*, access: "TRAINER,ADMIN" }
+        # enrolment-assessment-service
+        - { method: POST, path: /api/v1/courses/*/enrolments, access: LEARNER }
+        - { method: GET, path: /api/v1/enrolments/*, access: "LEARNER,ADMIN" }
+        - { method: POST, path: /api/v1/courses/*/assessments, access: "TRAINER,ADMIN" }
+        - { method: POST, path: /api/v1/assessments/*/questions/ai-draft, access: "TRAINER,ADMIN" }
+        - { method: POST, path: /api/v1/assessments/*/attempts, access: LEARNER }
+        # review-service
+        - { method: POST, path: /api/v1/enrolments/*/reviews, access: LEARNER }
+        - { method: GET, path: /api/v1/courses/*/rating, access: authenticated }
+        # notification-reporting-service
+        - { method: GET, path: /api/v1/notifications, access: authenticated }
+        - { method: PATCH, path: /api/v1/notifications/*/read, access: authenticated }
+        # every service's /api/v1/<pkg>/info
+        - { method: GET, path: /api/v1/*/info, access: authenticated }
 
 server:
   port: ${SERVER_PORT:8080}
@@ -97,3 +215,8 @@ management:
 logging:
   pattern:
     correlation: '[%X{traceId:-},%X{spanId:-}] '
+  level:
+    # Spring's limiter logs a stack trace per request while Redis is down, under its class name (our subclass
+    # included). The gateway logs one WARN every 30 s instead (FailOpenWarning, logger RateLimitConfig).
+    org.springframework.cloud.gateway.filter.ratelimit.RedisRateLimiter: OFF
+    com.syskan.lms.gateway.ratelimit.PerMinuteRedisRateLimiter: OFF

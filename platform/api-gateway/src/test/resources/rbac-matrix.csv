@@ -1,0 +1,264 @@
+# Gateway RBAC matrix (NFR-006, P3-GW-003): what the gateway does with each request, per caller.
+# Source: HLD §4.8 (API table) and §4.9 (RBAC matrix), plus the extra endpoints found in the services'
+# controllers (marked "code"). RbacMatrixTest sends every row through the gateway and checks the outcome,
+# and fails if a rule in lms.gateway.rbac.rules has no rows here. Change a rule => change its rows.
+#
+# role:     anonymous (no token), LEARNER, TRAINER or ADMIN (a token with that one role)
+# expected: forwarded (reached the service), 401 (no valid token) or 403 (wrong role), both from the gateway
+# The gateway checks roles only; "owner" and "enrolled" checks are the service's job (after "forwarded").
+method,path,role,expected
+# POST /api/v1/auth/register -> public
+POST,/api/v1/auth/register,anonymous,forwarded
+POST,/api/v1/auth/register,LEARNER,forwarded
+POST,/api/v1/auth/register,TRAINER,forwarded
+POST,/api/v1/auth/register,ADMIN,forwarded
+# POST /api/v1/auth/login -> public
+POST,/api/v1/auth/login,anonymous,forwarded
+POST,/api/v1/auth/login,LEARNER,forwarded
+POST,/api/v1/auth/login,TRAINER,forwarded
+POST,/api/v1/auth/login,ADMIN,forwarded
+# POST /api/v1/auth/refresh -> public
+POST,/api/v1/auth/refresh,anonymous,forwarded
+POST,/api/v1/auth/refresh,LEARNER,forwarded
+POST,/api/v1/auth/refresh,TRAINER,forwarded
+POST,/api/v1/auth/refresh,ADMIN,forwarded
+# POST /api/v1/auth/logout -> public
+POST,/api/v1/auth/logout,anonymous,forwarded
+POST,/api/v1/auth/logout,LEARNER,forwarded
+POST,/api/v1/auth/logout,TRAINER,forwarded
+POST,/api/v1/auth/logout,ADMIN,forwarded
+# GET /api/v1/users/me -> authenticated
+GET,/api/v1/users/me,anonymous,401
+GET,/api/v1/users/me,LEARNER,forwarded
+GET,/api/v1/users/me,TRAINER,forwarded
+GET,/api/v1/users/me,ADMIN,forwarded
+# PATCH /api/v1/users/me -> authenticated
+PATCH,/api/v1/users/me,anonymous,401
+PATCH,/api/v1/users/me,LEARNER,forwarded
+PATCH,/api/v1/users/me,TRAINER,forwarded
+PATCH,/api/v1/users/me,ADMIN,forwarded
+# PUT /api/v1/users/me/password -> authenticated
+PUT,/api/v1/users/me/password,anonymous,401
+PUT,/api/v1/users/me/password,LEARNER,forwarded
+PUT,/api/v1/users/me/password,TRAINER,forwarded
+PUT,/api/v1/users/me/password,ADMIN,forwarded
+# GET /api/v1/admin/users -> ADMIN
+GET,/api/v1/admin/users,anonymous,401
+GET,/api/v1/admin/users,LEARNER,403
+GET,/api/v1/admin/users,TRAINER,403
+GET,/api/v1/admin/users,ADMIN,forwarded
+# GET /api/v1/admin/users/42 -> ADMIN
+GET,/api/v1/admin/users/42,anonymous,401
+GET,/api/v1/admin/users/42,LEARNER,403
+GET,/api/v1/admin/users/42,TRAINER,403
+GET,/api/v1/admin/users/42,ADMIN,forwarded
+# PATCH /api/v1/admin/users/42/roles -> ADMIN
+PATCH,/api/v1/admin/users/42/roles,anonymous,401
+PATCH,/api/v1/admin/users/42/roles,LEARNER,403
+PATCH,/api/v1/admin/users/42/roles,TRAINER,403
+PATCH,/api/v1/admin/users/42/roles,ADMIN,forwarded
+# PATCH /api/v1/admin/users/42/status -> ADMIN
+PATCH,/api/v1/admin/users/42/status,anonymous,401
+PATCH,/api/v1/admin/users/42/status,LEARNER,403
+PATCH,/api/v1/admin/users/42/status,TRAINER,403
+PATCH,/api/v1/admin/users/42/status,ADMIN,forwarded
+# PATCH /api/v1/admin/reviews/3/moderation -> ADMIN
+PATCH,/api/v1/admin/reviews/3/moderation,anonymous,401
+PATCH,/api/v1/admin/reviews/3/moderation,LEARNER,403
+PATCH,/api/v1/admin/reviews/3/moderation,TRAINER,403
+PATCH,/api/v1/admin/reviews/3/moderation,ADMIN,forwarded
+# GET /api/v1/admin/reports/summary -> ADMIN
+GET,/api/v1/admin/reports/summary,anonymous,401
+GET,/api/v1/admin/reports/summary,LEARNER,403
+GET,/api/v1/admin/reports/summary,TRAINER,403
+GET,/api/v1/admin/reports/summary,ADMIN,forwarded
+# GET /api/v1/courses -> authenticated
+GET,/api/v1/courses,anonymous,401
+GET,/api/v1/courses,LEARNER,forwarded
+GET,/api/v1/courses,TRAINER,forwarded
+GET,/api/v1/courses,ADMIN,forwarded
+# GET /api/v1/courses/manage -> TRAINER,ADMIN (code)
+GET,/api/v1/courses/manage,anonymous,401
+GET,/api/v1/courses/manage,LEARNER,403
+GET,/api/v1/courses/manage,TRAINER,forwarded
+GET,/api/v1/courses/manage,ADMIN,forwarded
+# GET /api/v1/courses/123 -> authenticated
+GET,/api/v1/courses/123,anonymous,401
+GET,/api/v1/courses/123,LEARNER,forwarded
+GET,/api/v1/courses/123,TRAINER,forwarded
+GET,/api/v1/courses/123,ADMIN,forwarded
+# POST /api/v1/courses -> TRAINER,ADMIN
+POST,/api/v1/courses,anonymous,401
+POST,/api/v1/courses,LEARNER,403
+POST,/api/v1/courses,TRAINER,forwarded
+POST,/api/v1/courses,ADMIN,forwarded
+# PUT /api/v1/courses/123 -> TRAINER,ADMIN
+PUT,/api/v1/courses/123,anonymous,401
+PUT,/api/v1/courses/123,LEARNER,403
+PUT,/api/v1/courses/123,TRAINER,forwarded
+PUT,/api/v1/courses/123,ADMIN,forwarded
+# PATCH /api/v1/courses/123/publish -> TRAINER,ADMIN
+PATCH,/api/v1/courses/123/publish,anonymous,401
+PATCH,/api/v1/courses/123/publish,LEARNER,403
+PATCH,/api/v1/courses/123/publish,TRAINER,forwarded
+PATCH,/api/v1/courses/123/publish,ADMIN,forwarded
+# PATCH /api/v1/courses/123/archive -> TRAINER,ADMIN
+PATCH,/api/v1/courses/123/archive,anonymous,401
+PATCH,/api/v1/courses/123/archive,LEARNER,403
+PATCH,/api/v1/courses/123/archive,TRAINER,forwarded
+PATCH,/api/v1/courses/123/archive,ADMIN,forwarded
+# GET /api/v1/courses/123/modules -> authenticated (code)
+GET,/api/v1/courses/123/modules,anonymous,401
+GET,/api/v1/courses/123/modules,LEARNER,forwarded
+GET,/api/v1/courses/123/modules,TRAINER,forwarded
+GET,/api/v1/courses/123/modules,ADMIN,forwarded
+# POST /api/v1/courses/123/modules -> TRAINER,ADMIN
+POST,/api/v1/courses/123/modules,anonymous,401
+POST,/api/v1/courses/123/modules,LEARNER,403
+POST,/api/v1/courses/123/modules,TRAINER,forwarded
+POST,/api/v1/courses/123/modules,ADMIN,forwarded
+# PUT /api/v1/courses/123/modules/order -> TRAINER,ADMIN (code)
+PUT,/api/v1/courses/123/modules/order,anonymous,401
+PUT,/api/v1/courses/123/modules/order,LEARNER,403
+PUT,/api/v1/courses/123/modules/order,TRAINER,forwarded
+PUT,/api/v1/courses/123/modules/order,ADMIN,forwarded
+# POST /api/v1/modules/7/lessons -> TRAINER,ADMIN
+POST,/api/v1/modules/7/lessons,anonymous,401
+POST,/api/v1/modules/7/lessons,LEARNER,403
+POST,/api/v1/modules/7/lessons,TRAINER,forwarded
+POST,/api/v1/modules/7/lessons,ADMIN,forwarded
+# PUT /api/v1/modules/7/lessons/order -> TRAINER,ADMIN (code)
+PUT,/api/v1/modules/7/lessons/order,anonymous,401
+PUT,/api/v1/modules/7/lessons/order,LEARNER,403
+PUT,/api/v1/modules/7/lessons/order,TRAINER,forwarded
+PUT,/api/v1/modules/7/lessons/order,ADMIN,forwarded
+# PATCH /api/v1/modules/7/order -> TRAINER,ADMIN
+PATCH,/api/v1/modules/7/order,anonymous,401
+PATCH,/api/v1/modules/7/order,LEARNER,403
+PATCH,/api/v1/modules/7/order,TRAINER,forwarded
+PATCH,/api/v1/modules/7/order,ADMIN,forwarded
+# PUT /api/v1/modules/7 -> TRAINER,ADMIN (code)
+PUT,/api/v1/modules/7,anonymous,401
+PUT,/api/v1/modules/7,LEARNER,403
+PUT,/api/v1/modules/7,TRAINER,forwarded
+PUT,/api/v1/modules/7,ADMIN,forwarded
+# DELETE /api/v1/modules/7 -> TRAINER,ADMIN (code)
+DELETE,/api/v1/modules/7,anonymous,401
+DELETE,/api/v1/modules/7,LEARNER,403
+DELETE,/api/v1/modules/7,TRAINER,forwarded
+DELETE,/api/v1/modules/7,ADMIN,forwarded
+# GET /api/v1/courses/123/content -> authenticated
+GET,/api/v1/courses/123/content,anonymous,401
+GET,/api/v1/courses/123/content,LEARNER,forwarded
+GET,/api/v1/courses/123/content,TRAINER,forwarded
+GET,/api/v1/courses/123/content,ADMIN,forwarded
+# GET /api/v1/courses/123/progress -> LEARNER (code)
+GET,/api/v1/courses/123/progress,anonymous,401
+GET,/api/v1/courses/123/progress,LEARNER,forwarded
+GET,/api/v1/courses/123/progress,TRAINER,403
+GET,/api/v1/courses/123/progress,ADMIN,403
+# PUT /api/v1/lessons/9/progress -> LEARNER
+PUT,/api/v1/lessons/9/progress,anonymous,401
+PUT,/api/v1/lessons/9/progress,LEARNER,forwarded
+PUT,/api/v1/lessons/9/progress,TRAINER,403
+PUT,/api/v1/lessons/9/progress,ADMIN,403
+# GET /api/v1/lessons/9 -> authenticated (code)
+GET,/api/v1/lessons/9,anonymous,401
+GET,/api/v1/lessons/9,LEARNER,forwarded
+GET,/api/v1/lessons/9,TRAINER,forwarded
+GET,/api/v1/lessons/9,ADMIN,forwarded
+# PUT /api/v1/lessons/9 -> TRAINER,ADMIN (code)
+PUT,/api/v1/lessons/9,anonymous,401
+PUT,/api/v1/lessons/9,LEARNER,403
+PUT,/api/v1/lessons/9,TRAINER,forwarded
+PUT,/api/v1/lessons/9,ADMIN,forwarded
+# DELETE /api/v1/lessons/9 -> TRAINER,ADMIN (code)
+DELETE,/api/v1/lessons/9,anonymous,401
+DELETE,/api/v1/lessons/9,LEARNER,403
+DELETE,/api/v1/lessons/9,TRAINER,forwarded
+DELETE,/api/v1/lessons/9,ADMIN,forwarded
+# POST /api/v1/courses/123/enrolments -> LEARNER
+POST,/api/v1/courses/123/enrolments,anonymous,401
+POST,/api/v1/courses/123/enrolments,LEARNER,forwarded
+POST,/api/v1/courses/123/enrolments,TRAINER,403
+POST,/api/v1/courses/123/enrolments,ADMIN,403
+# GET /api/v1/enrolments/9 -> LEARNER,ADMIN
+GET,/api/v1/enrolments/9,anonymous,401
+GET,/api/v1/enrolments/9,LEARNER,forwarded
+GET,/api/v1/enrolments/9,TRAINER,403
+GET,/api/v1/enrolments/9,ADMIN,forwarded
+# POST /api/v1/courses/123/assessments -> TRAINER,ADMIN
+POST,/api/v1/courses/123/assessments,anonymous,401
+POST,/api/v1/courses/123/assessments,LEARNER,403
+POST,/api/v1/courses/123/assessments,TRAINER,forwarded
+POST,/api/v1/courses/123/assessments,ADMIN,forwarded
+# POST /api/v1/assessments/5/questions/ai-draft -> TRAINER,ADMIN
+POST,/api/v1/assessments/5/questions/ai-draft,anonymous,401
+POST,/api/v1/assessments/5/questions/ai-draft,LEARNER,403
+POST,/api/v1/assessments/5/questions/ai-draft,TRAINER,forwarded
+POST,/api/v1/assessments/5/questions/ai-draft,ADMIN,forwarded
+# POST /api/v1/assessments/5/attempts -> LEARNER
+POST,/api/v1/assessments/5/attempts,anonymous,401
+POST,/api/v1/assessments/5/attempts,LEARNER,forwarded
+POST,/api/v1/assessments/5/attempts,TRAINER,403
+POST,/api/v1/assessments/5/attempts,ADMIN,403
+# POST /api/v1/enrolments/9/reviews -> LEARNER
+POST,/api/v1/enrolments/9/reviews,anonymous,401
+POST,/api/v1/enrolments/9/reviews,LEARNER,forwarded
+POST,/api/v1/enrolments/9/reviews,TRAINER,403
+POST,/api/v1/enrolments/9/reviews,ADMIN,403
+# GET /api/v1/courses/123/rating -> authenticated
+GET,/api/v1/courses/123/rating,anonymous,401
+GET,/api/v1/courses/123/rating,LEARNER,forwarded
+GET,/api/v1/courses/123/rating,TRAINER,forwarded
+GET,/api/v1/courses/123/rating,ADMIN,forwarded
+# GET /api/v1/notifications -> authenticated
+GET,/api/v1/notifications,anonymous,401
+GET,/api/v1/notifications,LEARNER,forwarded
+GET,/api/v1/notifications,TRAINER,forwarded
+GET,/api/v1/notifications,ADMIN,forwarded
+# PATCH /api/v1/notifications/4/read -> authenticated
+PATCH,/api/v1/notifications/4/read,anonymous,401
+PATCH,/api/v1/notifications/4/read,LEARNER,forwarded
+PATCH,/api/v1/notifications/4/read,TRAINER,forwarded
+PATCH,/api/v1/notifications/4/read,ADMIN,forwarded
+# GET /api/v1/identity/info -> authenticated
+GET,/api/v1/identity/info,anonymous,401
+GET,/api/v1/identity/info,LEARNER,forwarded
+GET,/api/v1/identity/info,TRAINER,forwarded
+GET,/api/v1/identity/info,ADMIN,forwarded
+# GET /api/v1/course/info -> authenticated
+GET,/api/v1/course/info,anonymous,401
+GET,/api/v1/course/info,LEARNER,forwarded
+GET,/api/v1/course/info,TRAINER,forwarded
+GET,/api/v1/course/info,ADMIN,forwarded
+# GET /api/v1/content/info -> authenticated
+GET,/api/v1/content/info,anonymous,401
+GET,/api/v1/content/info,LEARNER,forwarded
+GET,/api/v1/content/info,TRAINER,forwarded
+GET,/api/v1/content/info,ADMIN,forwarded
+# GET /api/v1/enrolment/info -> authenticated
+GET,/api/v1/enrolment/info,anonymous,401
+GET,/api/v1/enrolment/info,LEARNER,forwarded
+GET,/api/v1/enrolment/info,TRAINER,forwarded
+GET,/api/v1/enrolment/info,ADMIN,forwarded
+# GET /api/v1/review/info -> authenticated
+GET,/api/v1/review/info,anonymous,401
+GET,/api/v1/review/info,LEARNER,forwarded
+GET,/api/v1/review/info,TRAINER,forwarded
+GET,/api/v1/review/info,ADMIN,forwarded
+# GET /api/v1/notification/info -> authenticated
+GET,/api/v1/notification/info,anonymous,401
+GET,/api/v1/notification/info,LEARNER,forwarded
+GET,/api/v1/notification/info,TRAINER,forwarded
+GET,/api/v1/notification/info,ADMIN,forwarded
+# GET /api/v1/enrolments -> authenticated (no rule: a valid token is enough)
+GET,/api/v1/enrolments,anonymous,401
+GET,/api/v1/enrolments,LEARNER,forwarded
+GET,/api/v1/enrolments,TRAINER,forwarded
+GET,/api/v1/enrolments,ADMIN,forwarded
+# DELETE /api/v1/courses/123 -> authenticated (no rule: a valid token is enough)
+DELETE,/api/v1/courses/123,anonymous,401
+DELETE,/api/v1/courses/123,LEARNER,forwarded
+DELETE,/api/v1/courses/123,TRAINER,forwarded
+DELETE,/api/v1/courses/123,ADMIN,forwarded
