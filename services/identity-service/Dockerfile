@@ -4,13 +4,15 @@
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /build
 
-# Dependencies first: this layer is cached until pom.xml changes.
+# Dependencies first: this layer is cached until pom.xml changes. The Maven repository is a BuildKit cache
+# mount, shared by every image built on the same machine (the 8 images of the stack download each
+# dependency once); "locked" stops two parallel builds writing to it at once.
 COPY pom.xml .
-RUN mvn -B -q dependency:go-offline
+RUN --mount=type=cache,target=/root/.m2,sharing=locked mvn -B -q dependency:go-offline
 
 # Tests run in CI and in "mvnw verify", not in the image build.
 COPY src ./src
-RUN mvn -B -q package -DskipTests && mv target/*.jar app.jar
+RUN --mount=type=cache,target=/root/.m2,sharing=locked mvn -B -q package -DskipTests && mv target/*.jar app.jar
 
 # Split the jar into layers (dependencies change rarely, application code often), so a
 # code-only change rebuilds and pushes only the small "application" layer.

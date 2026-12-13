@@ -46,8 +46,9 @@ $ErrorActionPreference = 'Stop'
 $script:failures = 0
 $SeedPassword = 'Password123!'
 
-# Invoke-WebRequest throws on 4xx/5xx in PowerShell 5.1; this returns status, headers and body either way.
-# Same approach as smoke.ps1, plus a method, a JSON body and a bearer token.
+# Status, headers and body for any status: lib/http.ps1, one code path for PowerShell 5.1 and 7.
+. ([System.IO.Path]::Combine($PSScriptRoot, 'lib', 'http.ps1'))
+
 function Invoke-Http {
     param(
         [string] $Method = 'GET',
@@ -57,39 +58,7 @@ function Invoke-Http {
     )
     $headers = @{}
     if ($Token) { $headers['Authorization'] = "Bearer $Token" }
-    $params = @{ Method = $Method; Uri = $Url; Headers = $headers; UseBasicParsing = $true; TimeoutSec = 15 }
-    if ($null -ne $Json -and $Json -ne '') {
-        $params['ContentType'] = 'application/json; charset=utf-8'
-        $params['Body'] = [System.Text.Encoding]::UTF8.GetBytes($Json)
-    }
-    try {
-        $response = Invoke-WebRequest @params
-        $body = [System.Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray())
-        return [pscustomobject]@{ Status = [int] $response.StatusCode; Headers = $response.Headers; Body = $body }
-    } catch [System.Net.WebException] {
-        $errorResponse = $_.Exception.Response
-        if ($null -eq $errorResponse) {
-            return [pscustomobject]@{ Status = 0; Headers = @{}; Body = $_.Exception.Message }
-        }
-        $body = ''
-        if ($null -ne $_.ErrorDetails) { $body = [string] $_.ErrorDetails.Message }
-        if (-not $body) {
-            # 5.1 sometimes leaves ErrorDetails empty (seen on a POST answered with 401): read the body itself.
-            $stream = $errorResponse.GetResponseStream()
-            if ($stream.CanSeek) { $stream.Position = 0 }
-            $body = (New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)).ReadToEnd()
-        }
-        return [pscustomobject]@{ Status = [int] $errorResponse.StatusCode; Headers = $errorResponse.Headers; Body = $body }
-    } catch {
-        # PowerShell 7 throws HttpResponseException instead of WebException.
-        $errorResponse = $_.Exception.Response
-        if ($null -eq $errorResponse) {
-            return [pscustomobject]@{ Status = 0; Headers = @{}; Body = $_.Exception.Message }
-        }
-        $headers = @{}
-        foreach ($h in $errorResponse.Headers) { $headers[$h.Key] = ($h.Value -join ',') }
-        return [pscustomobject]@{ Status = [int] $errorResponse.StatusCode; Headers = $headers; Body = [string] $_.ErrorDetails.Message }
-    }
+    return Send-LmsHttp -Method $Method -Url $Url -Json $Json -Headers $headers -TimeoutSec 15
 }
 
 function ConvertFrom-JsonOrNull([string] $text) {
@@ -145,7 +114,7 @@ function Refresh-Token([string] $refreshToken) {
 }
 
 Write-Host "Identity flow against $Gateway"
-if (-not $SkipRateLimitReset) { & "$PSScriptRoot\reset-rate-limits.ps1" }
+if (-not $SkipRateLimitReset) { & ([System.IO.Path]::Combine($PSScriptRoot, 'reset-rate-limits.ps1')) }
 
 # 1. register
 $email = New-Email 'flow'

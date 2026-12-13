@@ -1,0 +1,276 @@
+# CI (P3-CI-001, ASSUMPTIONS D-20, docs/CI.md).
+#
+# - build (<project>): mvn verify (tests + the 95% JaCoCo gate) for every project that changed; on a push to
+#   dev or main, and when run by hand, for all eight. The coverage report is uploaded as an artifact and the
+#   line and branch coverage go in the job summary.
+# - template-parity: scripts/check-template.ps1 (the template files are identical in the six services).
+# - stack: the whole dev stack in Docker and the API scripts against it (PowerShell 7).
+# - ci-ok: the one check branch protection requires. It passes when every job above passed or was skipped
+#   by the path filter, and fails otherwise (a required check that is skipped would stay "pending" forever).
+name: CI
+
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev, main]
+  workflow_dispatch:
+
+# A newer run for the same PR or branch cancels the older one.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read   # dorny/paths-filter lists the PR's files through the API
+
+jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      projects: ${{ steps.matrix.outputs.projects }}
+      stack: ${{ steps.matrix.outputs.stack }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Which paths changed
+        id: filter
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            identity-service: ['services/identity-service/**']
+            course-service: ['services/course-service/**']
+            content-service: ['services/content-service/**']
+            enrolment-assessment-service: ['services/enrolment-assessment-service/**']
+            review-service: ['services/review-service/**']
+            notification-reporting-service: ['services/notification-reporting-service/**']
+            api-gateway: ['platform/api-gateway/**']
+            config-server: ['platform/config-server/**']
+            # This workflow itself: build all eight projects.
+            workflow: ['.github/workflows/ci.yml']
+            # A template file (docs/SERVICE_TEMPLATE.md): build all six services.
+            template:
+              - 'scripts/check-template.ps1'
+              - 'services/*/Dockerfile'
+              - 'services/*/.dockerignore'
+              - 'services/*/mvnw*'
+              - 'services/*/.mvn/**'
+              - 'services/*/src/main/java/com/syskan/lms/*/common/**'
+              - 'services/*/src/main/java/com/syskan/lms/*/config/OpenApiConfig.java'
+              - 'services/*/src/main/java/com/syskan/lms/*/security/Rest*.java'
+              - 'services/*/src/main/java/com/syskan/lms/*/security/SecurityConfig.java'
+              - 'services/*/src/test/java/com/syskan/lms/*/common/**'
+              - 'services/*/src/test/java/com/syskan/lms/*/support/**'
+              - 'services/*/src/test/java/com/syskan/lms/*/ActuatorIntegrationTest.java'
+              - 'services/*/src/test/java/com/syskan/lms/*/ApplicationStartupIntegrationTest.java'
+            stack:
+              - '.github/workflows/ci.yml'
+              - '.env.example'
+              - 'services/**'
+              - 'platform/**'
+              - 'infra/**'
+              - 'config-repo/**'
+              - 'tests/api/**'
+              - 'scripts/lms.ps1'
+
+      - name: Build matrix
+        id: matrix
+        env:
+          EVENT: ${{ github.event_name }}
+          CHANGED: ${{ steps.filter.outputs.changes || '[]' }}
+        run: |
+          services='["identity-service","course-service","content-service","enrolment-assessment-service","review-service","notification-reporting-service"]'
+          platform='["api-gateway","config-server"]'
+          if [ "$EVENT" != "pull_request" ]; then
+            # push to dev/main or run by hand: everything, whatever changed
+            projects=$(jq -cn --argjson s "$services" --argjson p "$platform" '$s + $p')
+            stack=true
+          else
+            # a project that changed; all six services when a template file changed; all eight when this file did
+            projects=$(jq -cn --argjson c "$CHANGED" --argjson s "$services" --argjson p "$platform" '
+              [($s + $p)[] | . as $x
+                | select(any($c[]; . == $x or . == "workflow") or (any($c[]; . == "template") and any($s[]; . == $x)))]')
+            stack=$(jq -rn --argjson c "$CHANGED" 'any($c[]; . == "stack")')
+          fi
+          echo "projects=$projects" >> "$GITHUB_OUTPUT"
+          echo "stack=$stack" >> "$GITHUB_OUTPUT"
+          {
+            echo "### What runs"
+            echo "- build: \`$projects\`"
+            echo "- stack: $stack"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: build (${{ matrix.project }})
+    needs: changes
+    if: needs.changes.outputs.projects != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false      # one red project must not hide the others
+      matrix:
+        project: ${{ fromJSON(needs.changes.outputs.projects) }}
+    defaults:
+      run:
+        working-directory: ${{ (matrix.project == 'api-gateway' || matrix.project == 'config-server') && 'platform' || 'services' }}/${{ matrix.project }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: '**/${{ matrix.project }}/pom.xml'
+
+      - name: mvn verify (tests and the 95% coverage gate)
+        run: |
+          chmod +x mvnw
+          ./mvnw -B -ntp verify
+
+      - name: Coverage in the job summary
+        if: always()
+        run: |
+          csv=target/site/jacoco/jacoco.csv
+          if [ ! -f "$csv" ]; then
+            echo "No coverage report for ${{ matrix.project }} (the build stopped before the tests ran)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # columns: 6 branch missed, 7 branch covered, 8 line missed, 9 line covered
+          awk -F, -v p="${{ matrix.project }}" 'NR > 1 { bm += $6; bc += $7; lm += $8; lc += $9 }
+            END {
+              line = (lm + lc) ? 100 * lc / (lm + lc) : 100; branch = (bm + bc) ? 100 * bc / (bm + bc) : 100
+              printf "### Coverage: %s\n\n| | covered | of | %% (gate 95) |\n|---|---|---|---|\n", p
+              printf "| lines | %d | %d | %.2f |\n| branches | %d | %d | %.2f |\n", lc, lm + lc, line, bc, bm + bc, branch
+            }' "$csv" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-${{ matrix.project }}
+          path: ${{ (matrix.project == 'api-gateway' || matrix.project == 'config-server') && 'platform' || 'services' }}/${{ matrix.project }}/target/site/jacoco/
+          if-no-files-found: warn
+          retention-days: 14
+
+  template-parity:
+    name: template-parity
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Template files identical in the six services
+        shell: pwsh
+        run: ./scripts/check-template.ps1
+
+  stack:
+    name: stack
+    needs: [changes, build, template-parity]
+    # After the builds passed (or none was needed), when anything the stack runs changed.
+    if: >-
+      !cancelled()
+      && needs.changes.outputs.stack == 'true'
+      && (needs.build.result == 'success' || needs.build.result == 'skipped')
+      && needs.template-parity.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      COMPOSE: docker compose -p lms -f infra/compose/compose.yml --env-file .env.dev
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Throwaway .env.dev (random passwords, this run only)
+        run: |
+          while IFS= read -r line || [ -n "$line" ]; do
+            case "$line" in
+              *=change-me) echo "${line%change-me}$(openssl rand -hex 16)" ;;
+              *) echo "$line" ;;
+            esac
+          done < .env.example > .env.dev
+          if grep -q 'change-me' .env.dev; then echo "::error::.env.dev still has a change-me value"; exit 1; fi
+
+      # lms.ps1 up, as on a developer machine: creates the dev JWT key in secrets/ (alpine/openssl container),
+      # builds the eight images, starts everything and waits until every container is healthy.
+      - name: Start the stack (lms.ps1 up)
+        id: up
+        shell: pwsh
+        run: ./scripts/lms.ps1 up
+
+      - name: smoke.ps1
+        if: ${{ !cancelled() && steps.up.outcome == 'success' }}
+        shell: pwsh
+        run: ./tests/api/smoke.ps1
+
+      - name: identity-flow.ps1
+        if: ${{ !cancelled() && steps.up.outcome == 'success' }}
+        shell: pwsh
+        run: ./tests/api/identity-flow.ps1
+
+      - name: gateway-security.ps1
+        if: ${{ !cancelled() && steps.up.outcome == 'success' }}
+        shell: pwsh
+        run: ./tests/api/gateway-security.ps1
+
+      - name: swagger-check.ps1
+        if: ${{ !cancelled() && steps.up.outcome == 'success' }}
+        shell: pwsh
+        run: ./tests/api/swagger-check.ps1
+
+      - name: Collect container logs (last 200 lines each)
+        if: failure()
+        run: |
+          mkdir -p compose-logs
+          $COMPOSE ps --all > compose-logs/ps.txt 2>&1 || true
+          for service in $($COMPOSE config --services); do
+            $COMPOSE logs --no-color --tail 200 "$service" > "compose-logs/$service.log" 2>&1 || true
+          done
+
+      - name: Upload container logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compose-logs
+          path: compose-logs/
+          retention-days: 14
+
+      - name: Stop the stack and delete its volumes
+        if: always()
+        run: $COMPOSE down -v --remove-orphans || true
+
+  # Enable once a frontend exists in frontend/ (P3-CI-001: "mvn verify and frontend test"). Add it to
+  # ci-ok's needs, and a 'frontend' filter (frontend/**) in the changes job to run it only when it changed.
+  # frontend:
+  #   name: frontend
+  #   runs-on: ubuntu-latest
+  #   timeout-minutes: 15
+  #   defaults:
+  #     run:
+  #       working-directory: frontend
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - uses: actions/setup-node@v4
+  #       with:
+  #         node-version: '22'
+  #         cache: npm
+  #         cache-dependency-path: frontend/package-lock.json
+  #     - run: npm ci
+  #     - run: npm test
+
+  ci-ok:
+    name: ci-ok
+    needs: [changes, build, template-parity, stack]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed or was skipped
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$NEEDS" | jq -e 'to_entries | all(.value.result == "success" or .value.result == "skipped")' > /dev/null \
+            || { echo "::error::A CI job failed or was cancelled (see the list above)."; exit 1; }

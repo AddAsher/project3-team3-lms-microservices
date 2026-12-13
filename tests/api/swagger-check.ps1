@@ -45,26 +45,12 @@ $services = [ordered]@{
     'notification-reporting-service' = 8086
 }
 
-# Invoke-WebRequest throws on 4xx/5xx in PowerShell 5.1; this returns status and body either way.
+# Status, headers and body for any status: lib/http.ps1, one code path for PowerShell 5.1 and 7.
+. ([System.IO.Path]::Combine($PSScriptRoot, 'lib', 'http.ps1'))
+
 function Invoke-Http {
     param([string] $Url, [string] $Method = 'GET', [string] $Json = $null, [hashtable] $Headers = @{})
-    $params = @{ Method = $Method; Uri = $Url; Headers = $Headers; UseBasicParsing = $true; TimeoutSec = 15 }
-    if ($Json) {
-        $params['ContentType'] = 'application/json; charset=utf-8'
-        $params['Body'] = [System.Text.Encoding]::UTF8.GetBytes($Json)
-    }
-    try {
-        $response = Invoke-WebRequest @params
-        $body = [System.Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray())
-        return [pscustomobject]@{ Status = [int] $response.StatusCode; Body = $body }
-    } catch {
-        $errorResponse = $null
-        if ($null -ne $_.Exception.PSObject.Properties['Response']) { $errorResponse = $_.Exception.Response }
-        if ($null -eq $errorResponse) { return [pscustomobject]@{ Status = 0; Body = $_.Exception.Message } }
-        $body = ''
-        if ($null -ne $_.ErrorDetails) { $body = [string] $_.ErrorDetails.Message }
-        return [pscustomobject]@{ Status = [int] $errorResponse.StatusCode; Body = $body }
-    }
+    return Send-LmsHttp -Method $Method -Url $Url -Json $Json -Headers $Headers -TimeoutSec 15
 }
 
 function ConvertFrom-JsonOrNull([string] $text) {

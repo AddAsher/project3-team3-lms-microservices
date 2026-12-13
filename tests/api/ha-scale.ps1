@@ -88,7 +88,7 @@ if ($before.Count -ne 2) {
     exit 1
 }
 
-& "$PSScriptRoot\reset-rate-limits.ps1" | Out-Null
+& ([System.IO.Path]::Combine($PSScriptRoot, 'reset-rate-limits.ps1')) | Out-Null
 $content = New-Object System.Net.Http.StringContent('{"email":"learner1@lms.test","password":"Password123!"}', [System.Text.Encoding]::UTF8, 'application/json')
 $login = $client.PostAsync("$Edge/api/v1/auth/login", $content).Result.Content.ReadAsStringAsync().Result
 if ($login -notmatch '"accessToken"\s*:\s*"([^"]+)"') { Write-Host "FAIL  could not sign in as learner1: $login" -ForegroundColor Red; exit 1 }

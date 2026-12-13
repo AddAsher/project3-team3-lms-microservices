@@ -45,8 +45,9 @@ $ErrorActionPreference = 'Stop'
 $script:failures = 0
 $SeedPassword = 'Password123!'
 
-# Invoke-WebRequest throws on 4xx/5xx in PowerShell 5.1; this returns status, headers and body either way.
-# Same approach as identity-flow.ps1, plus extra request headers.
+# Status, headers and body for any status: lib/http.ps1, one code path for PowerShell 5.1 and 7.
+. ([System.IO.Path]::Combine($PSScriptRoot, 'lib', 'http.ps1'))
+
 function Invoke-Http {
     param(
         [string] $Method = 'GET',
@@ -58,40 +59,7 @@ function Invoke-Http {
     $all = @{}
     foreach ($key in $Headers.Keys) { $all[$key] = $Headers[$key] }
     if ($Token) { $all['Authorization'] = "Bearer $Token" }
-    $params = @{ Method = $Method; Uri = $Url; Headers = $all; UseBasicParsing = $true; TimeoutSec = 15 }
-    if ($null -ne $Json -and $Json -ne '') {
-        $params['ContentType'] = 'application/json; charset=utf-8'
-        $params['Body'] = [System.Text.Encoding]::UTF8.GetBytes($Json)
-    }
-    try {
-        $response = Invoke-WebRequest @params
-        $body = [System.Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray())
-        return [pscustomobject]@{ Status = [int] $response.StatusCode; Headers = $response.Headers; Body = $body }
-    } catch [System.Net.WebException] {
-        $errorResponse = $_.Exception.Response
-        if ($null -eq $errorResponse) {
-            return [pscustomobject]@{ Status = 0; Headers = @{}; Body = $_.Exception.Message }
-        }
-        $body = ''
-        if ($null -ne $_.ErrorDetails) { $body = [string] $_.ErrorDetails.Message }
-        if (-not $body) {
-            # 5.1 sometimes leaves ErrorDetails empty: read the body itself.
-            $stream = $errorResponse.GetResponseStream()
-            if ($stream.CanSeek) { $stream.Position = 0 }
-            $body = (New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)).ReadToEnd()
-        }
-        return [pscustomobject]@{ Status = [int] $errorResponse.StatusCode; Headers = $errorResponse.Headers; Body = $body }
-    } catch {
-        # PowerShell 7 throws HttpResponseException instead of WebException.
-        $errorResponse = $_.Exception.Response
-        if ($null -eq $errorResponse) {
-            return [pscustomobject]@{ Status = 0; Headers = @{}; Body = $_.Exception.Message }
-        }
-        $headers = @{}
-        foreach ($h in $errorResponse.Headers) { $headers[$h.Key] = ($h.Value -join ',') }
-        foreach ($h in $errorResponse.Content.Headers) { $headers[$h.Key] = ($h.Value -join ',') }
-        return [pscustomobject]@{ Status = [int] $errorResponse.StatusCode; Headers = $headers; Body = [string] $_.ErrorDetails.Message }
-    }
+    return Send-LmsHttp -Method $Method -Url $Url -Json $Json -Headers $all -TimeoutSec 15
 }
 
 # Sends $Count copies of one request at the same time (HttpClient), and returns status, Retry-After,
@@ -210,7 +178,7 @@ function Test-Burst([string] $label, $results) {
 }
 
 Write-Host "Gateway security checks against $Gateway"
-if (-not $SkipRateLimitReset) { & "$PSScriptRoot\reset-rate-limits.ps1" }
+if (-not $SkipRateLimitReset) { & ([System.IO.Path]::Combine($PSScriptRoot, 'reset-rate-limits.ps1')) }
 
 $learner = Get-AccessToken 'learner1@lms.test'
 $trainer = Get-AccessToken 'trainer1@lms.test'
@@ -294,7 +262,7 @@ Test-Burst '10. 21 quick sign-ins -> 429 RATE_LIMITED + Retry-After' $results
 if ($SkipRateLimitReset) {
     Write-Host 'SKIP  11. forged X-Forwarded-For (needs the dev stack Redis; -SkipRateLimitReset was given)' -ForegroundColor Yellow
 } else {
-    & "$PSScriptRoot\reset-rate-limits.ps1" | Out-Null
+    & ([System.IO.Path]::Combine($PSScriptRoot, 'reset-rate-limits.ps1')) | Out-Null
     $spoofed = '203.0.113.99'
     $results = Invoke-Burst -Method POST -Url "$Gateway/api/v1/auth/login" -Count 1 -Json $unknown -Headers @{ 'X-Forwarded-For' = $spoofed }
     $ErrorActionPreference = 'Continue'
@@ -311,7 +279,7 @@ if ($SkipRateLimitReset) {
     if ($ok) { Write-Host ("      bucket key IP {0} (forged {1} ignored)" -f $ips[0], $spoofed) }
 }
 
-if (-not $SkipRateLimitReset) { & "$PSScriptRoot\reset-rate-limits.ps1" }
+if (-not $SkipRateLimitReset) { & ([System.IO.Path]::Combine($PSScriptRoot, 'reset-rate-limits.ps1')) }
 
 if ($script:failures -gt 0) {
     Write-Host ("{0} check(s) failed." -f $script:failures) -ForegroundColor Red
