@@ -301,11 +301,13 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
+    # Only the API port is published. The actuator is on 8090 (health, info, prometheus, no token), reachable
+    # only inside lms-net: Prometheus scrapes api-gateway:8090 (ASSUMPTIONS D-17).
     ports:
       - "8080:8080"
     healthcheck:
       <<: *java-healthcheck
-      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/actuator/health/readiness || exit 1"]
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8090/actuator/health/readiness || exit 1"]
 
 # Files mounted read-only at /run/secrets/<name>. Never baked into an image, never committed (secrets/ is
 # git-ignored). Dev only: stage and prod mount the key from their own secret store.

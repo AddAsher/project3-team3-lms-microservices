@@ -67,7 +67,8 @@ public class RateLimitConfig {
      * @param userPerMinute    requests per minute per authenticated user ({@code LMS_RATE_LIMIT_USER_PER_MINUTE})
      * @param authIpPerMinute  requests per minute per client IP on /api/v1/auth/**
      *                         ({@code LMS_RATE_LIMIT_AUTH_IP_PER_MINUTE})
-     * @param trustedProxies   addresses whose X-Forwarded-For is believed ({@code LMS_TRUSTED_PROXIES}, comma-separated)
+     * @param trustedProxies   addresses or IPv4 CIDR ranges whose X-Forwarded-For is believed
+     *                         ({@code LMS_TRUSTED_PROXIES}, comma-separated; the edge network in HA mode, D-18)
      */
     @ConfigurationProperties("lms.gateway.rate-limit")
     public record RateLimitProperties(int userPerMinute, int authIpPerMinute, List<String> trustedProxies) {

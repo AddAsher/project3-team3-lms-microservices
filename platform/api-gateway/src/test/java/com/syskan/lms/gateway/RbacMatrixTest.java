@@ -51,6 +51,11 @@ class RbacMatrixTest extends AbstractGatewayTest {
                 response.expectStatus().isOk().expectHeader().doesNotExist(GatewayHeaders.REJECTED_BY);
                 assertThat(noServiceWasCalled()).as("reached a service").isFalse();
             }
+            case "gateway" -> {
+                response.expectStatus().value(status -> assertThat(status).as("status").isBetween(200, 399))
+                        .expectHeader().doesNotExist(GatewayHeaders.REJECTED_BY);
+                assertThat(noServiceWasCalled()).as("no service called").isTrue();
+            }
             case "401", "403" -> {
                 response.expectStatus().isEqualTo(Integer.parseInt(expected))
                         .expectHeader().valueEquals(GatewayHeaders.REJECTED_BY, GatewayHeaders.GATEWAY)
