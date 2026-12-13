@@ -49,6 +49,24 @@ lms:
       issuer: ${JWT_ISSUER:lms-identity}
       audience: ${JWT_AUDIENCE:lms-api}
 
+resilience4j:
+  circuitbreaker:
+    instances:
+      quizLesson:
+        slidingWindowSize: 20
+        minimumNumberOfCalls: 20
+        failureRateThreshold: 50
+        waitDurationInOpenState: 30s
+  bulkhead:
+    instances:
+      quizModel:
+        maxConcurrentCalls: 5
+  retry:
+    instances:
+      quizLesson:
+        maxAttempts: 3
+        waitDuration: 200ms
+
 server:
   port: ${SERVER_PORT:8084}
   shutdown: graceful
