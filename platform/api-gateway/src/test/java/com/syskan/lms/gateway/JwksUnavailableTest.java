@@ -23,7 +23,7 @@ import org.springframework.test.web.reactive.server.WebTestClient;
  * answers 503 SERVICE_UNAVAILABLE, never 500 or 401. Own context: the JWKS URI points at a failing server.
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "spring.cloud.config.enabled=false")
+        properties = {"spring.cloud.config.enabled=false", "spring.kafka.listener.auto-startup=false"})
 @AutoConfigureWebTestClient
 @AutoConfigureTracing
 class JwksUnavailableTest {
@@ -41,6 +41,7 @@ class JwksUnavailableTest {
     @DynamicPropertySource
     static void jwks(DynamicPropertyRegistry registry) {
         registry.add("JWKS_URI", () -> "http://localhost:" + BROKEN_JWKS.port() + TestJwts.JWKS_PATH);
+        TestRedis.register(registry, 3);
     }
 
     @AfterAll

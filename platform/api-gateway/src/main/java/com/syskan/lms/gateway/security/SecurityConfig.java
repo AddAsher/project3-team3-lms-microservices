@@ -3,6 +3,9 @@ package com.syskan.lms.gateway.security;
 import java.time.Clock;
 import java.time.Duration;
 
+import com.syskan.lms.gateway.GatewayErrorWriter;
+import com.syskan.lms.gateway.revocation.TokenRevocationWebFilter;
+import com.syskan.lms.gateway.revocation.TokensValidAfterStore;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -13,6 +16,7 @@ import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.security.config.annotation.web.reactive.EnableWebFluxSecurity;
+import org.springframework.security.config.web.server.SecurityWebFiltersOrder;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
 import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
@@ -37,7 +41,8 @@ import org.springframework.web.util.pattern.PathPatternParser;
  *     rule is {@code public} (sign-up and sign-in). No token is read at all, so an old token a client
  *     sends along with {@code /auth/refresh} can't turn the refresh into a 401.</li>
  * <li><b>everything else</b>: a valid RS256 token is required (JWKS from identity-service, expiry,
- *     issuer, audience), then the {@link AccessPolicy} decides by role. Unknown paths are included, so an
+ *     issuer, audience), it must not be revoked ({@link TokenRevocationWebFilter}), then the
+ *     {@link AccessPolicy} decides by role. Unknown paths are included, so an
  *     anonymous caller gets 401 for them, never a 404 that would reveal which routes exist.</li>
  * </ol>
  * CORS runs inside both chains, so the gateway's own 401/403 carry the CORS headers too and the SPA can
@@ -68,7 +73,8 @@ public class SecurityConfig {
     @Bean
     @Order(Ordered.HIGHEST_PRECEDENCE + 1)
     SecurityWebFilterChain protectedChain(ServerHttpSecurity http, ReactiveJwtDecoder jwtDecoder, AccessPolicy policy,
-            SecurityErrorHandler errors, CorsConfigurationSource cors) {
+            SecurityErrorHandler errors, CorsConfigurationSource cors, TokensValidAfterStore revocations,
+            GatewayErrorWriter errorWriter) {
         return stateless(http, cors)
                 .oauth2ResourceServer(oauth2 -> oauth2
                         .jwt(jwt -> jwt.jwtDecoder(jwtDecoder).jwtAuthenticationConverter(
@@ -79,6 +85,9 @@ public class SecurityConfig {
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint(errors)
                         .accessDeniedHandler(errors))
+                // Between token validation and the role check: tokens issued before a role or status change.
+                .addFilterAfter(new TokenRevocationWebFilter(revocations, errorWriter),
+                        SecurityWebFiltersOrder.AUTHENTICATION)
                 .authorizeExchange(exchanges -> exchanges.anyExchange().access(new RbacAuthorizationManager(policy)))
                 .build();
     }

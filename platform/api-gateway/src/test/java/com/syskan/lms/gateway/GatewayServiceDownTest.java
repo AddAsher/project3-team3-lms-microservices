@@ -30,6 +30,7 @@ import org.springframework.test.web.reactive.server.WebTestClient;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
     "spring.cloud.config.enabled=false",
+    "spring.kafka.listener.auto-startup=false",
     "NOTIFICATION_URI=http://no-such-service.invalid:8086",
     "spring.cloud.gateway.server.webflux.httpclient.response-timeout=500ms"
 })
@@ -56,6 +57,7 @@ class GatewayServiceDownTest {
         registry.add("REVIEW_URI", () -> "http://localhost:" + closedPort);
         registry.add("COURSE_URI", () -> "http://localhost:" + SLOW_COURSE.port());
         registry.add("JWKS_URI", TestJwts::jwksUri);
+        TestRedis.register(registry, 2);
     }
 
     /** Requests carry a valid token, so they get past the gateway's security to the routing. */

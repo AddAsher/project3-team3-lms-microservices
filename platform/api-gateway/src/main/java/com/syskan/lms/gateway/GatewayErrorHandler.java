@@ -3,12 +3,15 @@ package com.syskan.lms.gateway;
 import java.net.ConnectException;
 import java.net.UnknownHostException;
 
+import com.syskan.lms.gateway.ratelimit.RetryAfter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.webflux.error.ErrorWebExceptionHandler;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
@@ -17,6 +20,7 @@ import reactor.core.publisher.Mono;
  * Turns every gateway error into an {@link ErrorResponse} JSON body instead of Spring's default page.
  * <ul>
  * <li>Service down (connection refused, unknown host, connect timeout): 503 {@code SERVICE_UNAVAILABLE}.</li>
+ * <li>Rate limit exceeded: 429 {@code RATE_LIMITED} with {@code Retry-After} (whole seconds).</li>
  * <li>Errors with an HTTP status (no route = 404, response timeout = 504, ...): that status,
  *     with the status name as the code.</li>
  * <li>Anything else: 500 {@code INTERNAL_ERROR}, details only in the log.</li>
@@ -49,6 +53,13 @@ public class GatewayErrorHandler implements ErrorWebExceptionHandler {
             code = status.name();
             message = "The service is not available. Try again later";
             log.warn("Service unreachable for {}: {}", path, ex.getMessage());
+        } else if (ex instanceof HttpClientErrorException.TooManyRequests limited) {
+            // From the RequestRateLimiter filter (throw-on-limit: true); its X-RateLimit-* headers stay on.
+            long retryAfter = RetryAfter.seconds(limited.getResponseHeaders());
+            exchange.getResponse().getHeaders().set(HttpHeaders.RETRY_AFTER, String.valueOf(retryAfter));
+            status = HttpStatus.TOO_MANY_REQUESTS;
+            code = "RATE_LIMITED";
+            message = "Too many requests. Try again in " + retryAfter + " s";
         } else if (ex instanceof ResponseStatusException statusException) {
             status = HttpStatus.valueOf(statusException.getStatusCode().value());
             code = status.name();

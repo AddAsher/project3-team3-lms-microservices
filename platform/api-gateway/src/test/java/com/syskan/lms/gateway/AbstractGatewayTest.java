@@ -29,8 +29,12 @@ import org.springframework.test.web.reactive.server.WebTestClient;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
     "spring.cloud.config.enabled=false",
+    "spring.kafka.listener.auto-startup=false",
     // An unknown kid may refetch the JWKS at once (the cooldown has its own unit test).
-    "lms.gateway.jwks.refetch-cooldown=0s"
+    "lms.gateway.jwks.refetch-cooldown=0s",
+    // High limits: these tests are about other things (RateLimitTest uses the real ones).
+    "LMS_RATE_LIMIT_USER_PER_MINUTE=100000",
+    "LMS_RATE_LIMIT_AUTH_IP_PER_MINUTE=100000"
 })
 @AutoConfigureWebTestClient
 @AutoConfigureTracing
@@ -60,6 +64,7 @@ abstract class AbstractGatewayTest {
         SERVICES.forEach((service, server) ->
                 registry.add(service.toUpperCase() + "_URI", () -> "http://localhost:" + server.port()));
         registry.add("JWKS_URI", TestJwts::jwksUri);
+        TestRedis.register(registry, 0);
     }
 
     @BeforeEach

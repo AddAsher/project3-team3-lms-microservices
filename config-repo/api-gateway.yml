@@ -1,4 +1,4 @@
-# api-gateway, every profile. Routes, CORS, timeouts, JWKS cache and RBAC rules.
+# api-gateway, every profile. Routes, CORS, timeouts, JWKS cache, rate limits, revocation and RBAC rules.
 # Keep identical to platform/api-gateway/src/main/resources/application.yml (its local defaults):
 # RouteConfigDriftTest in the gateway fails the build if they differ.
 # To add a route: add it in both files, in the right place (first match wins), and add a case
@@ -22,14 +22,35 @@ spring:
                 allowed-headers: Authorization,Content-Type,X-Request-Id
                 exposed-headers: X-Request-Id,Location,Retry-After,X-Rejected-By
                 max-age: 3600
+          # Rate limit per authenticated user on every route (NFR-009, D-17); numbers in lms.gateway.rate-limit.
+          # Requests without a user (sign-up, sign-in) are not counted here: deny-empty-key: false.
+          # throw-on-limit: the 429 becomes JSON with Retry-After (GatewayErrorHandler).
+          default-filters:
+            - name: RequestRateLimiter
+              args:
+                rate-limiter: "#{@userRateLimiter}"
+                key-resolver: "#{@userKeyResolver}"
+                deny-empty-key: false
+                throw-on-limit: true
           # First match wins, in this order. Specific paths under /api/v1/courses/{id}/... and
           # /api/v1/enrolments/{id}/reviews go BEFORE the general courses and enrolments routes.
           # Each address comes from an environment variable that defaults to the compose hostname.
           routes:
+            # Sign-up and sign-in, with the per-IP limit (NFR-009). Before identity-service's other paths.
+            - id: identity-auth
+              uri: ${IDENTITY_URI:http://identity-service:8081}
+              predicates:
+                - Path=/api/v1/auth/**
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    rate-limiter: "#{@authIpRateLimiter}"
+                    key-resolver: "#{@clientIpKeyResolver}"
+                    throw-on-limit: true
             - id: identity-service
               uri: ${IDENTITY_URI:http://identity-service:8081}
               predicates:
-                - Path=/api/v1/auth/**,/api/v1/users/**,/api/v1/admin/users/**,/api/v1/identity/**
+                - Path=/api/v1/users/**,/api/v1/admin/users/**,/api/v1/identity/**
             - id: content-service
               uri: ${CONTENT_URI:http://content-service:8083}
               predicates:
@@ -64,6 +85,19 @@ lms:
       cache-ttl: 5m
       refetch-cooldown: 10s
       fetch-timeout: 2s
+    # Rate limits (NFR-009, D-17). Per minute; the arithmetic for Redis's per-second token bucket is in
+    # PerMinuteRedisRateLimiter and the gateway README. Load tests raise them through the env variables.
+    # trusted-proxies: addresses whose X-Forwarded-For is believed (comma-separated); empty = use the
+    # connection's own address.
+    rate-limit:
+      user-per-minute: ${LMS_RATE_LIMIT_USER_PER_MINUTE:100}
+      auth-ip-per-minute: ${LMS_RATE_LIMIT_AUTH_IP_PER_MINUTE:20}
+      trusted-proxies: ${LMS_TRUSTED_PROXIES:}
+    # Token revocation (D-17): UserRolesChanged / UserStatusChanged on this topic make the user's older
+    # tokens fail with 401 TOKEN_REVOKED. A marker lives longer than an access token (15 minutes).
+    revocation:
+      topic: lms.identity.events
+      marker-ttl: 20m
     # Route-level RBAC (P3-GW-003, HLD §4.8 and the §4.9 matrix). ASSUMPTIONS D-17.
     # - Ordered: the FIRST rule whose method and path match decides. Put specific paths before general ones.
     # - method: one method, several separated by commas, or "*". path: "*" is one segment, "**" any number.
