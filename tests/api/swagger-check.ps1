@@ -5,6 +5,9 @@
 .DESCRIPTION
     Against the running stack (normal or HA mode), one PASS/FAIL line per check:
       1. GET /swagger-ui.html on the gateway -> 200 (after the redirect to the UI page);
+      1b. the page and each file it loads (scripts, styles, icons) -> 200 with the Swagger UI's
+          Content-Security-Policy (script-src 'self', no 'unsafe-inline'; P3-SEC-001, D-20); the page has no inline
+          script and loads nothing from another site, so a browser applying that policy runs the UI unchanged;
       2. the UI's config (/v3/api-docs/swagger-config) lists all six services, each at /v3/api-docs/<service>;
       3. for each service:
          a. GET /v3/api-docs/<service> through the gateway, no token -> 200, valid JSON, servers[0].url "/",
@@ -65,6 +68,12 @@ function Get-Field($object, [string] $name) {
     return $property.Value
 }
 
+function Get-Header($Headers, [string] $Name) {
+    $value = $Headers[$Name]
+    if ($null -eq $value) { return $null }
+    return (@($value) -join ',')
+}
+
 function Write-Check([bool] $ok, [string] $label, [string] $detail) {
     if ($ok) {
         Write-Host ("PASS  {0}" -f $label) -ForegroundColor Green
@@ -108,6 +117,26 @@ Write-Host "Aggregated Swagger check (NFR-018) against $Gateway"
 # 1. the UI page
 $r = Invoke-Http "$Gateway/swagger-ui.html"
 Write-Check ($r.Status -eq 200 -and $r.Body -match 'swagger-ui') 'GET /swagger-ui.html -> 200 (Swagger UI page)' ("HTTP {0}" -f $r.Status)
+
+# 1b. what a browser would load for the page, and the policy it would apply (lib/http.ps1 follows the redirect,
+#     so these are the final page's headers).
+$page = Invoke-Http "$Gateway/swagger-ui/index.html"
+$cspProblems = @()
+$refs = @([regex]::Matches([string] $page.Body, '(?:src|href)\s*=\s*"([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
+$inline = @([regex]::Matches([string] $page.Body, '<script(?![^>]*\bsrc=)[^>]*>\s*\S') ).Count
+if ($inline -gt 0) { $cspProblems += "$inline inline script(s) in the page" }
+foreach ($ref in @('index.html') + $refs) {
+    if ($ref -match '^(https?:)?//') { $cspProblems += "external reference '$ref'"; continue }
+    $file = Invoke-Http ("$Gateway/swagger-ui/" + $ref.TrimStart('.', '/'))
+    $csp = Get-Header $file.Headers 'Content-Security-Policy'
+    if ($file.Status -ne 200) { $cspProblems += "$ref HTTP $($file.Status)" }
+    if ($null -eq $csp -or $csp -notmatch "script-src 'self'" -or $csp -match 'unsafe-inline' -or $csp -match ',') {
+        $cspProblems += "$ref Content-Security-Policy '$csp'"
+    }
+}
+Write-Check ($page.Status -eq 200 -and $refs.Count -gt 0 -and $cspProblems.Count -eq 0) `
+    ("Swagger UI page and its {0} file(s): 200, same-site only, no inline script, CSP script-src 'self'" -f $refs.Count) `
+    ("HTTP {0}; {1}" -f $page.Status, ($cspProblems -join '; '))
 
 # 2. the dropdown
 $r = Invoke-Http "$Gateway/v3/api-docs/swagger-config"

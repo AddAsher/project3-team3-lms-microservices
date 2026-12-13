@@ -3,7 +3,7 @@
     End-to-end check of the gateway's security (M3: P3-GW-002, P3-GW-003, P3-GW-004) on the running dev stack.
 
 .DESCRIPTION
-    Eleven checks, one PASS/FAIL line each, all through the gateway:
+    Twelve checks, one PASS/FAIL line each, all through the gateway:
        1. no token -> 401 UNAUTHORIZED, WWW-Authenticate: Bearer, X-Rejected-By: api-gateway;
        2. a garbage token -> 401 INVALID_TOKEN from the gateway;
        3. learner1 with a forged "X-User-Roles: ADMIN" header -> GET /admin/users still 403;
@@ -17,6 +17,9 @@
       10. 21 quick sign-ins with an unknown email -> at least one 429 RATE_LIMITED with Retry-After;
       11. a sign-in with a forged "X-Forwarded-For: 203.0.113.99" is counted under the real client IP: the
           only sign-in bucket in Redis is neither the forged IP nor the HA edge's IP (D-17, D-18).
+      12. security headers (P3-SEC-001, D-20) on the 401 of check 1 and the 200 of check 7, once each:
+          Content-Security-Policy "default-src 'none'; frame-ancestors 'none'", Referrer-Policy no-referrer,
+          X-Content-Type-Options nosniff, Permissions-Policy, X-Frame-Options DENY, and no HSTS over HTTP.
     Checks 9 and 10 send their requests at the same time, so the bucket can't refill in between.
 
     Seed users are only read (learner1, trainer1 and admin1 sign in; trainer1 creates a draft course).
@@ -190,6 +193,7 @@ if (-not ($learner -and $trainer -and $admin)) {
 
 # 1. no token
 $r = Invoke-Http -Url "$Gateway/api/v1/users/me"
+$noToken = $r
 Write-Check ($r.Status -eq 401 -and (Get-Code $r) -eq 'UNAUTHORIZED' -and (Get-Header $r.Headers 'WWW-Authenticate') -eq 'Bearer' -and (From-Gateway $r)) `
     '1. no token -> 401 UNAUTHORIZED from the gateway' (Show $r)
 
@@ -219,6 +223,7 @@ Write-Check ($r.Status -eq 201 -and -not (Get-Header $r.Headers 'X-Rejected-By')
 
 # 7. admin
 $r = Invoke-Http -Url "$Gateway/api/v1/admin/users?size=5" -Token $admin
+$adminList = $r
 Write-Check ($r.Status -eq 200) '7. admin1 GET /admin/users -> 200' (Show $r)
 
 # 8. revocation on a role change
@@ -278,6 +283,32 @@ if ($SkipRateLimitReset) {
         ("sign-in HTTP {0}; bucket IP(s) '{1}'; forged '{2}'; edge IP(s) '{3}'" -f $results[0].Status, ($ips -join ','), $spoofed, ($edgeIps -join ','))
     if ($ok) { Write-Host ("      bucket key IP {0} (forged {1} ignored)" -f $ips[0], $spoofed) }
 }
+
+# 12. security headers on the gateway's own 401 and on a service's 200. A header sent twice shows up here
+#     as two values joined with ',' and fails the comparison.
+$headerProblems = @()
+foreach ($pair in @(@('401 of check 1', $noToken), @('200 of check 7', $adminList))) {
+    $h = $pair[1].Headers
+    $expected = [ordered]@{
+        'Content-Security-Policy' = "default-src 'none'; frame-ancestors 'none'"
+        'Referrer-Policy'         = 'no-referrer'
+        'X-Content-Type-Options'  = 'nosniff'
+        'X-Frame-Options'         = 'DENY'
+    }
+    foreach ($name in $expected.Keys) {
+        $actual = Get-Header $h $name
+        if ($actual -cne $expected[$name]) { $headerProblems += ("{0}: {1} '{2}'" -f $pair[0], $name, $actual) }
+    }
+    $permissions = Get-Header $h 'Permissions-Policy'
+    if ($null -eq $permissions -or $permissions -notmatch 'camera=\(\)' -or $permissions -notmatch 'geolocation=\(\)') {
+        $headerProblems += ("{0}: Permissions-Policy '{1}'" -f $pair[0], $permissions)
+    }
+    if ($null -ne (Get-Header $h 'Strict-Transport-Security')) {
+        $headerProblems += ("{0}: Strict-Transport-Security sent over plain HTTP" -f $pair[0])
+    }
+}
+Write-Check ($headerProblems.Count -eq 0) '12. security headers (CSP, Referrer-Policy, nosniff, Permissions-Policy; no HSTS) on 401 and 200' `
+    ($headerProblems -join '; ')
 
 if (-not $SkipRateLimitReset) { & ([System.IO.Path]::Combine($PSScriptRoot, 'reset-rate-limits.ps1')) }
 

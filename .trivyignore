@@ -1,0 +1,14 @@
+# Trivy findings the team has accepted (P3-SEC-001, ASSUMPTIONS D-20, docs/security/hardening.md).
+# Read by scripts/security-scan.ps1 and therefore by .github/workflows/security.yml.
+#
+# Only two kinds of finding may go here:
+#   - no fixed version exists yet (the scans use --ignore-unfixed, so these normally never show up), or
+#   - a genuine false positive (the vulnerable code is not in the image or cannot be reached).
+# A finding with a fixed version is fixed, not ignored: bump the BOM property or pin the dependency, or
+# rebuild the image. Never lower the severity instead.
+#
+# One CVE per line, with the reason and date in the comment above it, and the same entry in hardening.md:
+#   # 2026-12-13 <package> <version>: <why it is safe or why there is no fix>; review by <date>
+#   CVE-YYYY-NNNNN
+#
+# No entries (2026-12-13): every CRITICAL/HIGH finding has a fix.

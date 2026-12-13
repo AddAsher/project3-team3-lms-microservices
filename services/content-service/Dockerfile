@@ -21,6 +21,12 @@ RUN java -Djarmode=tools -jar app.jar extract --layers --destination extracted
 # ---- Runtime stage -----------------------------------------------------------
 FROM eclipse-temurin:21-jre
 
+# Security updates published after the base image was built (ASSUMPTIONS D-20): the Trivy image scan fails on
+# a HIGH or CRITICAL finding that has a fix, and Ubuntu often ships the fix before the base image is rebuilt.
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN groupadd --system --gid 10001 app \
     && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
 
