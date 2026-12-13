@@ -282,6 +282,11 @@ services:
       CONFIG_SERVER_URL: http://config-server:8888
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      # Token checks at the gateway (ASSUMPTIONS D-14, D-17): identity's public keys, issuer and audience.
+      # The JWKS is fetched on the first request with a token, so identity-service need not be up at start.
+      JWKS_URI: http://identity-service:8081/.well-known/jwks.json
+      JWT_ISSUER: ${JWT_ISSUER:-lms-identity}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-lms-api}
     depends_on:
       config-server:
         condition: service_healthy

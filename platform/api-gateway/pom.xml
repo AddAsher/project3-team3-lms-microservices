@@ -31,10 +31,15 @@
             <groupId>org.springframework.cloud</groupId>
             <artifactId>spring-cloud-starter-gateway-server-webflux</artifactId>
         </dependency>
-        <!-- Reactive Redis: used by the rate limiter in milestone M3 -->
+        <!-- Reactive Redis: rate-limit buckets and token revocation markers (M3) -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-data-redis-reactive</artifactId>
+        </dependency>
+        <!-- JWT validation at the gateway: reactive resource server, RS256 via identity's JWKS (M3) -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
         </dependency>
 
         <!-- Config server client: routes and CORS come from config-repo/api-gateway*.yml -->
