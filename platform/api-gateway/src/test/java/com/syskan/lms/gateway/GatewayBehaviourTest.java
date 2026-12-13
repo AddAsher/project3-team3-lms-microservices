@@ -121,11 +121,4 @@ class GatewayBehaviourTest extends AbstractGatewayTest {
                 .expectStatus().isUnauthorized()
                 .expectBody().jsonPath("$.code").isEqualTo("UNAUTHORIZED");
     }
-
-    @Test
-    void readinessIsUp() {
-        webTestClient.get().uri("/actuator/health/readiness").exchange()
-                .expectStatus().isOk()
-                .expectBody().jsonPath("$.status").isEqualTo("UP");
-    }
 }

@@ -35,6 +35,7 @@ import org.springframework.test.web.reactive.server.WebTestClient;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
     "spring.cloud.config.enabled=false",
+    "management.server.port=0",
     "spring.kafka.listener.auto-startup=false"
 })
 @AutoConfigureWebTestClient

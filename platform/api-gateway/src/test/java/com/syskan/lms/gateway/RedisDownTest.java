@@ -34,6 +34,7 @@ import org.testcontainers.utility.DockerImageName;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
     "spring.cloud.config.enabled=false",
+    "management.server.port=0",
     "spring.kafka.listener.auto-startup=false"
 })
 @AutoConfigureWebTestClient

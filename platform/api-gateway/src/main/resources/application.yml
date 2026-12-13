@@ -193,6 +193,11 @@ info:
     version: '@project.version@'
 
 management:
+  # Actuator on its own port (ASSUMPTIONS D-17): health, info and prometheus, no token. Not published to
+  # the host; the Docker healthcheck and Prometheus (api-gateway:8090 inside lms-net) use it.
+  # Port 8080 serves no /actuator/** at all: 401 without a token, 404 with one, like any unknown path.
+  server:
+    port: ${MANAGEMENT_PORT:8090}
   endpoints:
     web:
       exposure:

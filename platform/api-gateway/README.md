@@ -7,10 +7,10 @@ decisions are in [`docs/ASSUMPTIONS.md`](../../docs/ASSUMPTIONS.md) D-17.
 
 | | |
 |---|---|
-| Port | `8080` |
+| Port | `8080` (API); `8090` actuator, internal only (not published to the host) |
 | Package root | `com.syskan.lms.gateway` |
 | Stack | Spring Cloud Gateway, WebFlux server flavour (never add `spring-boot-starter-web`), Spring Security resource server, reactive Redis, Kafka consumer |
-| Health | http://localhost:8080/actuator/health/readiness |
+| Health | inside the network: `http://api-gateway:8090/actuator/health/readiness` (from the host: `docker exec lms-api-gateway-1 curl -s localhost:8090/actuator/health/readiness`) |
 
 ## What it does
 
@@ -32,10 +32,11 @@ decisions are in [`docs/ASSUMPTIONS.md`](../../docs/ASSUMPTIONS.md) D-17.
   the gateway's own 401/403/429 carry the CORS headers too and the SPA can read them.
 
 **Public paths** (no token needed, and none is read): `POST /api/v1/auth/register`, `/login`, `/refresh`, `/logout`;
-CORS preflight (`OPTIONS` with `Origin` and `Access-Control-Request-Method`); `/actuator/health/**`, `/actuator/info`.
+CORS preflight (`OPTIONS` with `Origin` and `Access-Control-Request-Method`).
 Everything else needs a token, including paths no route knows: without a token they get 401, with one 404, so an
-anonymous caller can't find out which paths exist. `/actuator/prometheus` needs a token too (M6 will decide how
-Prometheus scrapes the gateway).
+anonymous caller can't find out which paths exist. That includes `/actuator/**` on 8080: the actuator lives on the
+management port 8090 (health, info, prometheus, no token), which is not published, so Prometheus scrapes
+`api-gateway:8090` inside `lms-net` and the metrics are not public (D-17).
 
 ## Filter order
 

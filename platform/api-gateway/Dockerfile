@@ -35,11 +35,12 @@ COPY --from=build --chown=app:app /build/extracted/snapshot-dependencies/ ./
 COPY --from=build --chown=app:app /build/extracted/application/ ./
 USER app
 
-EXPOSE 8080
+# 8080: the API. 8090: actuator (health, info, prometheus), for the healthcheck and Prometheus inside the network.
+EXPOSE 8080 8090
 
 # curl ships with the base image, so no extra packages are installed for this.
 HEALTHCHECK --interval=15s --timeout=3s --start-period=60s --retries=3 \
-    CMD curl -fsS "http://localhost:${SERVER_PORT:-8080}/actuator/health/readiness" || exit 1
+    CMD curl -fsS "http://localhost:${MANAGEMENT_PORT:-8090}/actuator/health/readiness" || exit 1
 
 # Container-aware heap sizing. Add more JVM flags at run time with JAVA_TOOL_OPTIONS.
 ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-XX:+ExitOnOutOfMemoryError", "-Djava.security.properties=/app/dns.java.security", "-jar", "/app/app.jar"]
