@@ -191,7 +191,8 @@ jobs:
               *) echo "$line" ;;
             esac
           done < .env.example > .env.dev
-          if grep -q 'change-me' .env.dev; then echo "::error::.env.dev still has a change-me value"; exit 1; fi
+          # Values only: the comment at the top of .env.example says "change-me" too.
+          if grep -v '^#' .env.dev | grep -q 'change-me'; then echo "::error::.env.dev still has a change-me value"; exit 1; fi
 
       # lms.ps1 up, as on a developer machine: creates the dev JWT key in secrets/ (alpine/openssl container),
       # builds the eight images, starts everything and waits until every container is healthy.
