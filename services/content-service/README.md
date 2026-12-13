@@ -107,6 +107,10 @@ required lesson is completed.
   transaction, and completing the last required lesson also writes `CourseCompleted`. A relay sends
   unpublished rows to Kafka, oldest first, every second, and marks each one published only after
   Kafka confirms it.
+- **Several replicas.** content-service runs as one container, even in HA mode (D-18), but it is safe
+  to run more: replicas share the topics' partitions (one consumer group), and the relay takes a
+  Postgres advisory lock, so only one replica publishes at a time and no row is sent twice
+  (`ContentOutboxTwoRelaysTest`; also checked by hand with two replicas in the HA stack).
 - `lms.content.kafka.enabled=false` switches all of this off (the test profile does).
 
 Known gap: course-service has no event for a new draft course, so a trainer can add content only
