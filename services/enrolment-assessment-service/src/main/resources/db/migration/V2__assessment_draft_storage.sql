@@ -8,7 +8,7 @@ CREATE TABLE assessments (
 
 CREATE TABLE questions (
     id uuid PRIMARY KEY,
-    assessment_id uuid NOT NULL REFERENCES assessments(id),
+    assessment_id uuid REFERENCES assessments(id),
     position integer NOT NULL CHECK (position > 0),
     prompt text NOT NULL,
     type varchar(30) NOT NULL CHECK (type IN ('SINGLE_CHOICE', 'MULTI_CHOICE', 'TRUE_FALSE')),

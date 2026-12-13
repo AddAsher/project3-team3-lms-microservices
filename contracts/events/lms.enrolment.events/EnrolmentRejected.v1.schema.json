@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EnrolmentRejected v1",
+  "type": "object",
+  "required": ["eventId", "eventType", "schemaVersion", "occurredAt", "traceId", "payload"],
+  "properties": {
+    "eventId": {"type": "string", "format": "uuid"},
+    "eventType": {"const": "EnrolmentRejected"},
+    "schemaVersion": {"const": 1},
+    "occurredAt": {"type": "string", "format": "date-time"},
+    "traceId": {"type": ["string", "null"]},
+    "payload": {
+      "type": "object",
+      "required": ["enrolmentId", "learnerId", "courseId", "reason"],
+      "properties": {
+        "enrolmentId": {"type": "string", "format": "uuid"},
+        "learnerId": {"type": "string", "format": "uuid"},
+        "courseId": {"type": "string", "format": "uuid"},
+        "reason": {"type": "string"}
+      }
+    }
+  }
+}

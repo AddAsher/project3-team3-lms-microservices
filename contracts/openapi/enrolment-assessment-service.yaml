@@ -1,10 +1,107 @@
 openapi: 3.1.0
 info:
-  title: LMS Assessment Quiz Drafting
+  title: LMS Enrolment and Assessment Service
   version: 1.0.0
 security:
   - bearerAuth: []
 paths:
+  /api/v1/courses/{courseId}/enrolments:
+    parameters:
+      - {name: courseId, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: requestEnrolment
+      responses:
+        '202': {description: Enrolment requested, content: {application/json: {schema: {$ref: '#/components/schemas/Enrolment'}}}}
+        '401': {description: Authentication required}
+        '403': {description: Learner role required}
+        '409': {description: Learner already has an active enrolment}
+  /api/v1/enrolments/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: getEnrolment
+      responses:
+        '200': {description: Enrolment details, content: {application/json: {schema: {$ref: '#/components/schemas/Enrolment'}}}}
+        '401': {description: Authentication required}
+        '403': {description: Caller does not own the enrolment}
+        '404': {description: Enrolment not found}
+  /api/v1/courses/{courseId}/assessments:
+    parameters:
+      - {name: courseId, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: createAssessment
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AssessmentRequest'}}}}
+      responses:
+        '201': {description: Draft created, content: {application/json: {schema: {$ref: '#/components/schemas/Assessment'}}}}
+        '400': {description: Invalid assessment}
+        '401': {description: Authentication required}
+        '403': {description: Trainer or administrator required}
+        '409': {description: A selected question is unavailable}
+    get:
+      operationId: listAssessments
+      responses:
+        '200': {description: Assessments, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Assessment'}}}}}
+        '401': {description: Authentication required}
+  /api/v1/assessments/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: getAssessment
+      responses:
+        '200': {description: Assessment details, content: {application/json: {schema: {$ref: '#/components/schemas/Assessment'}}}}
+        '401': {description: Authentication required}
+        '404': {description: Assessment not found}
+  /api/v1/assessments/{id}/questions:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: addAssessmentQuestion
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/QuestionRequest'}}}}
+      responses:
+        '201': {description: Question created, content: {application/json: {schema: {$ref: '#/components/schemas/Question'}}}}
+        '400': {description: Invalid question}
+        '401': {description: Authentication required}
+        '403': {description: Trainer or administrator required}
+        '409': {description: Questions can only be added to a draft assessment}
+  /api/v1/assessments/{assessmentId}/questions/{questionId}/approve:
+    parameters:
+      - {name: assessmentId, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: questionId, in: path, required: true, schema: {type: string, format: uuid}}
+    patch:
+      operationId: approveAssessmentQuestion
+      responses:
+        '200': {description: Question approved, content: {application/json: {schema: {$ref: '#/components/schemas/Question'}}}}
+        '401': {description: Authentication required}
+        '403': {description: Trainer or administrator required}
+        '409': {description: Draft question could not be approved}
+  /api/v1/assessments/{id}/publish:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    patch:
+      operationId: publishAssessment
+      responses:
+        '200': {description: Assessment published, content: {application/json: {schema: {$ref: '#/components/schemas/Assessment'}}}}
+        '400': {description: No approved question exists}
+        '401': {description: Authentication required}
+        '403': {description: Trainer or administrator required}
+        '409': {description: Only a draft assessment can be published}
+  /api/v1/assessments/{id}/attempts:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: submitAssessmentAttempt
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AttemptRequest'}}}}
+      responses:
+        '201': {description: Attempt scored, content: {application/json: {schema: {$ref: '#/components/schemas/Attempt'}}}}
+        '400': {description: Assessment or answers are invalid}
+        '401': {description: Authentication required}
+        '403': {description: Confirmed learner enrolment required}
+        '409': {description: Attempt limit reached}
+    get:
+      operationId: listAssessmentAttempts
+      responses:
+        '200': {description: Learner attempts, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Attempt'}}}}}
+        '401': {description: Authentication required}
   /api/v1/assessments/{id}/questions/ai-draft:
     post:
       operationId: draftAssessmentQuestions
@@ -39,6 +136,83 @@ components:
   securitySchemes:
     bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
   schemas:
+    Enrolment:
+      type: object
+      required: [id, learnerId, courseId, status, requestedAt]
+      properties:
+        id: {type: string, format: uuid}
+        learnerId: {type: string, format: uuid}
+        courseId: {type: string, format: uuid}
+        status: {type: string, enum: [PENDING, CONFIRMED, REJECTED, COMPLETED]}
+        rejectionReason: {type: [string, 'null']}
+        requestedAt: {type: string, format: date-time}
+        decidedAt: {type: [string, 'null'], format: date-time}
+        completedAt: {type: [string, 'null'], format: date-time}
+    AssessmentRequest:
+      type: object
+      required: [title]
+      properties:
+        title: {type: string, minLength: 1, maxLength: 200}
+        passMark: {type: integer, minimum: 0, maximum: 100}
+        attemptLimit: {type: integer, minimum: 1}
+        questionIds: {type: array, items: {type: string, format: uuid}}
+    Assessment:
+      type: object
+      required: [id, courseId, title, status, passMark]
+      properties:
+        id: {type: string, format: uuid}
+        courseId: {type: string, format: uuid}
+        title: {type: string, minLength: 1, maxLength: 200}
+        status: {type: string, enum: [DRAFT, PUBLISHED]}
+        passMark: {type: integer, minimum: 0, maximum: 100}
+        createdAt: {type: [string, 'null'], format: date-time}
+        publishedAt: {type: [string, 'null'], format: date-time}
+    QuestionRequest:
+      type: object
+      required: [prompt, options, correctAnswers]
+      properties:
+        prompt: {type: string, minLength: 1, maxLength: 500}
+        options: {type: array, minItems: 4, maxItems: 4, items: {type: string, minLength: 1, maxLength: 250}}
+        correctAnswers: {type: array, minItems: 1, items: {type: integer, minimum: 0, maximum: 3}}
+        type: {type: [string, 'null'], enum: [SINGLE_CHOICE, MULTI_CHOICE, TRUE_FALSE]}
+    Question:
+      type: object
+      required: [id, assessmentId, position, prompt, type, options, correctAnswers, source, status]
+      properties:
+        id: {type: string, format: uuid}
+        assessmentId: {type: string, format: uuid}
+        position: {type: integer, minimum: 1}
+        prompt: {type: string}
+        type: {type: string, enum: [SINGLE_CHOICE, MULTI_CHOICE, TRUE_FALSE]}
+        options: {type: array, items: {type: string}}
+        correctAnswers: {type: array, items: {type: integer}}
+        source: {type: string, enum: [MANUAL, AI_DRAFT]}
+        status: {type: string, enum: [DRAFT, APPROVED]}
+    AttemptRequest:
+      type: object
+      required: [answers]
+      properties:
+        answers:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [questionId, selectedOptions]
+            properties:
+              questionId: {type: string, format: uuid}
+              selectedOptions: {type: array, minItems: 1, items: {type: integer, minimum: 0}}
+    Attempt:
+      type: object
+      required: [id, assessmentId, learnerId, attemptNumber, score, maximumScore, passed, submittedAt]
+      properties:
+        id: {type: string, format: uuid}
+        assessmentId: {type: string, format: uuid}
+        learnerId: {type: string, format: uuid}
+        attemptNumber: {type: integer, minimum: 1}
+        score: {type: integer}
+        maximumScore: {type: integer}
+        passed: {type: boolean}
+        submittedAt: {type: string, format: date-time}
     DraftQuestion:
       type: object
       required: [id, position, prompt, options, correctIndex, source, status]

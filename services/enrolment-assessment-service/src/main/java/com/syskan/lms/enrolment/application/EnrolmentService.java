@@ -6,6 +6,7 @@ import com.syskan.lms.enrolment.common.ConflictException;
 import com.syskan.lms.enrolment.common.ForbiddenException;
 import com.syskan.lms.enrolment.common.NotFoundException;
 import java.time.Instant;
+import java.sql.Timestamp;
 import java.util.UUID;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -38,11 +39,11 @@ public class EnrolmentService {
         jdbc.update("""
                 INSERT INTO enrolments (id, learner_id, course_id, status, requested_at)
                 VALUES (?, ?, ?, 'PENDING', ?)
-                """, enrolmentId, learnerId, courseId, Instant.now());
+                """, enrolmentId, learnerId, courseId, Timestamp.from(Instant.now()));
         jdbc.update("""
                 INSERT INTO saga_state (saga_id, enrolment_id, step, status, updated_at)
                 VALUES (?, ?, 'VALIDATE_COURSE', 'STARTED', ?)
-                """, sagaId, enrolmentId, Instant.now());
+                """, sagaId, enrolmentId, Timestamp.from(Instant.now()));
         outbox.append("Enrolment", enrolmentId, "EnrolmentRequested", 1, learnerId.toString(),
                 java.util.Map.of("enrolmentId", enrolmentId, "learnerId", learnerId, "courseId", courseId));
         outbox.append("Enrolment", enrolmentId, "ValidateCourse", 1, enrolmentId.toString(),
@@ -69,9 +70,9 @@ public class EnrolmentService {
                             row.getObject("course_id", UUID.class),
                             row.getString("status"),
                             row.getString("rejection_reason"),
-                            row.getObject("requested_at", Instant.class),
-                            row.getObject("decided_at", Instant.class),
-                            row.getObject("completed_at", Instant.class)),
+                            instant(row.getTimestamp("requested_at")),
+                            instant(row.getTimestamp("decided_at")),
+                            instant(row.getTimestamp("completed_at"))),
                     enrolmentId);
             if (!admin && !learnerId.equals(response.learnerId())) {
                 throw new ForbiddenException("You can only view your own enrolment");
@@ -142,5 +143,9 @@ public class EnrolmentService {
         } catch (RuntimeException ex) {
             throw new BadRequestException("The token subject must be a UUID");
         }
+    }
+
+    private static Instant instant(Timestamp timestamp) {
+        return timestamp == null ? null : timestamp.toInstant();
     }
 }

@@ -238,7 +238,7 @@ public class AssessmentService {
                         row.getInt("score"),
                         row.getInt("maximum_score"),
                         row.getBoolean("passed"),
-                        row.getObject("submitted_at", Instant.class)),
+                        instant(row.getTimestamp("submitted_at"))),
                 assessmentId, learnerId);
     }
 
@@ -253,8 +253,12 @@ public class AssessmentService {
         return new AssessmentResponse(row.getObject("id", UUID.class),
                 row.getObject("course_id", UUID.class), row.getString("title"),
                 row.getString("status"), row.getInt("pass_mark"),
-                row.getObject("created_at", Instant.class),
-                row.getObject("published_at", Instant.class));
+                instant(row.getTimestamp("created_at")),
+                instant(row.getTimestamp("published_at")));
+    }
+
+    private static Instant instant(java.sql.Timestamp timestamp) {
+        return timestamp == null ? null : timestamp.toInstant();
     }
 
     private static UUID subject(JwtAuthenticationToken caller) {
