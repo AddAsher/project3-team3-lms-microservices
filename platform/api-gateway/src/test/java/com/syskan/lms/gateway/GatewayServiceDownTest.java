@@ -30,6 +30,7 @@ import org.springframework.test.web.reactive.server.WebTestClient;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
     "spring.cloud.config.enabled=false",
+    "management.server.port=0",
     "spring.kafka.listener.auto-startup=false",
     "NOTIFICATION_URI=http://no-such-service.invalid:8086",
     "spring.cloud.gateway.server.webflux.httpclient.response-timeout=500ms"

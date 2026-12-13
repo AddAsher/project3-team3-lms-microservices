@@ -7,10 +7,10 @@ decisions are in [`docs/ASSUMPTIONS.md`](../../docs/ASSUMPTIONS.md) D-17.
 
 | | |
 |---|---|
-| Port | `8080` |
+| Port | `8080` (API); `8090` actuator, internal only (not published to the host) |
 | Package root | `com.syskan.lms.gateway` |
 | Stack | Spring Cloud Gateway, WebFlux server flavour (never add `spring-boot-starter-web`), Spring Security resource server, reactive Redis, Kafka consumer |
-| Health | http://localhost:8080/actuator/health/readiness |
+| Health | inside the network: `http://api-gateway:8090/actuator/health/readiness` (from the host: `docker exec lms-api-gateway-1 curl -s localhost:8090/actuator/health/readiness`) |
 
 ## What it does
 
@@ -32,10 +32,11 @@ decisions are in [`docs/ASSUMPTIONS.md`](../../docs/ASSUMPTIONS.md) D-17.
   the gateway's own 401/403/429 carry the CORS headers too and the SPA can read them.
 
 **Public paths** (no token needed, and none is read): `POST /api/v1/auth/register`, `/login`, `/refresh`, `/logout`;
-CORS preflight (`OPTIONS` with `Origin` and `Access-Control-Request-Method`); `/actuator/health/**`, `/actuator/info`.
+CORS preflight (`OPTIONS` with `Origin` and `Access-Control-Request-Method`).
 Everything else needs a token, including paths no route knows: without a token they get 401, with one 404, so an
-anonymous caller can't find out which paths exist. `/actuator/prometheus` needs a token too (M6 will decide how
-Prometheus scrapes the gateway).
+anonymous caller can't find out which paths exist. That includes `/actuator/**` on 8080: the actuator lives on the
+management port 8090 (health, info, prometheus, no token), which is not published, so Prometheus scrapes
+`api-gateway:8090` inside `lms-net` and the metrics are not public (D-17).
 
 ## Filter order
 
@@ -53,7 +54,8 @@ What happens to one request, in order (the real order in the code):
 | 4 | Identity headers from the token | `IdentityHeadersWebFilter` (order 0) | |
 | 5 | Route lookup | Spring Cloud Gateway | 404 `NOT_FOUND` |
 | 6 | Rate limits: per user (default filter, every route), then per IP (`identity-auth` route only) | `RequestRateLimiter` + `PerMinuteRedisRateLimiter` | 429 `RATE_LIMITED` |
-| 7 | Forward to the service | Spring Cloud Gateway | 503, 504 |
+| 7 | Retry: GET and HEAD only, on a connection error or a 502/503 from the service, at most 2 more tries (default filter, after the rate limit so a retry is not counted again) | `Retry` | |
+| 8 | Forward to the service (each new connection to the next replica in turn) | Spring Cloud Gateway + `ReplicaRotatingResolverGroup` | 503, 504 |
 
 So a request is only counted against a rate limit once it has a valid, unrevoked token and the right role
 (sign-in requests: always, per IP). A rejected request never reaches a service.
@@ -140,7 +142,11 @@ That is 1 s for the user limit and 3 s for the sign-in limit (`RetryAfter`).
 - Redis keys: `request_rate_limiter.{user.<sub>}.tokens` and `request_rate_limiter.{auth-ip.<ip>}.tokens` (plus
   `.timestamp`). The per-user bucket name replaces the route id, so one user has one bucket for all routes.
 - **Client IP** is the connection's remote address. `X-Forwarded-For` is only believed from proxies listed in
-  `LMS_TRUSTED_PROXIES` (comma-separated, empty by default): otherwise anyone could send a fake one to get a fresh bucket.
+  `LMS_TRUSTED_PROXIES` (comma-separated exact addresses or IPv4 ranges such as `10.89.0.0/24`, empty by default):
+  otherwise anyone could send a fake one to get a fresh bucket. Then the client is the right-most address in
+  `X-Forwarded-For` that is not a trusted proxy. HA mode sets it to the edge's fixed address (`compose.ha.yml`, D-18), so
+  the sign-in limit still counts the real client, not nginx. (Not the edge's whole subnet: traffic from the host
+  arrives through that network's gateway address, and trusting it would let a client forge its IP.)
 - Requests without a token (sign-in, sign-up) aren't counted per user; sign-ins aren't counted on the user bucket.
 
 ## Token revocation
@@ -176,6 +182,7 @@ the general `/api/v1/courses/**` and `/api/v1/enrolments/**` routes.
 
 | # | Route id | Path patterns | Service (address variable) |
 |---|---|---|---|
+| 0 | `api-docs-<service>` (six) | `/v3/api-docs/<service>`, rewritten to the service's `/v3/api-docs` (off in prod) | that service |
 | 1 | `identity-auth` | `/api/v1/auth/**` (sign-in rate limit) | identity (`IDENTITY_URI`) |
 | 2 | `identity-service` | `/api/v1/users/**`, `/api/v1/admin/users/**`, `/api/v1/identity/**` | identity (`IDENTITY_URI`) |
 | 3 | | `/api/v1/courses/*/modules/**`, `/api/v1/courses/*/content`, `/api/v1/courses/*/progress`, `/api/v1/modules/**`, `/api/v1/lessons/**`, `/api/v1/content/**` | content (`CONTENT_URI`) |
@@ -195,6 +202,66 @@ Each address variable defaults to the compose hostname, e.g. `IDENTITY_URI=http:
 3. Add a line to the `@CsvSource` in `GatewayRoutingTest`, and RBAC rules and matrix rows if the path needs a role.
    Run `.\mvnw.cmd verify`.
 4. In the running stack: `.\scripts\lms.ps1 restart config-server`, then `.\scripts\lms.ps1 rebuild api-gateway`.
+
+## API docs (Swagger)
+
+One Swagger UI for all six services: **http://localhost:8080/swagger-ui.html** (D-19). The dropdown at the top
+picks the service. Each entry loads `/v3/api-docs/<service>` from the gateway, which the `api-docs-<service>` route
+forwards to that service's own `/v3/api-docs`. Every service's document has the relative server URL `/`
+(`lms.openapi.server-url`), so "Try it out" sends the request to the gateway, through the usual token and role
+checks. Click **Authorize** and paste an access token (sign in with `POST /api/v1/auth/login` on identity-service's
+page); it is kept when you switch services (`persist-authorization`).
+
+- The UI, its files and the documents are public (RBAC `public` rules for `GET /swagger-ui.html`, `/swagger-ui/**`,
+  `/webjars/**`, `/v3/api-docs/**`): they describe the API; the calls themselves still need a token.
+- The gateway has no API document of its own (`springdoc.enable-default-api-docs: false`).
+- **Prod:** `config-repo/api-gateway-prod.yml` turns the UI and the six routes off (`springdoc.swagger-ui.enabled`,
+  `springdoc.api-docs.enabled` and `lms.gateway.api-docs.enabled` all `false`), so `/swagger-ui.html` and
+  `/v3/api-docs/**` are not served there.
+- Check against the running stack: `.\tests\api\swagger-check.ps1` (each document read through the gateway has the
+  same paths as the service's own).
+
+### Adding a service to the dropdown
+
+In **both** `config-repo/api-gateway.yml` and `src/main/resources/application.yml` (`RouteConfigDriftTest` compares
+the two and fails if a dropdown entry has no route):
+
+1. a route, before the API routes:
+   ```yaml
+   - id: api-docs-new-service
+     uri: ${NEW_URI:http://new-service:8087}
+     enabled: ${lms.gateway.api-docs.enabled:true}
+     predicates:
+       - Path=/v3/api-docs/new-service
+     filters:
+       - SetPath=/v3/api-docs
+   ```
+2. an entry in `springdoc.swagger-ui.urls`: `name: new-service`, `url: /v3/api-docs/new-service`.
+
+The new service needs the template's `OpenApiConfig` (relative server URL, bearer scheme). Then
+`.\mvnw.cmd verify`, `.\scripts\lms.ps1 restart config-server` and `.\scripts\lms.ps1 rebuild api-gateway`.
+
+## Replicas and retries
+
+In HA mode (`.\scripts\lms.ps1 up -Ha`, [`docs/HA.md`](../../docs/HA.md), D-18) a service runs as several replicas
+behind one compose name. Three settings make the gateway spread requests over them and skip a dead one:
+
+- **`Retry` default filter** (after the rate limits, so a retry is not counted twice): **GET and HEAD only**, on a
+  connection error (`java.io.IOException`: refused, reset, closed early) or a **502/503** from the service; at most
+  2 more tries, 100 ms and then 200 ms later. Never POST, PUT, PATCH or DELETE (NFR-010): they may already have
+  reached the service. A 500 or 504 is not retried: the service did answer, or was slow, and trying again would only
+  double the wait.
+- **`ReplicaRotatingResolverGroup`** (`routing/RoutingClientConfig`): how the gateway looks up a service's address.
+  Reactor Netty's own resolver keeps a name for the DNS TTL (600 s from Docker) and always takes the first address,
+  so one replica would get everything for 10 minutes and a dead one would be tried again and again. This one asks
+  the JVM (which caches for 5 s, D-04) and takes the next address in turn for each new connection, so a retry goes
+  to another replica, and a killed or added replica is noticed within 5 s.
+- **Connection pool** (`spring.cloud.gateway.server.webflux.httpclient.pool`): `max-life-time` and `max-idle-time`
+  5 s, checked every 5 s. A connection is reused for at most 5 s, so new connections (and with them the rotation)
+  happen all the time: a replica added with `--scale` gets traffic within seconds, and connections to a replica that
+  is gone are not kept.
+
+Circuit breakers are not part of this: they are P3-RES-001 (team member M4).
 
 ## Run locally
 
@@ -239,6 +306,16 @@ WireMock stands in for the six services and identity's JWKS (an RSA key pair is 
   don't move the marker back; broken messages are skipped.
 - `RedisDownTest`: Redis stopped → requests still pass, quickly, with the WARNs.
 - `GatewayRoutingTest`, `GatewayBehaviourTest`, `GatewayServiceDownTest`, `RouteConfigDriftTest`: routing, request id,
-  `traceparent`, CORS, 404, 503, 504, config drift.
+  `traceparent`, CORS, 404, 503, 504, config drift. `RouteConfigDriftTest` also checks the Swagger dropdown
+  (one `api-docs-*` route per entry) and that prod turns the API docs off.
+- `ManagementPortTest`, `ManagementPortMatcherTest`: actuator only on 8090, without a token; 8080 serves no `/actuator/**`.
+- `AggregatedSwaggerTest`: the Swagger UI and its config are public; `/v3/api-docs/<service>` reaches that service's
+  `/v3/api-docs`.
+- `RetryFilterTest`: GET and HEAD retried on 502, 503 and a reset connection (at most 3 tries); 500 and every
+  POST/PUT not retried.
+- `ReplicaRotatingResolverGroupTest`: replicas in turn, the others as fallback; a real Reactor Netty client alternates
+  between two servers.
+- `TrustedProxiesTest`, `ClientIpKeyResolverTest`: exact and CIDR proxies; a forged `X-Forwarded-For` is ignored
+  behind the HA edge.
 
 The JaCoCo gate is 95% line and branch coverage. The running stack is checked by `tests\api\gateway-security.ps1`.

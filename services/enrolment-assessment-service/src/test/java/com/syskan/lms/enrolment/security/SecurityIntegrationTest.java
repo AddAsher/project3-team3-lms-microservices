@@ -27,6 +27,7 @@ class SecurityIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.service").value("enrolment-assessment-service"))
                 .andExpect(jsonPath("$.version").isNotEmpty())
+                .andExpect(jsonPath("$.instance").isNotEmpty())
                 .andExpect(jsonPath("$.profiles").value(hasItem("test")));
     }
 
@@ -60,6 +61,8 @@ class SecurityIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.info.title").value("enrolment-assessment-service"))
+                // Relative server URL: "Try it out" calls the host the page came from (gateway or service).
+                .andExpect(jsonPath("$.servers[0].url").value("/"))
                 .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"));
     }
 

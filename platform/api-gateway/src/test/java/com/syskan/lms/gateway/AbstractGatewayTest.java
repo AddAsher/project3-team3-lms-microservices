@@ -5,6 +5,9 @@ import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.options;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.ServerSocket;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -34,7 +37,9 @@ import org.springframework.test.web.reactive.server.WebTestClient;
     "lms.gateway.jwks.refetch-cooldown=0s",
     // High limits: these tests are about other things (RateLimitTest uses the real ones).
     "LMS_RATE_LIMIT_USER_PER_MINUTE=100000",
-    "LMS_RATE_LIMIT_AUTH_IP_PER_MINUTE=100000"
+    "LMS_RATE_LIMIT_AUTH_IP_PER_MINUTE=100000",
+    // Prometheus export on for ManagementPortTest (the management port itself: MANAGEMENT_PORT).
+    "management.prometheus.metrics.export.enabled=true"
 })
 @AutoConfigureWebTestClient
 @AutoConfigureTracing
@@ -45,6 +50,12 @@ abstract class AbstractGatewayTest {
 
     /** A user with every role: passes any role rule, for tests about something other than RBAC. */
     static final String ALL_ROLES_TOKEN = TestJwts.token("LEARNER", "TRAINER", "ADMIN");
+
+    /**
+     * A free, fixed management port: Spring Cloud Gateway skips its routes on the management port only when
+     * {@code management.server.port} is a real number (0 would leave the routes reachable there).
+     */
+    static final int MANAGEMENT_PORT = freePort();
 
     static {
         for (String service : new String[] {"identity", "course", "content", "enrolment", "review", "notification"}) {
@@ -65,6 +76,7 @@ abstract class AbstractGatewayTest {
                 registry.add(service.toUpperCase() + "_URI", () -> "http://localhost:" + server.port()));
         registry.add("JWKS_URI", TestJwts::jwksUri);
         TestRedis.register(registry, 0);
+        registry.add("management.server.port", () -> MANAGEMENT_PORT);
     }
 
     @BeforeEach
@@ -92,5 +104,13 @@ abstract class AbstractGatewayTest {
     /** True if no stand-in service received any request since the test started. */
     static boolean noServiceWasCalled() {
         return SERVICES.values().stream().allMatch(server -> server.getAllServeEvents().isEmpty());
+    }
+
+    private static int freePort() {
+        try (ServerSocket socket = new ServerSocket(0)) {
+            return socket.getLocalPort();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 }

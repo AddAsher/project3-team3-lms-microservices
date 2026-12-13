@@ -12,7 +12,9 @@
        6. admin1 lists users -> 200;
        7. admin1 changes a throwaway learner's roles -> 200, and that learner's old refresh token -> 401;
        8. 5 wrong passwords, then the 6th attempt -> 423 with Retry-After;
-       9. GET /.well-known/jwks.json on identity-service (port 8081) -> an RS256 key with a kid;
+       9. GET /.well-known/jwks.json on identity-service (port 8081) -> an RS256 key with a kid
+          (in HA mode, where 8081 is not published, inside an identity container with docker exec);
+          (in HA mode, where 8081 is not published, inside an identity container with docker exec);
       10. the identity access token on another service: GET /api/v1/course/info -> 200
           (course-service checks it with identity's public key from the JWKS).
     Seed users are only read (learner1 and admin1 log in); every user that is changed or locked is a fresh
@@ -212,6 +214,16 @@ Write-Check (($wrong -join ',') -eq '401,401,401,401,401' -and $r.Status -eq 423
 
 # 9. JWKS straight from identity-service
 $r = Invoke-Http -Url "$Identity/.well-known/jwks.json"
+if ($r.Status -eq 0) {
+    # Port 8081 is not published in HA mode (D-18): ask one identity container directly (docker exec + curl).
+    $ErrorActionPreference = 'Continue'
+    $id = @(& docker ps -q --filter 'label=com.docker.compose.project=lms' --filter 'label=com.docker.compose.service=identity-service' 2>$null) | Select-Object -First 1
+    if ($id) {
+        $body = (& docker exec $id curl -fsS 'http://localhost:8081/.well-known/jwks.json' 2>&1) -join ''
+        if ($LASTEXITCODE -eq 0) { $r = [pscustomobject]@{ Status = 200; Headers = @{}; Body = $body } }
+    }
+    $ErrorActionPreference = 'Stop'
+}
 $jwks = ConvertFrom-JsonOrNull $r.Body
 $key = $null
 if ($null -ne (Get-Field $jwks 'keys')) { $key = @($jwks.keys)[0] }

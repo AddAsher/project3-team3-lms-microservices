@@ -43,6 +43,7 @@ import org.springframework.test.web.reactive.server.WebTestClient;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
     "spring.cloud.config.enabled=false",
+    "management.server.port=0",
     "LMS_RATE_LIMIT_USER_PER_MINUTE=100000"
 })
 @EmbeddedKafka(partitions = 1, topics = TokenRevocationTest.TOPIC,

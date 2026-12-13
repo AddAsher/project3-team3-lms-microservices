@@ -1,0 +1,74 @@
+# HA mode (P3-HA-001, NFR-001, NFR-013; ASSUMPTIONS D-18). An override on top of compose.yml:
+#   .\scripts\lms.ps1 up -Ha        (or: make up-ha)
+# Raw form, from the repo root:
+#   docker compose -p lms -f infra/compose/compose.yml -f infra/compose/compose.ha.yml --env-file .env.dev up -d --wait
+#
+# What changes compared with the normal dev stack:
+#   - two replicas of api-gateway, identity-service, course-service and enrolment-assessment-service
+#     (the HLD's HA set: the entry point, sign-in, the catalogue and enrolment);
+#   - those four are no longer published on the host (two replicas can't share a host port). Reach them
+#     through the edge on 8080, or with docker exec. The other services keep their ports;
+#   - a new "edge" container (nginx, infra/edge/nginx.conf) is published on host 8080 and spreads requests
+#     over the two gateways. It sits on its own network, edge-net, shared only with the gateways;
+#   - the gateways believe X-Forwarded-For only from the edge's fixed address (LMS_TRUSTED_PROXIES = LMS_EDGE_IP),
+#     so the per-IP sign-in limit still keys on the real client, not on nginx. Not the whole edge-net subnet:
+#     traffic from the host reaches nginx from the network's gateway address (10.89.0.1), which is in that subnet,
+#     and trusting it would let a client pick its own "IP" with a forged X-Forwarded-For.
+# Needs Docker Compose 2.24 or later (for "!reset").
+
+services:
+  api-gateway:
+    deploy:
+      replicas: 2
+    ports: !reset []
+    networks: [lms-net, edge-net]
+    environment:
+      LMS_TRUSTED_PROXIES: ${LMS_EDGE_IP:-10.89.0.200}
+
+  identity-service:
+    deploy:
+      replicas: 2
+    ports: !reset []
+
+  course-service:
+    deploy:
+      replicas: 2
+    ports: !reset []
+
+  enrolment-assessment-service:
+    deploy:
+      replicas: 2
+    ports: !reset []
+
+  edge:
+    image: nginx:1.30-alpine
+    restart: unless-stopped
+    stop_grace_period: 10s
+    mem_limit: 64m
+    networks:
+      edge-net:
+        # Fixed, so the gateways can trust exactly this one address. Far above the addresses Docker hands out
+        # in order from .2, so it never clashes with a gateway.
+        ipv4_address: ${LMS_EDGE_IP:-10.89.0.200}
+    volumes:
+      - ../edge/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "8080:8080"
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/edge-health || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+networks:
+  # Only the edge and the gateways. A fixed subnet, so the edge can have a fixed address in it. If it clashes with
+  # a network on your machine, set LMS_EDGE_SUBNET and LMS_EDGE_IP (an address inside it) in .env.dev.
+  edge-net:
+    name: lms-edge-net
+    ipam:
+      config:
+        - subnet: ${LMS_EDGE_SUBNET:-10.89.0.0/24}

@@ -4,7 +4,6 @@ import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
-import java.util.Set;
 
 import org.springframework.cloud.gateway.filter.ratelimit.KeyResolver;
 import org.springframework.http.server.reactive.ServerHttpRequest;
@@ -16,7 +15,8 @@ import reactor.core.publisher.Mono;
  * <ul>
  * <li>By default it is the address the connection comes from. {@code X-Forwarded-For} is ignored, because
  *     any client can send it: trusting it would let an attacker pick a new "IP" for every request.</li>
- * <li>Only when the connection comes from a listed trusted proxy ({@code LMS_TRUSTED_PROXIES}, empty by
+ * <li>Only when the connection comes from a listed trusted proxy ({@code LMS_TRUSTED_PROXIES}: addresses or
+ *     IPv4 CIDR ranges, empty by
  *     default) is {@code X-Forwarded-For} read: from the right, skipping trusted proxies, the first other
  *     address is the client.</li>
  * </ul>
@@ -25,10 +25,10 @@ public class ClientIpKeyResolver implements KeyResolver {
 
     static final String X_FORWARDED_FOR = "X-Forwarded-For";
 
-    private final Set<String> trustedProxies;
+    private final TrustedProxies trustedProxies;
 
     public ClientIpKeyResolver(Collection<String> trustedProxies) {
-        this.trustedProxies = Set.copyOf(trustedProxies);
+        this.trustedProxies = new TrustedProxies(trustedProxies);
     }
 
     @Override

@@ -32,6 +32,26 @@ class ClientIpKeyResolverTest {
     }
 
     @Test
+    void aTrustedRangeOfProxiesIsSkippedAndTheRealClientIsUsed() {
+        ClientIpKeyResolver resolver = new ClientIpKeyResolver(List.of("10.89.0.0/24"));
+
+        // nginx appends the address it saw; a value the client sent itself stays on the left.
+        assertThat(resolve(resolver, request(new InetSocketAddress("10.89.0.3", 40000), "6.6.6.6, 172.17.0.1")))
+                .isEqualTo("172.17.0.1");
+    }
+
+    @Test
+    void behindTheHaEdgeOnlyTheEdgeIsTrustedSoAForgedAddressIsIgnored() {
+        // HA mode (compose.ha.yml): only the edge's fixed address is trusted. Host traffic reaches nginx from the
+        // network's gateway address 10.89.0.1; if the whole subnet were trusted, that would be skipped too and the
+        // forged 203.0.113.99 would become the client.
+        ClientIpKeyResolver resolver = new ClientIpKeyResolver(List.of("10.89.0.200"));
+
+        assertThat(resolve(resolver, request(new InetSocketAddress("10.89.0.200", 40000), "203.0.113.99, 10.89.0.1")))
+                .isEqualTo("10.89.0.1");
+    }
+
+    @Test
     void connectionFromAnUntrustedAddressIgnoresXForwardedForEvenWithProxiesListed() {
         ClientIpKeyResolver resolver = new ClientIpKeyResolver(List.of("10.0.0.5"));
 

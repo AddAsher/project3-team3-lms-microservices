@@ -17,6 +17,7 @@
     <properties>
         <java.version>21</java.version>
         <spring-cloud.version>2025.1.5</spring-cloud.version>
+        <springdoc.version>3.2.0</springdoc.version>
         <jacoco.version>0.8.16</jacoco.version>
         <wiremock.version>3.13.2</wiremock.version>
         <!-- D-11: build fails below these ratios (line and branch) -->
@@ -46,6 +47,14 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-kafka</artifactId>
+        </dependency>
+
+        <!-- Aggregated Swagger UI (P3-API-001, D-19): one UI at /swagger-ui.html listing every service's
+             /v3/api-docs, fetched through the gateway. Same springdoc line as the services. -->
+        <dependency>
+            <groupId>org.springdoc</groupId>
+            <artifactId>springdoc-openapi-starter-webflux-ui</artifactId>
+            <version>${springdoc.version}</version>
         </dependency>
 
         <!-- Config server client: routes and CORS come from config-repo/api-gateway*.yml -->

@@ -10,6 +10,9 @@
                          Creates .env.dev from .env.example the first time.
                          Creates the dev JWT signing key secrets/jwt_private.pem the first time.
                          (git-ignored; made with a throwaway OpenSSL container, as Windows has no OpenSSL).
+      up -Ha             The same in HA mode (compose.yml + compose.ha.yml, ASSUMPTIONS D-18): two replicas
+                         of api-gateway, identity, course and enrolment-assessment, and an nginx edge on 8080.
+                         Those four are then not published on the host; reach them through the edge.
       down               Stop and remove the containers. Data (database, Kafka) is kept.
       ps                 Show container status and health.
       logs [name]        Follow logs of one container, or of all of them.
@@ -17,13 +20,20 @@
       restart <name>     Restart one container without rebuilding (e.g. config-server after editing config-repo/).
       reset              Stop everything AND delete the database and Kafka volumes. Asks first.
 
-    Mac and Linux: the Makefile in the repo root has the same targets (make up ENV=dev).
+    down, ps, logs, rebuild, restart and reset find out by themselves whether the HA stack is running (the edge
+    container exists) and then use both compose files, so they work the same in both modes. -Ha forces HA mode.
+    A plain "up" refuses to start while the HA stack runs ("down" first).
+
+    Mac and Linux: the Makefile in the repo root has the same targets (make up ENV=dev, make up-ha).
 
 .PARAMETER Command
     up, down, ps, logs, rebuild, restart or reset.
 
 .PARAMETER Name
     Container name for logs, rebuild and restart, e.g. course-service.
+
+.PARAMETER Ha
+    HA mode: also use infra/compose/compose.ha.yml. Needed only for up; the other commands detect it.
 
 .PARAMETER EnvName
     Environment (alias -Env): reads .env.<EnvName> from the repo root. Default dev.
@@ -33,11 +43,15 @@
 
 .EXAMPLE
     .\scripts\lms.ps1 rebuild course-service
+
+.EXAMPLE
+    .\scripts\lms.ps1 up -Ha
 #>
 # A plain param block (no [CmdletBinding]), like new-service.ps1.
 param(
     [string] $Command = '',
     [string] $Name = '',
+    [switch] $Ha,
     [ValidatePattern('^[a-z][a-z-]*$')]
     [Alias('Env')]
     [string] $EnvName = 'dev'
@@ -48,6 +62,7 @@ $ErrorActionPreference = 'Stop'
 
 $repoRoot    = Split-Path -Parent $PSScriptRoot
 $composeFile = [System.IO.Path]::Combine($repoRoot, 'infra', 'compose', 'compose.yml')
+$haFile      = [System.IO.Path]::Combine($repoRoot, 'infra', 'compose', 'compose.ha.yml')
 $envFile     = [System.IO.Path]::Combine($repoRoot, ".env.$EnvName")
 $envExample  = [System.IO.Path]::Combine($repoRoot, '.env.example')
 $secretsDir  = [System.IO.Path]::Combine($repoRoot, 'secrets')
@@ -56,7 +71,9 @@ $project     = 'lms'
 
 function Invoke-Compose {
     param([string[]] $ComposeArgs)
-    $allArgs = @('compose', '-p', $project, '-f', $composeFile, '--env-file', $envFile) + $ComposeArgs
+    $files = @('-f', $composeFile)
+    if ($script:useHa) { $files += @('-f', $haFile) }
+    $allArgs = @('compose', '-p', $project) + $files + @('--env-file', $envFile) + $ComposeArgs
     # docker compose writes progress to stderr. When output is redirected, Windows PowerShell 5.1 turns
     # each stderr line into an error record, which "Stop" would treat as fatal. Judge by the exit code.
     $ErrorActionPreference = 'Continue'
@@ -101,17 +118,32 @@ function Assert-JwtKey {
     }
 }
 
+# HA mode is running when the edge container exists (it is only in compose.ha.yml).
+function Test-HaRunning {
+    $ErrorActionPreference = 'Continue'
+    $ids = @(& docker ps -a -q --filter "label=com.docker.compose.project=$project" --filter 'label=com.docker.compose.service=edge' 2>$null)
+    return $LASTEXITCODE -eq 0 -and $ids.Count -gt 0
+}
+
 function Assert-Name([string] $what) {
     if ([string]::IsNullOrWhiteSpace($Name)) {
         throw "Give a container name: .\scripts\lms.ps1 $what <name>   (e.g. course-service)"
     }
 }
 
+# Which compose files: HA when asked for (-Ha), or when the HA stack is already there (except for a plain up).
+$script:useHa = [bool] $Ha
+if (-not $Ha -and $Command -ne 'up' -and $Command -ne '') { $script:useHa = Test-HaRunning }
+if ($script:useHa) { Write-Host 'HA mode (compose.yml + compose.ha.yml).' }
+
 switch ($Command) {
     'up' {
         Assert-Docker
         Assert-EnvFile
         Assert-JwtKey
+        if (-not $Ha -and (Test-HaRunning)) {
+            throw 'The HA stack is running. Use ".\scripts\lms.ps1 up -Ha", or "down" first to go back to the normal mode.'
+        }
         $timer = [System.Diagnostics.Stopwatch]::StartNew()
         # Build first, then start: "up --wait" times out if it has to wait for a long first build.
         Invoke-Compose @('build')
@@ -119,7 +151,11 @@ switch ($Command) {
         Invoke-Compose @('up', '-d', '--wait', '--wait-timeout', '420')
         $timer.Stop()
         Write-Host ("Build {0:mm\:ss}, start {1:mm\:ss}, total {2:mm\:ss}." -f $built, ($timer.Elapsed - $built), $timer.Elapsed)
-        Write-Host 'Stack is up. Gateway: http://localhost:8080   Smoke test: .\tests\api\smoke.ps1'
+        if ($Ha) {
+            Write-Host 'HA stack is up. Edge (to the two gateways): http://localhost:8080   Drill: .\tests\api\ha-drill.ps1'
+        } else {
+            Write-Host 'Stack is up. Gateway: http://localhost:8080   Smoke test: .\tests\api\smoke.ps1'
+        }
     }
     'down' {
         Assert-EnvFile
@@ -162,7 +198,7 @@ switch ($Command) {
         Write-Host 'Stack stopped and volumes deleted. The next "up" starts with empty databases.'
     }
     default {
-        Write-Host 'Usage: .\scripts\lms.ps1 up | down | ps | logs [name] | rebuild <name> | restart <name> | reset'
+        Write-Host 'Usage: .\scripts\lms.ps1 up [-Ha] | down | ps | logs [name] | rebuild <name> | restart <name> | reset'
         Write-Host 'Details: Get-Help .\scripts\lms.ps1 -Detailed'
         if ($Command -ne '') { exit 1 }
     }

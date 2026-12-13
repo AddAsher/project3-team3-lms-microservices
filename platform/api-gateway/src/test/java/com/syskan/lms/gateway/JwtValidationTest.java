@@ -168,19 +168,4 @@ class JwtValidationTest extends AbstractGatewayTest {
         assertThat(TestJwts.jwksRequests()).isEqualTo(before);
     }
 
-    @Test
-    void gatewayHealthAndInfoArePublic() {
-        webTestClient.get().uri("/actuator/health/liveness").exchange().expectStatus().isOk();
-        webTestClient.get().uri("/actuator/info").exchange().expectStatus().isOk();
-    }
-
-    @Test
-    void otherActuatorEndpointsNeedAToken() {
-        webTestClient.get().uri("/actuator/prometheus").exchange()
-                .expectStatus().isUnauthorized()
-                .expectHeader().valueEquals(GatewayHeaders.REJECTED_BY, "api-gateway");
-        // With a token the gateway lets it through (metrics export itself is off in tests: 404, not 401).
-        authorized().get().uri("/actuator/prometheus").exchange()
-                .expectHeader().doesNotExist(GatewayHeaders.REJECTED_BY);
-    }
 }

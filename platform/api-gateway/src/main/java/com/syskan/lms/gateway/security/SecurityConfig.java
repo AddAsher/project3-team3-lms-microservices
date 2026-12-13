@@ -14,6 +14,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.core.env.Environment;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.security.config.annotation.web.reactive.EnableWebFluxSecurity;
 import org.springframework.security.config.web.server.SecurityWebFiltersOrder;
@@ -26,7 +27,6 @@ import org.springframework.security.web.server.SecurityWebFilterChain;
 import org.springframework.security.web.server.context.NoOpServerSecurityContextRepository;
 import org.springframework.security.web.server.savedrequest.NoOpServerRequestCache;
 import org.springframework.security.web.server.util.matcher.OrServerWebExchangeMatcher;
-import org.springframework.security.web.server.util.matcher.PathPatternParserServerWebExchangeMatcher;
 import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatcher;
 import org.springframework.web.cors.reactive.CorsConfigurationSource;
 import org.springframework.web.cors.reactive.CorsUtils;
@@ -37,8 +37,8 @@ import org.springframework.web.util.pattern.PathPatternParser;
 /**
  * The gateway as security checkpoint (HLD §3.4, P3-GW-002/003). Two stateless filter chains:
  * <ol>
- * <li><b>public</b>: CORS preflight, the gateway's own health and info, and every path whose first RBAC
- *     rule is {@code public} (sign-up and sign-in). No token is read at all, so an old token a client
+ * <li><b>public</b>: CORS preflight, everything on the management port (health, info, prometheus;
+ *     D-17) and every path whose first RBAC rule is {@code public} (sign-up and sign-in). No token is read at all, so an old token a client
  *     sends along with {@code /auth/refresh} can't turn the refresh into a 401.</li>
  * <li><b>everything else</b>: a valid RS256 token is required (JWKS from identity-service, expiry,
  *     issuer, audience), it must not be revoked ({@link TokenRevocationWebFilter}), then the
@@ -53,9 +53,6 @@ import org.springframework.web.util.pattern.PathPatternParser;
 @EnableConfigurationProperties(RbacProperties.class)
 public class SecurityConfig {
 
-    /** The gateway's own actuator endpoints anyone may call (Docker health checks use readiness). */
-    static final String[] PUBLIC_ACTUATOR_PATHS = {"/actuator/health/**", "/actuator/info"};
-
     @Bean
     AccessPolicy accessPolicy(RbacProperties properties) {
         return AccessPolicy.of(properties.rules());
@@ -63,9 +60,10 @@ public class SecurityConfig {
 
     @Bean
     @Order(Ordered.HIGHEST_PRECEDENCE)
-    SecurityWebFilterChain publicChain(ServerHttpSecurity http, AccessPolicy policy, CorsConfigurationSource cors) {
+    SecurityWebFilterChain publicChain(ServerHttpSecurity http, AccessPolicy policy, CorsConfigurationSource cors,
+            Environment environment) {
         return stateless(http, cors)
-                .securityMatcher(publicRequests(policy))
+                .securityMatcher(publicRequests(policy, new ManagementPortMatcher(environment)))
                 .authorizeExchange(exchanges -> exchanges.anyExchange().permitAll())
                 .build();
     }
@@ -104,8 +102,11 @@ public class SecurityConfig {
                 .securityContextRepository(NoOpServerSecurityContextRepository.getInstance());
     }
 
-    /** Requests that need no token: CORS preflight, public actuator paths and public RBAC rules. */
-    static ServerWebExchangeMatcher publicRequests(AccessPolicy policy) {
+    /**
+     * Requests that need no token: CORS preflight, anything on the management port (actuator only) and
+     * public RBAC rules. The public port has no actuator: {@code /actuator/**} there is an unknown path.
+     */
+    static ServerWebExchangeMatcher publicRequests(AccessPolicy policy, ServerWebExchangeMatcher managementPort) {
         ServerWebExchangeMatcher preflight = exchange -> CorsUtils.isPreFlightRequest(exchange.getRequest())
                 ? ServerWebExchangeMatcher.MatchResult.match()
                 : ServerWebExchangeMatcher.MatchResult.notMatch();
@@ -117,10 +118,7 @@ public class SecurityConfig {
                     ? ServerWebExchangeMatcher.MatchResult.match()
                     : ServerWebExchangeMatcher.MatchResult.notMatch();
         };
-        return new OrServerWebExchangeMatcher(preflight,
-                new PathPatternParserServerWebExchangeMatcher(PUBLIC_ACTUATOR_PATHS[0]),
-                new PathPatternParserServerWebExchangeMatcher(PUBLIC_ACTUATOR_PATHS[1]),
-                publicRule);
+        return new OrServerWebExchangeMatcher(preflight, managementPort, publicRule);
     }
 
     /** The {@code roles} claim as authorities: {@code ["ADMIN"]} becomes {@code ROLE_ADMIN}, as in the services. */

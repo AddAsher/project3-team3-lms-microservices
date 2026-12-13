@@ -4,9 +4,35 @@
 # and fails if a rule in lms.gateway.rbac.rules has no rows here. Change a rule => change its rows.
 #
 # role:     anonymous (no token), LEARNER, TRAINER or ADMIN (a token with that one role)
-# expected: forwarded (reached the service), 401 (no valid token) or 403 (wrong role), both from the gateway
+# expected: forwarded (reached the service), 401 (no valid token) or 403 (wrong role), both from the gateway,
+#           or gateway (public, answered by the gateway itself: the aggregated Swagger UI, D-19)
 # The gateway checks roles only; "owner" and "enrolled" checks are the service's job (after "forwarded").
 method,path,role,expected
+# GET /swagger-ui.html -> public (aggregated Swagger, D-19)
+GET,/swagger-ui.html,anonymous,gateway
+GET,/swagger-ui.html,LEARNER,gateway
+GET,/swagger-ui.html,TRAINER,gateway
+GET,/swagger-ui.html,ADMIN,gateway
+# GET /swagger-ui/index.html -> public (aggregated Swagger, D-19)
+GET,/swagger-ui/index.html,anonymous,gateway
+GET,/swagger-ui/index.html,LEARNER,gateway
+GET,/swagger-ui/index.html,TRAINER,gateway
+GET,/swagger-ui/index.html,ADMIN,gateway
+# GET /webjars/swagger-ui/index.html -> public (aggregated Swagger, D-19)
+GET,/webjars/swagger-ui/index.html,anonymous,gateway
+GET,/webjars/swagger-ui/index.html,LEARNER,gateway
+GET,/webjars/swagger-ui/index.html,TRAINER,gateway
+GET,/webjars/swagger-ui/index.html,ADMIN,gateway
+# GET /v3/api-docs/course-service -> public (aggregated Swagger, D-19)
+GET,/v3/api-docs/course-service,anonymous,forwarded
+GET,/v3/api-docs/course-service,LEARNER,forwarded
+GET,/v3/api-docs/course-service,TRAINER,forwarded
+GET,/v3/api-docs/course-service,ADMIN,forwarded
+# GET /v3/api-docs/swagger-config -> public (aggregated Swagger, D-19)
+GET,/v3/api-docs/swagger-config,anonymous,gateway
+GET,/v3/api-docs/swagger-config,LEARNER,gateway
+GET,/v3/api-docs/swagger-config,TRAINER,gateway
+GET,/v3/api-docs/swagger-config,ADMIN,gateway
 # POST /api/v1/auth/register -> public
 POST,/api/v1/auth/register,anonymous,forwarded
 POST,/api/v1/auth/register,LEARNER,forwarded

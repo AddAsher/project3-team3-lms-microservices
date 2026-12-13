@@ -1,6 +1,7 @@
 # LMS dev stack for Mac and Linux (HLD §4.15). Same targets as scripts/lms.ps1 on Windows.
 #   make up ENV=dev    build what changed and start everything, wait until healthy
 #                      (creates the dev JWT key secrets/jwt_private.pem the first time)
+#   make up-ha         the same in HA mode (compose.ha.yml on top: replicas and an nginx edge on 8080, D-18)
 #   make down          stop and remove containers (data kept)
 #   make ps            status and health
 #   make logs [NAME=course-service]
@@ -8,12 +9,18 @@
 #   make restart NAME=config-server
 #   make reset         down AND delete the database and Kafka volumes (asks first)
 #   make smoke         run tests/api/smoke.ps1 (needs PowerShell 7: pwsh)
+# down, ps, logs, rebuild, restart and reset use the HA files by themselves when the HA stack is running
+# (its edge container exists), so they work the same in both modes.
 
 ENV ?= dev
 ENV_FILE := .env.$(ENV)
-COMPOSE := docker compose -p lms -f infra/compose/compose.yml --env-file $(ENV_FILE)
+COMPOSE_NORMAL := docker compose -p lms -f infra/compose/compose.yml --env-file $(ENV_FILE)
+COMPOSE_HA := docker compose -p lms -f infra/compose/compose.yml -f infra/compose/compose.ha.yml --env-file $(ENV_FILE)
+# HA mode is running when the edge container (only in compose.ha.yml) exists.
+HA_RUNNING = $(shell docker ps -a -q --filter label=com.docker.compose.project=lms --filter label=com.docker.compose.service=edge 2>/dev/null)
+COMPOSE = $(if $(HA_RUNNING),$(COMPOSE_HA),$(COMPOSE_NORMAL))
 
-.PHONY: up down ps logs rebuild restart reset smoke env-file jwt-key
+.PHONY: up up-ha down ps logs rebuild restart reset smoke env-file jwt-key
 
 env-file:
 	@if [ ! -f $(ENV_FILE) ]; then \
@@ -33,8 +40,14 @@ jwt-key:
 	fi
 
 up: env-file jwt-key
-	$(COMPOSE) build
-	$(COMPOSE) up -d --wait --wait-timeout 420
+	@test -z "$(HA_RUNNING)" || { echo "The HA stack is running. Use make up-ha, or make down first." >&2; exit 1; }
+	$(COMPOSE_NORMAL) build
+	$(COMPOSE_NORMAL) up -d --wait --wait-timeout 420
+
+up-ha: env-file jwt-key
+	$(COMPOSE_HA) build
+	$(COMPOSE_HA) up -d --wait --wait-timeout 420
+	@echo "HA stack is up. Edge: http://localhost:8080"
 
 down: env-file
 	$(COMPOSE) down
