@@ -1,15 +1,21 @@
 package com.syskan.lms.notification.support;
 
+import org.springframework.boot.jdbc.autoconfigure.JdbcConnectionDetails;
 import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.context.annotation.Bean;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
 /**
- * One real Postgres for the whole test run (no H2). The container is static and started once,
- * so every Spring test context reuses it; Testcontainers removes it when the JVM exits.
- * {@code @ServiceConnection} points the datasource (and Flyway) at it automatically.
+ * One real Postgres for the whole test JVM (no H2). The container is a static singleton, started once;
+ * Testcontainers removes it when the JVM exits. Every Spring test context reuses it.
+ *
+ * <p>The container is deliberately <b>not</b> a Spring bean. Spring Boot's Testcontainers support closes
+ * every container bean when its context closes ({@code destroyMethod = ""} does not prevent it), so a test
+ * class with {@code @DirtiesContext} or its own context used to stop the shared database under every other
+ * cached context. Only its connection details are a bean: the datasource and Flyway use them, exactly as
+ * {@code @ServiceConnection} would, and closing a context leaves the container running.
+ * {@code PostgresTestcontainerLifecycleIntegrationTest} proves it.
  */
 @TestConfiguration(proxyBeanMethods = false)
 public class PostgresTestcontainer {
@@ -25,9 +31,23 @@ public class PostgresTestcontainer {
         POSTGRES.start();
     }
 
-    @Bean(destroyMethod = "")
-    @ServiceConnection
-    PostgreSQLContainer postgresContainer() {
-        return POSTGRES;
+    @Bean
+    JdbcConnectionDetails postgresConnectionDetails() {
+        return new JdbcConnectionDetails() {
+            @Override
+            public String getJdbcUrl() {
+                return POSTGRES.getJdbcUrl();
+            }
+
+            @Override
+            public String getUsername() {
+                return POSTGRES.getUsername();
+            }
+
+            @Override
+            public String getPassword() {
+                return POSTGRES.getPassword();
+            }
+        };
     }
 }

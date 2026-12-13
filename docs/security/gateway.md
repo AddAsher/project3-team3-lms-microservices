@@ -19,6 +19,9 @@ This page explains, without code, what the gateway checks before a request reach
   old tokens stop working at the gateway within a second or two. They sign in again and get the new roles.
 - **The services still check too.** Each service checks the token again and applies its own detailed rules
   ("is this trainer the owner of this course?"). The gateway is the first lock, not the only one.
+- **Browser security headers on every answer.** They tell a browser not to run or frame an API answer, not to
+  leak the page address to other sites and not to offer the camera, microphone or location. Details:
+  [`hardening.md`](hardening.md).
 
 ## What happens to one request
 

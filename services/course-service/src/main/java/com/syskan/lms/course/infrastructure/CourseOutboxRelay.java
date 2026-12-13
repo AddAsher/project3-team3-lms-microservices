@@ -32,7 +32,7 @@ public class CourseOutboxRelay {
         }
         List<PendingEvent> events = jdbc.query("""
                 SELECT id, event_key, payload::text FROM outbox
-                WHERE published_at IS NULL ORDER BY occurred_at, id LIMIT 1
+                WHERE published_at IS NULL ORDER BY occurred_at, id LIMIT 100
                 """, (row, index) -> new PendingEvent(row.getObject("id", UUID.class),
                         row.getString("event_key"), row.getString("payload")));
         for (PendingEvent event : events) {

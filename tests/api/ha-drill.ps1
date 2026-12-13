@@ -143,7 +143,7 @@ foreach ($g in $gateways) {
         exit 1
     }
 }
-& "$PSScriptRoot\reset-rate-limits.ps1" | Out-Null
+& ([System.IO.Path]::Combine($PSScriptRoot, 'reset-rate-limits.ps1')) | Out-Null
 $r = Send-Json '/api/v1/auth/login' '{"email":"learner1@lms.test","password":"Password123!"}'
 if ($r.Status -ne 200 -or $r.Body -notmatch '"accessToken"\s*:\s*"([^"]+)"') {
     Write-Host ("FAIL  could not sign in as learner1: HTTP {0} {1}" -f $r.Status, $r.Body) -ForegroundColor Red

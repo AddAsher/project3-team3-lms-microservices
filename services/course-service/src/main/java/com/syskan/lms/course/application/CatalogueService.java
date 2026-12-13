@@ -9,6 +9,7 @@ import com.syskan.lms.course.infrastructure.CourseRepository;
 import com.syskan.lms.course.infrastructure.OutboxWriter;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -20,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional(readOnly = true)
 public class CatalogueService {
+    private static final Set<String> LEVELS = Set.of("BEGINNER", "INTERMEDIATE", "ADVANCED");
     private final CourseRepository courses;
     private final JdbcTemplate jdbc;
     private final OutboxWriter outbox;
@@ -44,8 +46,9 @@ public class CatalogueService {
                     builder.equal(root.get("categoryId"), categoryId));
         }
         if (level != null && !level.isBlank()) {
+            String normalizedLevel = normalizeLevel(level);
             filters = filters.and((root, criteria, builder) ->
-                    builder.equal(root.get("level"), normalizeLevel(level)));
+                    builder.equal(root.get("level"), normalizedLevel));
         }
         return courses.findAll(filters, pageable);
     }
@@ -118,6 +121,10 @@ public class CatalogueService {
     }
 
     private static String normalizeLevel(String level) {
-        return level.strip().toUpperCase(Locale.ROOT);
+        String normalized = level.strip().toUpperCase(Locale.ROOT);
+        if (!LEVELS.contains(normalized)) {
+            throw new BadRequestException("Course level must be BEGINNER, INTERMEDIATE, or ADVANCED");
+        }
+        return normalized;
     }
 }

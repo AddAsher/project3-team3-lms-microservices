@@ -1,5 +1,8 @@
 # P3 — LMS Microservices
 
+[![CI](https://github.com/AddAsher/project3-team3-lms-microservices/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/AddAsher/project3-team3-lms-microservices/actions/workflows/ci.yml?query=branch%3Adev)
+[![Security](https://github.com/AddAsher/project3-team3-lms-microservices/actions/workflows/security.yml/badge.svg?branch=dev)](https://github.com/AddAsher/project3-team3-lms-microservices/actions/workflows/security.yml?query=branch%3Adev)
+
 Revature Project 3: converting the P2 LMS modular monolith into independently deployable Spring Boot microservices.
 
 - Design: [`docs/`](docs/) (HLD/LLD, backlog workbook)
@@ -56,6 +59,9 @@ From the repo root:
 - `up` waits until every container is healthy. `smoke.ps1` checks readiness, signs in as `learner1@lms.test` and checks that the gateway routes each `/api/v1/<service>/info` to the right service; it ends with "All smoke checks passed."
 - `identity-flow.ps1` checks sign-up, sign-in, refresh, lockout and the admin API; `gateway-security.ps1` checks the gateway's token and role checks, token revocation and rate limits. Each script prints one PASS/FAIL line per check and exits 1 if any fails. They can run back to back in any order: each first empties the gateway's rate-limit counters in the dev Redis (`tests\api\reset-rate-limits.ps1`, dev only; revocation markers are kept).
 - `swagger-check.ps1` checks the aggregated Swagger UI: all six services in the dropdown, and each document read through the gateway has the same endpoints as the service's own.
+- `.\scripts\security-scan.ps1` runs the same security scans as CI in Docker: committed secrets, vulnerable dependencies and images, actuator/CORS/Swagger settings ([`docs/security/hardening.md`](docs/security/hardening.md)).
+- `.\scripts\check-template.ps1` checks that the template files are identical in the six services ([`docs/SERVICE_TEMPLATE.md`](docs/SERVICE_TEMPLATE.md)).
+- Every PR into `dev` or `main` runs CI and the security scans on GitHub; what runs, how to read a red check and how to rerun: [`docs/CI.md`](docs/CI.md).
 
 | Command | What it does |
 |---|---|

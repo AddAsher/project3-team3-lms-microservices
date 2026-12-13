@@ -105,7 +105,7 @@ paths:
   /api/v1/assessments/{id}/questions/ai-draft:
     post:
       operationId: draftAssessmentQuestions
-      description: Draft questions from a lesson in the same course. Requires the course owner.
+      description: Draft questions from a lesson in the same course. Requires an administrator or the trainer who owns the course.
       parameters:
         - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
       requestBody:
@@ -128,7 +128,7 @@ paths:
                 items: {$ref: '#/components/schemas/DraftQuestion'}
         '400': {description: Invalid request or lesson text}
         '401': {description: Authentication required}
-        '403': {description: Course owner role required}
+        '403': {description: Administrator or course-owning trainer required}
         '404': {description: Assessment or lesson was not found}
         '409': {description: Assessment is no longer eligible for drafting}
         '503': {description: A downstream dependency failed or returned unusable output}

@@ -46,7 +46,6 @@ public class SecurityConfig {
 
     static final String[] PUBLIC_PATHS = {
         "/actuator/health/**",
-        "/actuator/info",
         "/actuator/prometheus",
         "/swagger-ui.html",
         "/swagger-ui/**",
@@ -101,10 +100,10 @@ public class SecurityConfig {
     }
 
     /**
-     * Decodes bearer tokens with review-service's public keys (JWKS, fetched on first use) and
+     * Decodes bearer tokens with identity-service's public keys (JWKS, fetched on first use) and
      * accepts a token only if its signature and expiry are valid, {@code iss} is the expected issuer
      * and {@code aud} contains the expected audience (HLD §4.9, ASSUMPTIONS D-14). Built here instead
-     * of with {@code issuer-uri}, which would need a discovery endpoint review-service does not have.
+     * of with {@code issuer-uri}, which would need a discovery endpoint identity-service does not have.
      */
     @Bean
     JwtDecoder jwtDecoder(@Value("${spring.security.oauth2.resourceserver.jwt.jwk-set-uri}") String jwkSetUri,

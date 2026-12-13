@@ -25,7 +25,8 @@ public abstract class ContentIntegrationTest extends AbstractIntegrationTest {
 
     @BeforeEach
     void cleanDatabase() {
-        jdbc.execute("TRUNCATE outbox, lesson_progress, lesson, course_module, course_ref, course_enrolment CASCADE");
+        jdbc.execute("TRUNCATE outbox, processed_events, lesson_progress, lesson, course_module, course_ref, "
+                + "course_enrolment CASCADE");
     }
 
     /** A request authenticated as {@code userId} with the given roles (ADMIN, TRAINER, LEARNER). */
@@ -35,7 +36,7 @@ public abstract class ContentIntegrationTest extends AbstractIntegrationTest {
                 .authorities(SecurityConfig.rolesAuthoritiesConverter());
     }
 
-    /** Inserts a course into the local course copy, as the course-events consumer will. */
+    /** Inserts a course into the local course copy, as the course-events consumer does. */
     protected UUID givenCourse(String status, UUID trainerId) {
         UUID id = UUID.randomUUID();
         jdbc.update("INSERT INTO course_ref (course_id, status, trainer_id, synced_at) VALUES (?, ?, ?, ?)",
@@ -63,7 +64,7 @@ public abstract class ContentIntegrationTest extends AbstractIntegrationTest {
         return id;
     }
 
-    /** Inserts an enrolment into the local projection, as the enrolment-events consumer will. */
+    /** Inserts an enrolment into the local projection, as the enrolment-events consumer does. */
     protected void givenEnrolment(UUID courseId, UUID learnerId, String status) {
         jdbc.update("INSERT INTO course_enrolment (course_id, learner_id, status) VALUES (?, ?, ?)",
                 courseId, learnerId, status);

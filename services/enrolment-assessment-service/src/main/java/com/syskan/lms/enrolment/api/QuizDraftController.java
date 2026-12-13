@@ -48,11 +48,26 @@ public class QuizDraftController {
     }
 
     @PostMapping("/api/v1/assessments/{id}/questions/ai-draft")
-    @PreAuthorize("hasRole('TRAINER')")
+    @PreAuthorize("hasAnyRole('TRAINER','ADMIN')")
     public List<QuizDraftStorage.SavedQuestion> draft(@PathVariable UUID id, @Valid @RequestBody DraftRequest request,
             JwtAuthenticationToken caller) {
         UUID courseId = storage.draftCourseId(id);
         String token = caller.getToken().getTokenValue();
+        if (caller.getAuthorities().stream().noneMatch(role -> role.getAuthority().equals("ROLE_ADMIN"))) {
+            requireCourseOwner(courseId, token, caller.getToken().getSubject());
+        }
+        ChatModel model = models.getIfAvailable();
+        if (model == null) {
+            throw new QuizDraftUnavailableException("No quiz model is configured");
+        }
+        Lesson lesson = fetchLesson(request.lessonId(), token);
+        if (lesson == null || !courseId.equals(lesson.courseId())) {
+            throw new BadRequestException("The lesson must belong to the assessment course");
+        }
+        return storage.save(id, courseId, new QuizDraftGenerator(model, json).generate(lesson.bodyText(), request.count()));
+    }
+
+    private void requireCourseOwner(UUID courseId, String token, String subject) {
         CourseOwner owner;
         try {
             owner = courses.get().uri("/api/v1/courses/{id}", courseId)
@@ -65,16 +80,14 @@ public class QuizDraftController {
         } catch (RestClientException ex) {
             throw new QuizDraftUnavailableException("The course service is unavailable");
         }
-        if (owner == null || !String.valueOf(owner.trainerId()).equals(caller.getToken().getSubject())) {
+        if (owner == null || !String.valueOf(owner.trainerId()).equals(subject)) {
             throw new ForbiddenException("Only the course owner can draft questions");
         }
+    }
 
-        ChatModel model = models.getIfAvailable();
-        if (model == null) {
-            throw new QuizDraftUnavailableException("No quiz model is configured");
-        }
-        Lesson lesson = breakers.create("quizLesson").run(() -> content.get()
-                        .uri("/api/v1/lessons/{id}", request.lessonId())
+    private Lesson fetchLesson(UUID lessonId, String token) {
+        return breakers.create("quizLesson").run(() -> content.get()
+                        .uri("/api/v1/lessons/{id}", lessonId)
                         .headers(headers -> headers.setBearerAuth(token))
                         .retrieve()
                         .onStatus(status -> status.value() == 404, (httpRequest, response) -> {
@@ -87,10 +100,6 @@ public class QuizDraftController {
                     }
                     throw new QuizDraftUnavailableException("The content service is unavailable");
                 });
-        if (lesson == null || !courseId.equals(lesson.courseId())) {
-            throw new BadRequestException("The lesson must belong to the assessment course");
-        }
-        return storage.save(id, courseId, new QuizDraftGenerator(model, json).generate(lesson.bodyText(), request.count()));
     }
 
     public record DraftRequest(@NotNull UUID lessonId, @Min(1) @Max(10) int count) {}

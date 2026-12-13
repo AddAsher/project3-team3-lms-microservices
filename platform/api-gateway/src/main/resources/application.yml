@@ -148,7 +148,7 @@ spring:
             - id: content-service
               uri: ${CONTENT_URI:http://content-service:8083}
               predicates:
-                - Path=/api/v1/courses/*/modules/**,/api/v1/courses/*/content,/api/v1/courses/*/progress,/api/v1/modules/**,/api/v1/lessons/**,/api/v1/content/**
+                - Path=/api/v1/courses/*/modules/**,/api/v1/courses/*/progress,/api/v1/modules/**,/api/v1/lessons/**,/api/v1/content/**
             - id: enrolment-assessment-service
               uri: ${ENROLMENT_URI:http://enrolment-assessment-service:8084}
               predicates:
@@ -239,9 +239,7 @@ lms:
         - { method: PUT, path: /api/v1/courses/*/modules/order, access: "TRAINER,ADMIN" }
         - { method: POST, path: /api/v1/modules/*/lessons, access: "TRAINER,ADMIN" }
         - { method: PUT, path: /api/v1/modules/*/lessons/order, access: "TRAINER,ADMIN" }
-        - { method: PATCH, path: /api/v1/modules/*/order, access: "TRAINER,ADMIN" }
         - { method: "PUT,DELETE", path: /api/v1/modules/*, access: "TRAINER,ADMIN" }
-        - { method: GET, path: /api/v1/courses/*/content, access: authenticated }
         - { method: GET, path: /api/v1/courses/*/progress, access: LEARNER }
         - { method: PUT, path: /api/v1/lessons/*/progress, access: LEARNER }
         - { method: GET, path: /api/v1/lessons/*, access: authenticated }
@@ -293,28 +291,20 @@ server:
   port: ${SERVER_PORT:8080}
   shutdown: graceful
 
-info:
-  app:
-    name: ${spring.application.name}
-    version: '@project.version@'
-
 management:
-  # Actuator on its own port (ASSUMPTIONS D-17): health, info and prometheus, no token. Not published to
-  # the host; the Docker healthcheck and Prometheus (api-gateway:8090 inside lms-net) use it.
+  # Actuator on its own port (ASSUMPTIONS D-17): health and prometheus only (P3-SEC-001, D-20), no token.
+  # Not published to the host; the Docker healthcheck and Prometheus (api-gateway:8090 inside lms-net) use it.
   # Port 8080 serves no /actuator/** at all: 401 without a token, 404 with one, like any unknown path.
   server:
     port: ${MANAGEMENT_PORT:8090}
   endpoints:
     web:
       exposure:
-        include: health,info,prometheus
+        include: health,prometheus
   endpoint:
     health:
       probes:
         enabled: true
-  info:
-    env:
-      enabled: true
   tracing:
     sampling:
       probability: 1.0

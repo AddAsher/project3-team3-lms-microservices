@@ -28,13 +28,13 @@ class ManagementPortMatcherTest {
 
     @Test
     void noManagementPortYetMatchesNothing() {
-        assertThat(matches("/actuator/info", 8090)).isFalse();
+        assertThat(matches("/actuator/health", 8090)).isFalse();
     }
 
     @Test
     void aRequestWithoutALocalAddressDoesNotMatch() {
         environment.setProperty(ManagementPortMatcher.LOCAL_MANAGEMENT_PORT, "8090");
-        MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/actuator/info"));
+        MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/actuator/health"));
 
         assertThat(matcher.matches(exchange).block().isMatch()).isFalse();
     }

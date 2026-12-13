@@ -15,7 +15,8 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,prometheus
+        # Only health and prometheus (P3-SEC-001, ASSUMPTIONS D-20).
+        include: health,prometheus
   tracing:
     export:
       otlp:

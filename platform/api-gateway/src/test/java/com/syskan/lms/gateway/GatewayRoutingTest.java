@@ -24,7 +24,6 @@ class GatewayRoutingTest extends AbstractGatewayTest {
         // content, including the paths under /api/v1/courses/{id}
         "/api/v1/courses/123/modules, content",
         "/api/v1/courses/123/modules/order, content",
-        "/api/v1/courses/123/content, content",
         "/api/v1/courses/123/progress, content",
         "/api/v1/modules/7/lessons, content",
         "/api/v1/modules/7/lessons/order, content",

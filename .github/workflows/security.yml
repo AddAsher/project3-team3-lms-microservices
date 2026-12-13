@@ -1,0 +1,245 @@
+# Security scans (P3-SEC-001, ASSUMPTIONS D-20, docs/security/hardening.md). Every scan runs through
+# scripts/security-scan.ps1, so a developer gets the same result with the same command on their machine.
+#
+# - secrets: gitleaks (Docker image) with .gitleaks.toml. On a PR only the PR's commits; otherwise the whole history.
+# - dependencies: Trivy filesystem scan of every pom.xml (and package-lock.json once the frontend has one).
+# - images (<name>): builds the image and scans it with Trivy (OS packages and the jars inside).
+# - hardening: scripts/check-hardening.ps1 (actuator health/prometheus only, CORS allowlist, no Swagger in prod).
+# - security-ok: the one check branch protection requires (same rule as ci-ok in ci.yml).
+#
+# Trivy fails on CRITICAL or HIGH findings that have a fixed version (--ignore-unfixed). Accepted findings go in
+# .trivyignore / .gitleaks.toml with a reason, never by lowering the severity. On a PR, dependencies and images
+# run only when something they scan changed; pushes to dev and main, the weekly run and a manual run scan
+# everything, so a new CVE in an unchanged image is still found.
+name: Security
+
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev, main]
+  schedule:
+    - cron: '17 5 * * 1'   # Mondays 05:17 UTC: new CVEs in code nobody changed
+  workflow_dispatch:
+
+concurrency:
+  group: security-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read   # dorny/paths-filter lists the PR's files through the API
+
+jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      dependencies: ${{ steps.matrix.outputs.dependencies }}
+      images: ${{ steps.matrix.outputs.images }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Which paths changed
+        id: filter
+        if: github.event_name == 'pull_request'
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            identity-service: ['services/identity-service/**']
+            course-service: ['services/course-service/**']
+            content-service: ['services/content-service/**']
+            enrolment-assessment-service: ['services/enrolment-assessment-service/**']
+            review-service: ['services/review-service/**']
+            notification-reporting-service: ['services/notification-reporting-service/**']
+            api-gateway: ['platform/api-gateway/**']
+            config-server: ['platform/config-server/**']
+            # The scan settings: everything again.
+            scan: ['.github/workflows/security.yml', 'scripts/security-scan.ps1', '.trivyignore']
+            dependencies: ['**/pom.xml', '**/package.json', '**/package-lock.json']
+
+      - name: What to scan
+        id: matrix
+        env:
+          EVENT: ${{ github.event_name }}
+          CHANGED: ${{ steps.filter.outputs.changes || '[]' }}
+        run: |
+          all='["config-server","api-gateway","identity-service","course-service","content-service","enrolment-assessment-service","review-service","notification-reporting-service"]'
+          if [ "$EVENT" != "pull_request" ]; then
+            images="$all"
+            dependencies=true
+          else
+            images=$(jq -cn --argjson c "$CHANGED" --argjson a "$all" \
+              '[$a[] | . as $x | select(any($c[]; . == $x or . == "scan"))]')
+            dependencies=$(jq -rn --argjson c "$CHANGED" 'any($c[]; . == "dependencies" or . == "scan")')
+          fi
+          echo "images=$images" >> "$GITHUB_OUTPUT"
+          echo "dependencies=$dependencies" >> "$GITHUB_OUTPUT"
+          {
+            echo "### What is scanned"
+            echo "- secrets, hardening: always"
+            echo "- dependencies: $dependencies"
+            echo "- images: \`$images\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  secrets:
+    name: secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0      # gitleaks reads the commits, not only the files
+
+      - name: gitleaks (the PR's commits)
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        env:
+          RANGE: ${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}
+        run: ./scripts/security-scan.ps1 -Scan secrets -GitLogOpts "$env:RANGE"
+
+      - name: gitleaks (the whole history)
+        if: github.event_name != 'pull_request'
+        shell: pwsh
+        run: ./scripts/security-scan.ps1 -Scan secrets
+
+  hardening:
+    name: hardening
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Actuator, CORS and prod Swagger settings (NFR-008)
+        shell: pwsh
+        run: ./scripts/security-scan.ps1 -Scan hardening
+
+  dependencies:
+    name: dependencies
+    needs: changes
+    if: needs.changes.outputs.dependencies == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write   # SARIF upload to code scanning, where the repository allows it
+    steps:
+      - uses: actions/checkout@v4
+
+      # Trivy reads the dependencies' poms from ~/.m2 (--offline-scan): Maven Central answers a scan of eight
+      # projects with HTTP 429. security-scan.ps1 resolves each project with its Maven wrapper first.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: '**/pom.xml'
+
+      - name: Trivy database cache (one a day)
+        id: day
+        run: echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/trivy-cache
+          key: trivy-${{ steps.day.outputs.day }}
+          restore-keys: trivy-
+
+      - name: Trivy filesystem scan
+        shell: pwsh
+        run: |
+          Get-ChildItem -Recurse -Filter mvnw | ForEach-Object { chmod +x $_.FullName }
+          ./scripts/security-scan.ps1 -Scan dependencies -Sarif -OutDir "$env:RUNNER_TEMP/reports" -TrivyCache "$env:RUNNER_TEMP/trivy-cache"
+
+      # The Trivy container writes its cache as root; actions/cache saves it as the runner user.
+      - name: Let actions/cache read the Trivy cache
+        if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/trivy-cache" || true
+
+      - name: Upload the report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-dependencies
+          path: ${{ runner.temp }}/reports/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      # Code scanning is only available for public repositories (or with GitHub Advanced Security): skipped on a
+      # private one, and never fails the job.
+      - name: SARIF to code scanning (public repository only)
+        if: ${{ !cancelled() && !github.event.repository.private }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CATEGORY: trivy-dependencies
+          SARIF: ${{ runner.temp }}/reports/dependencies.sarif
+        run: ./.github/scripts/upload-sarif.sh
+
+  images:
+    name: image (${{ matrix.image }})
+    needs: changes
+    if: needs.changes.outputs.images != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      security-events: write   # SARIF upload to code scanning, where the repository allows it
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJSON(needs.changes.outputs.images) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Trivy database cache (one a day)
+        id: day
+        run: echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/trivy-cache
+          key: trivy-${{ steps.day.outputs.day }}
+          restore-keys: trivy-
+
+      - name: Build and scan lms/${{ matrix.image }}:dev
+        shell: pwsh
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: ./scripts/security-scan.ps1 -Scan images -Image $env:IMAGE -Sarif -OutDir "$env:RUNNER_TEMP/reports" -TrivyCache "$env:RUNNER_TEMP/trivy-cache"
+
+      # The Trivy container writes its cache as root; actions/cache saves it as the runner user.
+      - name: Let actions/cache read the Trivy cache
+        if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/trivy-cache" || true
+
+      - name: Upload the report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-image-${{ matrix.image }}
+          path: ${{ runner.temp }}/reports/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: SARIF to code scanning (public repository only)
+        if: ${{ !cancelled() && !github.event.repository.private }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CATEGORY: trivy-image-${{ matrix.image }}
+          SARIF: ${{ runner.temp }}/reports/image-${{ matrix.image }}.sarif
+        run: ./.github/scripts/upload-sarif.sh
+
+  security-ok:
+    name: security-ok
+    needs: [changes, secrets, hardening, dependencies, images]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed or was skipped
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$NEEDS" | jq -e 'to_entries | all(.value.result == "success" or .value.result == "skipped")' > /dev/null \
+            || { echo "::error::A security job failed or was cancelled (see the list above)."; exit 1; }
