@@ -79,7 +79,7 @@ Same paths and bodies as the P2 monolith's M3 module (ids are UUIDs). Full contr
 | `GET /api/v1/courses/{courseId}/progress` | enrolled LEARNER (own progress) |
 | `GET /api/v1/content/info` | any valid token (template sample endpoint) |
 | `GET /actuator/health/readiness`, `/actuator/health/liveness` | public (readiness includes the database) |
-| `GET /actuator/info`, `/actuator/prometheus`, `/swagger-ui.html`, `/v3/api-docs` | public |
+| `GET /actuator/prometheus`, `/swagger-ui.html`, `/v3/api-docs` | public |
 
 Lessons are a VIDEO, ARTICLE, PDF or LINK with an http(s) URL, optional duration and description,
 plus optional `bodyText` for AI quiz drafting. Deletes are soft. A course is complete when every

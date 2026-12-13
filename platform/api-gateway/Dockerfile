@@ -4,13 +4,15 @@
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /build
 
-# Dependencies first: this layer is cached until pom.xml changes.
+# Dependencies first: this layer is cached until pom.xml changes. The Maven repository is a BuildKit cache
+# mount, shared by every image built on the same machine (the 8 images of the stack download each
+# dependency once); "locked" stops two parallel builds writing to it at once.
 COPY pom.xml .
-RUN mvn -B -q dependency:go-offline
+RUN --mount=type=cache,target=/root/.m2,sharing=locked mvn -B -q dependency:go-offline
 
 # Tests run in CI and in "mvnw verify", not in the image build.
 COPY src ./src
-RUN mvn -B -q package -DskipTests && mv target/*.jar app.jar
+RUN --mount=type=cache,target=/root/.m2,sharing=locked mvn -B -q package -DskipTests && mv target/*.jar app.jar
 
 # Split the jar into layers (dependencies change rarely, application code often), so a
 # code-only change rebuilds and pushes only the small "application" layer.
@@ -18,6 +20,12 @@ RUN java -Djarmode=tools -jar app.jar extract --layers --destination extracted
 
 # ---- Runtime stage -----------------------------------------------------------
 FROM eclipse-temurin:21-jre
+
+# Security updates published after the base image was built (ASSUMPTIONS D-20): the Trivy image scan fails on
+# a HIGH or CRITICAL finding that has a fix, and Ubuntu often ships the fix before the base image is rebuilt.
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
 
 RUN groupadd --system --gid 10001 app \
     && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
@@ -35,7 +43,7 @@ COPY --from=build --chown=app:app /build/extracted/snapshot-dependencies/ ./
 COPY --from=build --chown=app:app /build/extracted/application/ ./
 USER app
 
-# 8080: the API. 8090: actuator (health, info, prometheus), for the healthcheck and Prometheus inside the network.
+# 8080: the API. 8090: actuator (health, prometheus), for the healthcheck and Prometheus inside the network.
 EXPOSE 8080 8090
 
 # curl ships with the base image, so no extra packages are installed for this.

@@ -30,12 +30,15 @@ decisions are in [`docs/ASSUMPTIONS.md`](../../docs/ASSUMPTIONS.md) D-17.
   Methods GET, POST, PUT, PATCH, DELETE, OPTIONS; headers `Authorization`, `Content-Type`, `X-Request-Id`;
   exposed `X-Request-Id`, `Location`, `Retry-After`, `X-Rejected-By`. CORS runs inside the security filter chain, so
   the gateway's own 401/403/429 carry the CORS headers too and the SPA can read them.
+- **Security headers.** Every answer gets `Content-Security-Policy`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`
+  and `Permissions-Policy`, once each; the Swagger UI gets a policy that allows only the gateway itself. No HSTS until
+  there is TLS. Details: [`docs/security/hardening.md`](../../docs/security/hardening.md) (D-20).
 
 **Public paths** (no token needed, and none is read): `POST /api/v1/auth/register`, `/login`, `/refresh`, `/logout`;
 CORS preflight (`OPTIONS` with `Origin` and `Access-Control-Request-Method`).
 Everything else needs a token, including paths no route knows: without a token they get 401, with one 404, so an
 anonymous caller can't find out which paths exist. That includes `/actuator/**` on 8080: the actuator lives on the
-management port 8090 (health, info, prometheus, no token), which is not published, so Prometheus scrapes
+management port 8090 (health and prometheus only, no token), which is not published, so Prometheus scrapes
 `api-gateway:8090` inside `lms-net` and the metrics are not public (D-17).
 
 ## Filter order
@@ -46,16 +49,17 @@ What happens to one request, in order (the real order in the code):
 |---|---|---|---|
 | 1 | Request id | `RequestIdWebFilter` (`HIGHEST_PRECEDENCE`) | |
 | 2 | Mark gateway answers | `RejectedByWebFilter` (`HIGHEST_PRECEDENCE + 1`): adds `X-Rejected-By: api-gateway` to every 401/403/429/503 the gateway itself produced | |
-| 3 | Spring Security (`WebFilterChainProxy`, order -100). Public chain for the public paths: CORS only, no token read. Protected chain for everything else: | `SecurityConfig` | |
-| 3a | CORS | security chain | 403 (bad origin) |
-| 3b | Token check: bearer token, JWKS, expiry, issuer, audience | `oauth2ResourceServer` + `GatewayJwtDecoder`, `CachingJwkSource` | 401 `UNAUTHORIZED`, 401 `INVALID_TOKEN`, 503 |
-| 3c | Revocation: token issued before the user's last role or status change? | `TokenRevocationWebFilter` (right after `AUTHENTICATION`) | 401 `TOKEN_REVOKED` |
-| 3d | Role check: first matching RBAC rule | `RbacAuthorizationManager` (`AUTHORIZATION`) | 403 `FORBIDDEN` |
-| 4 | Identity headers from the token | `IdentityHeadersWebFilter` (order 0) | |
-| 5 | Route lookup | Spring Cloud Gateway | 404 `NOT_FOUND` |
-| 6 | Rate limits: per user (default filter, every route), then per IP (`identity-auth` route only) | `RequestRateLimiter` + `PerMinuteRedisRateLimiter` | 429 `RATE_LIMITED` |
-| 7 | Retry: GET and HEAD only, on a connection error or a 502/503 from the service, at most 2 more tries (default filter, after the rate limit so a retry is not counted again) | `Retry` | |
-| 8 | Forward to the service (each new connection to the next replica in turn) | Spring Cloud Gateway + `ReplicaRotatingResolverGroup` | 503, 504 |
+| 3 | Security headers: CSP, Referrer-Policy, nosniff, Permissions-Policy, set once just before the answer is sent (every answer, Swagger UI paths get their own CSP) | `SecurityHeadersWebFilter` (`HIGHEST_PRECEDENCE + 2`) | |
+| 4 | Spring Security (`WebFilterChainProxy`, order -100). Public chain for the public paths: CORS only, no token read. Protected chain for everything else: | `SecurityConfig` | |
+| 4a | CORS | security chain | 403 (bad origin) |
+| 4b | Token check: bearer token, JWKS, expiry, issuer, audience | `oauth2ResourceServer` + `GatewayJwtDecoder`, `CachingJwkSource` | 401 `UNAUTHORIZED`, 401 `INVALID_TOKEN`, 503 |
+| 4c | Revocation: token issued before the user's last role or status change? | `TokenRevocationWebFilter` (right after `AUTHENTICATION`) | 401 `TOKEN_REVOKED` |
+| 4d | Role check: first matching RBAC rule | `RbacAuthorizationManager` (`AUTHORIZATION`) | 403 `FORBIDDEN` |
+| 5 | Identity headers from the token | `IdentityHeadersWebFilter` (order 0) | |
+| 6 | Route lookup | Spring Cloud Gateway | 404 `NOT_FOUND` |
+| 7 | Rate limits: per user (default filter, every route), then per IP (`identity-auth` route only) | `RequestRateLimiter` + `PerMinuteRedisRateLimiter` | 429 `RATE_LIMITED` |
+| 8 | Retry: GET and HEAD only, on a connection error or a 502/503 from the service, at most 2 more tries (default filter, after the rate limit so a retry is not counted again) | `Retry` | |
+| 9 | Forward to the service (each new connection to the next replica in turn) | Spring Cloud Gateway + `ReplicaRotatingResolverGroup` | 503, 504 |
 
 So a request is only counted against a rate limit once it has a valid, unrevoked token and the right role
 (sign-in requests: always, per IP). A rejected request never reaches a service.

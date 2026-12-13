@@ -59,6 +59,7 @@ server:
   port: ${SERVER_PORT:8083}
   shutdown: graceful
 
+# Read by GET /api/v1/<pkg>/info and the OpenAPI document (there is no /actuator/info, see below).
 info:
   app:
     name: ${spring.application.name}
@@ -69,7 +70,8 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,prometheus
+        # Only health and prometheus (P3-SEC-001, ASSUMPTIONS D-20): /actuator/info and the rest are 404.
+        include: health,prometheus
   endpoint:
     health:
       probes:
@@ -77,9 +79,6 @@ management:
       group:
         readiness:
           include: readinessState,db
-  info:
-    env:
-      enabled: true
   tracing:
     sampling:
       probability: 1.0

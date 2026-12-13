@@ -18,12 +18,12 @@ export KAFKA_HEAP_OPTS="${KAFKA_HEAP_OPTS:--Xms32m -Xmx128m}"
 TOPICS=(
     lms.saga.enrolment.commands   # enrolment-assessment -> course-service (ValidateCourse)
     lms.saga.enrolment.replies    # course-service -> enrolment-assessment (CourseValidated, CourseRejected)
-    lms.enrolment.events          # enrolment-assessment -> notification-reporting, review
+    lms.enrolment.events          # enrolment-assessment -> notification-reporting, review, content (D-15)
     lms.course.events             # course-service -> content, enrolment-assessment, notification-reporting
     lms.content.events            # content-service -> enrolment-assessment
     lms.assessment.events         # enrolment-assessment -> notification-reporting
     lms.review.events             # review-service -> notification-reporting
-    lms.identity.events           # identity-service -> notification-reporting
+    lms.identity.events           # identity-service -> notification-reporting, api-gateway (D-17)
 )
 
 existing="$("$KAFKA_TOPICS" --bootstrap-server "$BOOTSTRAP" --list)"

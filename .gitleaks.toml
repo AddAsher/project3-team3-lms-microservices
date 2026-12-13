@@ -1,0 +1,40 @@
+# gitleaks configuration (P3-SEC-001, ASSUMPTIONS D-20, docs/security/hardening.md).
+# The default rules, plus allowlists for known false positives only. Each entry is narrow: one rule, the
+# files where the value is, and the value itself, so a real secret in the same files is still found.
+# Never allowlist a whole rule, or a file for every rule. A new entry needs a reason here and in hardening.md.
+
+title = "LMS gitleaks config"
+
+[extend]
+useDefault = true
+
+# Not a key: the gateway's internal metrics address (host:port/path), in the API scripts and the docs.
+# generic-api-key reads "api-gateway:" as a key name and what follows as its value.
+[[allowlists]]
+description = "api-gateway:8090/actuator/... is an address, not a key"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(^|/)(tests/api/.*\.ps1|docs/.*\.md|.*README\.md)$''']
+regexTarget = "match"
+regexes = ['''api-gateway:8090/actuator/''']
+
+# Fake example tokens in the OpenAPI examples of identity-service (and any service that copies them):
+# an access token whose payload is {"sub":"..."} and signature the word "signature", and a refresh token
+# that is base64 for "Bob knows this is not a real token". Shown in Swagger only.
+[[allowlists]]
+description = "fake example tokens in ApiExamples.java"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''(^|/)services/[^/]+/src/main/java/.*/api/ApiExamples\.java$''']
+regexes = [
+    '''^eyJraWQiOiJwWWNEIiwiYWxnIjoiUlMyNTYifQ\.eyJzdWIiOiIuLi4ifQ\.signature$''',
+    '''^Qm9iIGtub3dzIHRoaXMgaXMgbm90IGEgcmVhbCB0b2tlbg$''',
+]
+
+# Not a key: JwtKeyProvider checks a mounted key file for the PEM headers "-----BEGIN PRIVATE KEY-----"
+# and "-----BEGIN RSA PRIVATE KEY-----". The rule spans from one header string to the next. The real dev
+# key is made at runtime (secrets/, git-ignored) and tests generate theirs in memory.
+[[allowlists]]
+description = "PEM header strings checked in JwtKeyProvider.java"
+targetRules = ["private-key"]
+paths = ['''(^|/)services/identity-service/src/main/java/com/syskan/lms/identity/security/JwtKeyProvider\.java$''']

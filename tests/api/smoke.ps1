@@ -51,38 +51,12 @@ $services = [ordered]@{
     'notification' = @{ Port = 8086; Name = 'notification-reporting-service' }
 }
 
-# Invoke-WebRequest throws on 4xx/5xx in PowerShell 5.1; this returns status, headers and body either way.
+# Status, headers and body for any status: lib/http.ps1, one code path for PowerShell 5.1 and 7.
+. ([System.IO.Path]::Combine($PSScriptRoot, 'lib', 'http.ps1'))
+
 function Invoke-Http {
     param([string] $Url, [hashtable] $Headers = @{}, [string] $Method = 'GET', [string] $Json = $null)
-    $params = @{ Method = $Method; Uri = $Url; Headers = $Headers; UseBasicParsing = $true; TimeoutSec = 10 }
-    if ($Json) {
-        $params['ContentType'] = 'application/json; charset=utf-8'
-        $params['Body'] = [System.Text.Encoding]::UTF8.GetBytes($Json)
-    }
-    try {
-        $response = Invoke-WebRequest @params
-        # Content is a byte[] for content types PowerShell doesn't know (e.g. the actuator's), so decode it ourselves.
-        $body = [System.Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray())
-        return [pscustomobject]@{ Status = [int] $response.StatusCode; Headers = $response.Headers; Body = $body }
-    } catch [System.Net.WebException] {
-        $errorResponse = $_.Exception.Response
-        if ($null -eq $errorResponse) {
-            return [pscustomobject]@{ Status = 0; Headers = @{}; Body = $_.Exception.Message }
-        }
-        # PowerShell 5.1 has already read the error body; it is in ErrorDetails.
-        $body = ''
-        if ($null -ne $_.ErrorDetails) { $body = [string] $_.ErrorDetails.Message }
-        return [pscustomobject]@{ Status = [int] $errorResponse.StatusCode; Headers = $errorResponse.Headers; Body = $body }
-    } catch {
-        # PowerShell 7 throws HttpResponseException instead of WebException.
-        $errorResponse = $_.Exception.Response
-        if ($null -eq $errorResponse) {
-            return [pscustomobject]@{ Status = 0; Headers = @{}; Body = $_.Exception.Message }
-        }
-        $headers = @{}
-        foreach ($h in $errorResponse.Headers) { $headers[$h.Key] = ($h.Value -join ',') }
-        return [pscustomobject]@{ Status = [int] $errorResponse.StatusCode; Headers = $headers; Body = [string] $_.ErrorDetails.Message }
-    }
+    return Send-LmsHttp -Method $Method -Url $Url -Json $Json -Headers $Headers -TimeoutSec 10
 }
 
 function Get-Header($Headers, [string] $Name) {
@@ -129,7 +103,7 @@ function ConvertFrom-JsonOrNull([string] $text) {
 }
 
 Write-Host "Smoke test against $Gateway"
-if (-not $SkipRateLimitReset) { & "$PSScriptRoot\reset-rate-limits.ps1" }
+if (-not $SkipRateLimitReset) { & ([System.IO.Path]::Combine($PSScriptRoot, 'reset-rate-limits.ps1')) }
 
 # 1. config-server
 Test-Readiness 'config-server' "http://${HostName}:8888/actuator/health/readiness"

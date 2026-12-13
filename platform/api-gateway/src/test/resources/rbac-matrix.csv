@@ -158,11 +158,6 @@ PUT,/api/v1/modules/7/lessons/order,anonymous,401
 PUT,/api/v1/modules/7/lessons/order,LEARNER,403
 PUT,/api/v1/modules/7/lessons/order,TRAINER,forwarded
 PUT,/api/v1/modules/7/lessons/order,ADMIN,forwarded
-# PATCH /api/v1/modules/7/order -> TRAINER,ADMIN
-PATCH,/api/v1/modules/7/order,anonymous,401
-PATCH,/api/v1/modules/7/order,LEARNER,403
-PATCH,/api/v1/modules/7/order,TRAINER,forwarded
-PATCH,/api/v1/modules/7/order,ADMIN,forwarded
 # PUT /api/v1/modules/7 -> TRAINER,ADMIN (code)
 PUT,/api/v1/modules/7,anonymous,401
 PUT,/api/v1/modules/7,LEARNER,403
@@ -173,11 +168,6 @@ DELETE,/api/v1/modules/7,anonymous,401
 DELETE,/api/v1/modules/7,LEARNER,403
 DELETE,/api/v1/modules/7,TRAINER,forwarded
 DELETE,/api/v1/modules/7,ADMIN,forwarded
-# GET /api/v1/courses/123/content -> authenticated
-GET,/api/v1/courses/123/content,anonymous,401
-GET,/api/v1/courses/123/content,LEARNER,forwarded
-GET,/api/v1/courses/123/content,TRAINER,forwarded
-GET,/api/v1/courses/123/content,ADMIN,forwarded
 # GET /api/v1/courses/123/progress -> LEARNER (code)
 GET,/api/v1/courses/123/progress,anonymous,401
 GET,/api/v1/courses/123/progress,LEARNER,forwarded

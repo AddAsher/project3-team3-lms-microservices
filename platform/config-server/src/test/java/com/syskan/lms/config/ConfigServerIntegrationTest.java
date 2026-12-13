@@ -73,4 +73,33 @@ class ConfigServerIntegrationTest {
         mockMvc.perform(get("/actuator/prometheus"))
                 .andExpect(status().isOk());
     }
+
+    /**
+     * P3-SEC-001: only health and prometheus are exposed. Every other /actuator path is 404, and is not
+     * answered by the config endpoint as an application called "actuator" (UnexposedActuatorPathFilter).
+     */
+    @Test
+    void infoAndEveryOtherActuatorEndpointAreNotExposed() throws Exception {
+        for (String path : new String[] {"/actuator/info", "/actuator/env", "/actuator/beans", "/actuator/configprops",
+                "/actuator/info/default", "/actuator/env/dev/main"}) {
+            mockMvc.perform(get(path)).andExpect(status().isNotFound());
+        }
+    }
+
+    @Test
+    void theActuatorIndexListsOnlyHealthAndPrometheus() throws Exception {
+        mockMvc.perform(get("/actuator"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$._links.health").exists())
+                .andExpect(jsonPath("$._links.prometheus").exists())
+                .andExpect(jsonPath("$._links.info").doesNotExist())
+                .andExpect(jsonPath("$._links.env").doesNotExist());
+    }
+
+    @Test
+    void anApplicationWhoseNameOnlyStartsWithActuatorIsServedNormally() throws Exception {
+        mockMvc.perform(get("/actuatorx/default"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("actuatorx"));
+    }
 }

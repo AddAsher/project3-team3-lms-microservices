@@ -20,20 +20,13 @@ server:
   port: ${SERVER_PORT:8888}
   shutdown: graceful
 
-info:
-  app:
-    name: ${spring.application.name}
-    version: '@project.version@'
-
 management:
   endpoints:
     web:
       exposure:
-        include: health,info,prometheus
+        # Only health and prometheus (P3-SEC-001, ASSUMPTIONS D-20): /actuator/info and the rest are 404.
+        include: health,prometheus
   endpoint:
     health:
       probes:
         enabled: true
-  info:
-    env:
-      enabled: true

@@ -166,6 +166,20 @@
 
     <dependencyManagement>
         <dependencies>
+            <!-- M5 security scan (ASSUMPTIONS D-20): kafka-clients 4.2.2 (Spring Boot 4.1.3's kafka.version) brings
+                 lz4-java 1.11.2 (CVE-2026-106451) and snappy-java 1.1.10.7 (CVE-2026-93451, CVE-2026-108106), both HIGH.
+                 No Boot or Cloud property manages these two and there is no fixed kafka-clients 4.2.x, so they are
+                 pinned to the versions kafka-clients 4.3.2 ships. Remove both once Boot's kafka.version brings them. -->
+            <dependency>
+                <groupId>at.yawk.lz4</groupId>
+                <artifactId>lz4-java</artifactId>
+                <version>1.11.4</version>
+            </dependency>
+            <dependency>
+                <groupId>org.xerial.snappy</groupId>
+                <artifactId>snappy-java</artifactId>
+                <version>1.1.10.11</version>
+            </dependency>
             <dependency>
                 <groupId>org.springframework.cloud</groupId>
                 <artifactId>spring-cloud-dependencies</artifactId>

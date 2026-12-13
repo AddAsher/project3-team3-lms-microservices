@@ -301,7 +301,7 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
-    # Only the API port is published. The actuator is on 8090 (health, info, prometheus, no token), reachable
+    # Only the API port is published. The actuator is on 8090 (health and prometheus only, no token), reachable
     # only inside lms-net: Prometheus scrapes api-gateway:8090 (ASSUMPTIONS D-17).
     ports:
       - "8080:8080"

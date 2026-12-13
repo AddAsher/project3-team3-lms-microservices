@@ -49,7 +49,7 @@ The root package is `com.syskan.lms.<service>` (`identity`, `course`, `content`,
   - To point at one field, pass field errors: `new BadRequestException("INVALID_CURRENT_PASSWORD", "Current password is incorrect", List.of(new ErrorResponse.FieldError("currentPassword", "Current password is incorrect")))`. They appear in the body's `fieldErrors`, like a failed `@Valid`.
   - For another status or an extra response header (for example `423` with `Retry-After`), write your own subclass of `ApiException` and override `getHeaders()`.
 - **Do not add another `@RestControllerAdvice`.** `GlobalExceptionHandler` already turns every exception into the standard error body.
-- **The template files are the same in all six services:** `common/`, `security/SecurityConfig` and its handlers, `config/OpenApiConfig`, the test `support/` package, `Dockerfile`, `.dockerignore`, and the template parts of `application*.yml` and `pom.xml`. Don't edit them yourself. If you find a bug there, tell M1 so it is fixed everywhere.
+- **The template files are the same in all six services:** `common/`, `security/SecurityConfig` and its handlers, `config/OpenApiConfig`, the test `support/` package, `Dockerfile`, `.dockerignore`, and the template parts of `application*.yml` and `pom.xml`. Don't edit them yourself. If you find a bug there, tell M1 so it is fixed everywhere. `scripts/check-template.ps1` compares them (CI job `template-parity`) and lists any difference.
 - **`ApplicationStartupIntegrationTest` only checks that V1 ran first and succeeded**, so adding `V2__...` and later migrations doesn't break it. Don't pin the full list of versions there.
 
 ### The error body
@@ -69,7 +69,7 @@ Codes the template produces for you:
 | Status | Code | When |
 |---|---|---|
 | 400 | `VALIDATION_FAILED` | `@Valid` failed; `fieldErrors` lists the bad fields |
-| 400 | `MALFORMED_REQUEST` | The body is missing, isn't valid JSON, or **has a field the DTO doesn't declare** (see below) |
+| 400 | `MALFORMED_REQUEST` | The body is missing, isn't valid JSON, has a value of the wrong type, or **has a field the DTO doesn't declare** (see below). The message says which (table below) |
 | 400 | `INVALID_PARAMETER` | A path or query parameter has the wrong type |
 | 401 | `UNAUTHORIZED` | No token, or the token is invalid, expired, or has the wrong issuer or audience |
 | 403 | `FORBIDDEN` | The role or `@PreAuthorize` check failed |
@@ -81,9 +81,22 @@ Codes the template produces for you:
 
 **Unknown JSON fields are rejected.** `spring.jackson.deserialization.fail-on-unknown-properties` is `true`, so `{"title":"Java","isAdmin":true}` sent to a DTO without `isAdmin` returns 400 `MALFORMED_REQUEST` instead of silently dropping the field. This catches typos in client code and stops clients from trying to set fields they shouldn't. If a DTO really must ignore extra fields, put `@JsonIgnoreProperties(ignoreUnknown = true)` on that record and say why in a comment.
 
+What a `MALFORMED_REQUEST` says (M5). The message and `fieldErrors` name what was wrong, never Java class names or parser positions:
+
+| Cause | `message` | `fieldErrors` |
+|---|---|---|
+| unknown field | `Unknown field 'isAdmin'` | `[{"field": "isAdmin", "message": "unknown field"}]` |
+| invalid enum value | `Invalid value 'TEST' for 'level'` | `[{"field": "level", "message": "must be one of BEGINNER, INTERMEDIATE, ADVANCED"}]` |
+| other wrong value or type (text for a number, a number too large) | `Invalid value for 'count'` | `[{"field": "count", "message": "invalid value"}]` |
+| broken JSON (e.g. a trailing comma) | `Request body is not valid JSON` | empty |
+| no body | `Request body is missing` | empty |
+| JSON of the wrong shape (e.g. a string instead of an object) | `Request body does not have the expected structure` | empty |
+
+Nested fields use their JSON path, e.g. `lessons[2].title`.
+
 ### Security in one paragraph
 
-Every path except health, info, metrics and Swagger needs a valid JWT (default-deny). A service can open more paths with the list property `lms.security.public-paths` (empty by default). Only identity-service sets it, for `/api/v1/auth/**` and `/.well-known/jwks.json`; don't set it in your service without asking M1. A token is accepted only if its signature checks out against identity-service's public keys (JWKS), it hasn't expired, its `iss` is `lms-identity` and its `aud` contains `lms-api` (ASSUMPTIONS D-14; override with `JWT_ISSUER` / `JWT_AUDIENCE`). `SecurityConfig.jwtDecoder` builds that check; `SecurityConfig.tokenValidator(...)` is the shared validator list. If the token can't be checked at all because identity-service's keys can't be fetched (for example while an identity replica restarts), the answer is **503 `SERVICE_UNAVAILABLE`** with `Retry-After: 1` instead of a 500 (`RestAuthenticationFailureHandler`), so the gateway retries a GET on another replica (ASSUMPTIONS D-18). Tests that use `jwtWithRoles(...)` or `jwt()` skip the decoder, so they need no real token. The token's `roles` claim, for example `["TRAINER"]`, becomes the Spring authority `ROLE_TRAINER`, so `@PreAuthorize("hasRole('TRAINER')")` works. The user id is the token's subject: in a controller, take `@AuthenticationPrincipal Jwt jwt` and call `jwt.getSubject()`.
+Every path except health, metrics (`/actuator/prometheus`) and Swagger needs a valid JWT (default-deny). A service can open more paths with the list property `lms.security.public-paths` (empty by default). Only identity-service sets it, for `/api/v1/auth/**` and `/.well-known/jwks.json`; don't set it in your service without asking M1. A token is accepted only if its signature checks out against identity-service's public keys (JWKS), it hasn't expired, its `iss` is `lms-identity` and its `aud` contains `lms-api` (ASSUMPTIONS D-14; override with `JWT_ISSUER` / `JWT_AUDIENCE`). `SecurityConfig.jwtDecoder` builds that check; `SecurityConfig.tokenValidator(...)` is the shared validator list. If the token can't be checked at all because identity-service's keys can't be fetched (for example while an identity replica restarts), the answer is **503 `SERVICE_UNAVAILABLE`** with `Retry-After: 1` instead of a 500 (`RestAuthenticationFailureHandler`), so the gateway retries a GET on another replica (ASSUMPTIONS D-18). Tests that use `jwtWithRoles(...)` or `jwt()` skip the decoder, so they need no real token. The token's `roles` claim, for example `["TRAINER"]`, becomes the Spring authority `ROLE_TRAINER`, so `@PreAuthorize("hasRole('TRAINER')")` works. The user id is the token's subject: in a controller, take `@AuthenticationPrincipal Jwt jwt` and call `jwt.getSubject()`.
 
 ## Test templates
 
@@ -170,7 +183,7 @@ class CourseRepositoryIntegrationTest extends AbstractIntegrationTest {
 }
 ```
 
-All integration tests share one Postgres container and one Spring context, so they start fast after the first. Avoid `@MockitoBean` (the Boot 4 replacement for `@MockBean`) in integration tests unless you really need it: each different set of mocks starts a new Spring context.
+All integration tests share one Postgres container and one Spring context, so they start fast after the first. The container lives for the whole test run: a class with `@DirtiesContext` or its own context (for example `@TestPropertySource`) no longer stops it for the classes after it (M5; `support/PostgresTestcontainer` registers only the connection details as a bean, not the container). Avoid `@MockitoBean` (the Boot 4 replacement for `@MockBean`) in integration tests unless you really need it: each different set of mocks starts a new Spring context.
 
 ### 3. Controller test with a JWT and roles
 
