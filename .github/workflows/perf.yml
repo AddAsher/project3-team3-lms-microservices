@@ -49,6 +49,20 @@ jobs:
           done < .env.example > .env.dev
           if grep -v '^#' .env.dev | grep -q 'change-me'; then echo "::error::.env.dev still has a change-me value"; exit 1; fi
 
+      # As in ci.yml: Maven Central sometimes answers the eight parallel builds' downloads with HTTP 429, so the
+      # images are built first, up to three tries; lms.ps1 up then finds them cached.
+      - name: Build the images (retried on failure)
+        run: |
+          for attempt in 1 2 3; do
+            if $COMPOSE build; then exit 0; fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "::warning::docker compose build failed (try $attempt of 3), trying again in $((attempt * 30)) s"
+              sleep $((attempt * 30))
+            fi
+          done
+          echo "::error::docker compose build failed 3 times"
+          exit 1
+
       - name: Start the stack (lms.ps1 up)
         id: up
         shell: pwsh
