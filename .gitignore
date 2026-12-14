@@ -37,3 +37,6 @@ deploy-state.json
 # OS
 .DS_Store
 Thumbs.db
+
+# k6 results (tests/perf/run.ps1); the report keeps its own copies in docs/perf/reports/
+tests/perf/results/
