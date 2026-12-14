@@ -1,0 +1,20 @@
+﻿docker stats --no-stream, 210 s after k6 started (2026-12-13 19:39:44)
+
+NAME                                   CPU %     MEM USAGE / LIMIT     MEM %
+lms-k6-load                            16.40%    112.1MiB / 23.05GiB   0.48%
+lms-edge-1                             11.52%    22.44MiB / 64MiB      35.06%
+lms-notification-reporting-service-1   0.12%     318.1MiB / 768MiB     41.42%
+lms-api-gateway-1                      23.03%    422.7MiB / 768MiB     55.04%
+lms-identity-service-2                 26.87%    437.6MiB / 768MiB     56.98%
+lms-content-service-1                  10.77%    475.1MiB / 768MiB     61.86%
+lms-enrolment-assessment-service-2     4.71%     494.3MiB / 768MiB     64.37%
+lms-course-service-2                   16.38%    444MiB / 768MiB       57.82%
+lms-identity-service-1                 26.09%    422.9MiB / 768MiB     55.06%
+lms-api-gateway-2                      20.15%    423.3MiB / 768MiB     55.11%
+lms-enrolment-assessment-service-1     38.71%    490.4MiB / 768MiB     63.85%
+lms-course-service-1                   8.55%     463.7MiB / 768MiB     60.38%
+lms-review-service-1                   0.06%     310.8MiB / 768MiB     40.47%
+lms-postgres-1                         15.81%    250.6MiB / 512MiB     48.95%
+lms-redis-1                            4.45%     6.23MiB / 256MiB      2.43%
+lms-config-server-1                    0.07%     226.5MiB / 768MiB     29.49%
+lms-kafka-1                            4.87%     386.6MiB / 1GiB       37.75%

@@ -60,6 +60,7 @@ From the repo root:
 - `identity-flow.ps1` checks sign-up, sign-in, refresh, lockout and the admin API; `gateway-security.ps1` checks the gateway's token and role checks, token revocation and rate limits. Each script prints one PASS/FAIL line per check and exits 1 if any fails. They can run back to back in any order: each first empties the gateway's rate-limit counters in the dev Redis (`tests\api\reset-rate-limits.ps1`, dev only; revocation markers are kept).
 - `swagger-check.ps1` checks the aggregated Swagger UI: all six services in the dropdown, and each document read through the gateway has the same endpoints as the service's own.
 - `.\scripts\security-scan.ps1` runs the same security scans as CI in Docker: committed secrets, vulnerable dependencies and images, actuator/CORS/Swagger settings ([`docs/security/hardening.md`](docs/security/hardening.md)).
+- `.\tests\perf\run.ps1 -Test smoke|load|stress [-Ha]` runs the k6 performance tests in Docker against the running stack (load and smoke need the raised rate limits, stress the normal ones): [`tests/perf/README.md`](tests/perf/README.md); latest results: [`docs/perf/REPORT.md`](docs/perf/REPORT.md).
 - `.\scripts\check-template.ps1` checks that the template files are identical in the six services ([`docs/SERVICE_TEMPLATE.md`](docs/SERVICE_TEMPLATE.md)).
 - Every PR into `dev` or `main` runs CI and the security scans on GitHub; what runs, how to read a red check and how to rerun: [`docs/CI.md`](docs/CI.md).
 

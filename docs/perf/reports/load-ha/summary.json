@@ -1,0 +1,691 @@
+{
+    "metrics":  {
+                    "http_req_failed{phase:steady}":  {
+                                                          "passes":  0,
+                                                          "fails":  86896,
+                                                          "thresholds":  {
+                                                                             "rate\u003e=0":  false
+                                                                         },
+                                                          "value":  0
+                                                      },
+                    "http_reqs{status:503}":  {
+                                                  "count":  0,
+                                                  "rate":  0,
+                                                  "thresholds":  {
+                                                                     "count\u003e=0":  false
+                                                                 }
+                                              },
+                    "http_req_duration{name:PUT /lessons/{id}/progress}":  {
+                                                                               "med":  4.845822500000001,
+                                                                               "max":  205.651081,
+                                                                               "p(90)":  6.7351675,
+                                                                               "p(95)":  8.181302,
+                                                                               "p(99)":  13.65258975,
+                                                                               "avg":  5.488030650769998,
+                                                                               "min":  3.360772,
+                                                                               "thresholds":  {
+                                                                                                  "max\u003e=0":  false
+                                                                                              }
+                                                                           },
+                    "saga_outcome{outcome:REJECTED}":  {
+                                                           "count":  0,
+                                                           "rate":  0,
+                                                           "thresholds":  {
+                                                                              "count\u003e=0":  false
+                                                                          }
+                                                       },
+                    "http_reqs{status:202}":  {
+                                                  "count":  4146,
+                                                  "rate":  10.559325515892551,
+                                                  "thresholds":  {
+                                                                     "count\u003e=0":  false
+                                                                 }
+                                              },
+                    "http_reqs{name:GET /lessons/{id}}":  {
+                                                              "count":  5416,
+                                                              "rate":  13.79385118043272,
+                                                              "thresholds":  {
+                                                                                 "count\u003e=0":  false
+                                                                             }
+                                                          },
+                    "saga_duration":  {
+                                          "avg":  886.1432706222865,
+                                          "min":  207,
+                                          "med":  823,
+                                          "max":  1644,
+                                          "p(90)":  1428,
+                                          "p(95)":  1433,
+                                          "p(99)":  1628.5500000000002,
+                                          "thresholds":  {
+                                                             "p(95)\u003c5000":  false
+                                                         }
+                                      },
+                    "http_reqs{phase:steady}":  {
+                                                    "count":  86896,
+                                                    "rate":  221.31286783140354,
+                                                    "thresholds":  {
+                                                                       "count\u003e=0":  false
+                                                                   }
+                                                },
+                    "saga_outcome{outcome:CONFIRMED}":  {
+                                                            "count":  4146,
+                                                            "rate":  10.559325515892551,
+                                                            "thresholds":  {
+                                                                               "count\u003e=0":  false
+                                                                           }
+                                                        },
+                    "http_req_duration{name:GET /courses/{id}}":  {
+                                                                      "max":  103.425647,
+                                                                      "p(90)":  4.1609326,
+                                                                      "p(95)":  4.9992554,
+                                                                      "p(99)":  8.313262479999981,
+                                                                      "avg":  3.2093085317403958,
+                                                                      "min":  0.519785,
+                                                                      "med":  2.844702,
+                                                                      "thresholds":  {
+                                                                                         "max\u003e=0":  false
+                                                                                     }
+                                                                  },
+                    "http_reqs{status:429}":  {
+                                                  "rate":  0,
+                                                  "count":  0,
+                                                  "thresholds":  {
+                                                                     "count\u003e=0":  false
+                                                                 }
+                                              },
+                    "http_reqs{name:POST /auth/register}":  {
+                                                                "count":  426,
+                                                                "rate":  1.0849668764520566,
+                                                                "thresholds":  {
+                                                                                   "count\u003e=0":  false
+                                                                               }
+                                                            },
+                    "http_req_tls_handshaking":  {
+                                                     "max":  0,
+                                                     "p(90)":  0,
+                                                     "p(95)":  0,
+                                                     "p(99)":  0,
+                                                     "avg":  0,
+                                                     "min":  0,
+                                                     "med":  0
+                                                 },
+                    "http_reqs{status:409}":  {
+                                                  "count":  0,
+                                                  "rate":  0,
+                                                  "thresholds":  {
+                                                                     "count\u003e=0":  false
+                                                                 }
+                                              },
+                    "iterations":  {
+                                       "count":  81125,
+                                       "rate":  206.6148775872608
+                                   },
+                    "http_reqs{name:POST /auth/login}":  {
+                                                             "rate":  1.14863864150206,
+                                                             "count":  451,
+                                                             "thresholds":  {
+                                                                                "count\u003e=0":  false
+                                                                            }
+                                                         },
+                    "http_reqs{status:401}":  {
+                                                  "count":  0,
+                                                  "rate":  0,
+                                                  "thresholds":  {
+                                                                     "count\u003e=0":  false
+                                                                 }
+                                              },
+                    "http_reqs{name:POST /courses/{id}/enrolments}":  {
+                                                                          "rate":  10.559325515892551,
+                                                                          "count":  4146,
+                                                                          "thresholds":  {
+                                                                                             "count\u003e=0":  false
+                                                                                         }
+                                                                      },
+                    "http_reqs{status:404}":  {
+                                                  "count":  0,
+                                                  "rate":  0,
+                                                  "thresholds":  {
+                                                                     "count\u003e=0":  false
+                                                                 }
+                                              },
+                    "http_req_duration{name:GET /courses/{id}/modules}":  {
+                                                                              "p(99)":  9.814027039999997,
+                                                                              "avg":  4.123711026866785,
+                                                                              "min":  2.030344,
+                                                                              "med":  3.70321,
+                                                                              "max":  105.215165,
+                                                                              "p(90)":  5.287902400000004,
+                                                                              "p(95)":  6.326696399999999,
+                                                                              "thresholds":  {
+                                                                                                 "max\u003e=0":  false
+                                                                                             }
+                                                                          },
+                    "http_reqs{status:403}":  {
+                                                  "count":  0,
+                                                  "rate":  0,
+                                                  "thresholds":  {
+                                                                     "count\u003e=0":  false
+                                                                 }
+                                              },
+                    "http_req_duration{name:GET /courses}":  {
+                                                                 "med":  3.17951,
+                                                                 "max":  236.340599,
+                                                                 "p(90)":  4.852163600000001,
+                                                                 "p(95)":  5.858359399999999,
+                                                                 "p(99)":  10.021751559999997,
+                                                                 "avg":  3.6407272440074143,
+                                                                 "min":  1.151346,
+                                                                 "thresholds":  {
+                                                                                    "max\u003e=0":  false
+                                                                                }
+                                                             },
+                    "http_reqs{status:504}":  {
+                                                  "count":  0,
+                                                  "rate":  0,
+                                                  "thresholds":  {
+                                                                     "count\u003e=0":  false
+                                                                 }
+                                              },
+                    "http_req_blocked":  {
+                                             "p(95)":  0.00485,
+                                             "p(99)":  0.00915299999999997,
+                                             "avg":  0.004119892111612545,
+                                             "min":  0.001,
+                                             "med":  0.00309,
+                                             "max":  21.069658,
+                                             "p(90)":  0.00432
+                                         },
+                    "http_req_connecting":  {
+                                                "p(95)":  0,
+                                                "p(99)":  0,
+                                                "avg":  0.0005346424344970514,
+                                                "min":  0,
+                                                "med":  0,
+                                                "max":  20.937439,
+                                                "p(90)":  0
+                                            },
+                    "http_reqs{name:GET /users/me}":  {
+                                                          "count":  8146,
+                                                          "rate":  20.746807923893083,
+                                                          "thresholds":  {
+                                                                             "count\u003e=0":  false
+                                                                         }
+                                                      },
+                    "http_reqs{status:201}":  {
+                                                  "count":  426,
+                                                  "rate":  1.0849668764520566,
+                                                  "thresholds":  {
+                                                                     "count\u003e=0":  false
+                                                                 }
+                                              },
+                    "http_req_sending":  {
+                                             "avg":  0.015303523202610404,
+                                             "min":  0.00388,
+                                             "med":  0.008691,
+                                             "max":  1.056989,
+                                             "p(90)":  0.030793,
+                                             "p(95)":  0.034923,
+                                             "p(99)":  0.053536799999999975
+                                         },
+                    "timeouts":  {
+                                     "count":  0,
+                                     "rate":  0,
+                                     "thresholds":  {
+                                                        "count\u003e=0":  false
+                                                    }
+                                 },
+                    "http_req_duration{name:GET /enrolments/{id}}":  {
+                                                                         "avg":  3.503186160635384,
+                                                                         "min":  0.691985,
+                                                                         "med":  3.157139,
+                                                                         "max":  151.729199,
+                                                                         "p(90)":  4.5486464,
+                                                                         "p(95)":  5.468308399999997,
+                                                                         "p(99)":  8.485866480000016,
+                                                                         "thresholds":  {
+                                                                                            "max\u003e=0":  false
+                                                                                        }
+                                                                     },
+                    "http_req_duration{kind:write}":  {
+                                                          "avg":  5.5670205608174115,
+                                                          "min":  3.360772,
+                                                          "med":  4.898374,
+                                                          "max":  205.651081,
+                                                          "p(90)":  6.7836029,
+                                                          "p(95)":  8.321657049999999,
+                                                          "p(99)":  14.79692581,
+                                                          "thresholds":  {
+                                                                             "p(95)\u003c800":  false
+                                                                         }
+                                                      },
+                    "http_req_waiting":  {
+                                             "p(99)":  19.449147999999838,
+                                             "avg":  4.229628432414599,
+                                             "min":  0.45326,
+                                             "med":  3.343812,
+                                             "max":  438.398091,
+                                             "p(90)":  5.287222,
+                                             "p(95)":  6.514122
+                                         },
+                    "http_req_receiving":  {
+                                               "avg":  0.060221215566524364,
+                                               "min":  0.007711,
+                                               "med":  0.050264,
+                                               "max":  4.072333,
+                                               "p(90)":  0.084576,
+                                               "p(95)":  0.105097,
+                                               "p(99)":  0.1929003999999999
+                                           },
+                    "http_req_duration{name:GET /lessons/{id}}":  {
+                                                                      "p(99)":  9.988295300000026,
+                                                                      "avg":  3.9378527132570005,
+                                                                      "min":  2.14752,
+                                                                      "med":  3.5509185,
+                                                                      "max":  67.484193,
+                                                                      "p(90)":  4.911593999999999,
+                                                                      "p(95)":  5.86294175,
+                                                                      "thresholds":  {
+                                                                                         "max\u003e=0":  false
+                                                                                     }
+                                                                  },
+                    "http_req_duration{name:POST /courses/{id}/enrolments}":  {
+                                                                                  "p(95)":  8.47783275,
+                                                                                  "p(99)":  16.142080250000113,
+                                                                                  "avg":  5.643724221659407,
+                                                                                  "min":  3.577271,
+                                                                                  "med":  4.943719,
+                                                                                  "max":  150.983779,
+                                                                                  "p(90)":  6.823902,
+                                                                                  "thresholds":  {
+                                                                                                     "max\u003e=0":  false
+                                                                                                 }
+                                                                              },
+                    "http_req_duration{name:POST /auth/login}":  {
+                                                                     "med":  51.618346,
+                                                                     "max":  438.632367,
+                                                                     "p(90)":  61.471747,
+                                                                     "p(95)":  66.004328,
+                                                                     "p(99)":  76.403547,
+                                                                     "avg":  55.15100774279376,
+                                                                     "min":  48.00669,
+                                                                     "thresholds":  {
+                                                                                        "max\u003e=0":  false
+                                                                                    }
+                                                                 },
+                    "http_reqs{name:GET /enrolments/{id}}":  {
+                                                                 "rate":  45.53549949316037,
+                                                                 "count":  17879,
+                                                                 "thresholds":  {
+                                                                                    "count\u003e=0":  false
+                                                                                }
+                                                             },
+                    "saga_outcome{outcome:timeout}":  {
+                                                          "count":  0,
+                                                          "rate":  0,
+                                                          "thresholds":  {
+                                                                             "count\u003e=0":  false
+                                                                         }
+                                                      },
+                    "http_req_duration{kind:auth}":  {
+                                                         "avg":  53.71311749258846,
+                                                         "min":  47.612481,
+                                                         "med":  51.163683,
+                                                         "max":  438.632367,
+                                                         "p(90)":  58.1126842,
+                                                         "p(95)":  63.68416439999997,
+                                                         "p(99)":  74.09960964,
+                                                         "thresholds":  {
+                                                                            "max\u003e=0":  false
+                                                                        }
+                                                     },
+                    "http_req_duration{phase:steady}":  {
+                                                            "avg":  3.9282088044788797,
+                                                            "min":  0.519785,
+                                                            "med":  3.3188495,
+                                                            "max":  169.963274,
+                                                            "p(90)":  4.826573,
+                                                            "p(95)":  5.38538725,
+                                                            "p(99)":  7.888790650000018,
+                                                            "thresholds":  {
+                                                                               "max\u003e=0":  false
+                                                                           }
+                                                        },
+                    "http_req_duration{expected_response:true}":  {
+                                                                      "max":  438.632367,
+                                                                      "p(90)":  5.376559,
+                                                                      "p(95)":  6.611945,
+                                                                      "p(99)":  19.621007599999782,
+                                                                      "avg":  4.305153171183666,
+                                                                      "min":  0.519785,
+                                                                      "med":  3.415221
+                                                                  },
+                    "vus":  {
+                                "min":  0,
+                                "max":  100,
+                                "value":  3
+                            },
+                    "http_reqs{name:PUT /lessons/{id}/progress}":  {
+                                                                       "count":  4026,
+                                                                       "rate":  10.253701043652535,
+                                                                       "thresholds":  {
+                                                                                          "count\u003e=0":  false
+                                                                                      }
+                                                                   },
+                    "http_reqs{status:200}":  {
+                                                  "count":  95309,
+                                                  "rate":  242.73969020603067,
+                                                  "thresholds":  {
+                                                                     "count\u003e=0":  false
+                                                                 }
+                                              },
+                    "http_reqs{name:GET /courses/{id}/modules}":  {
+                                                                      "count":  5397,
+                                                                      "rate":  13.745460638994718,
+                                                                      "thresholds":  {
+                                                                                         "count\u003e=0":  false
+                                                                                     }
+                                                                  },
+                    "rate_limited":  {
+                                         "passes":  0,
+                                         "fails":  99881,
+                                         "thresholds":  {
+                                                            "rate\u003e=0":  false
+                                                        },
+                                         "value":  0
+                                     },
+                    "http_reqs{status:0}":  {
+                                                "count":  0,
+                                                "rate":  0,
+                                                "thresholds":  {
+                                                                   "count\u003e=0":  false
+                                                               }
+                                            },
+                    "saga_outcome":  {
+                                         "count":  4146,
+                                         "rate":  10.559325515892551
+                                     },
+                    "http_reqs{status:400}":  {
+                                                  "count":  0,
+                                                  "rate":  0,
+                                                  "thresholds":  {
+                                                                     "count\u003e=0":  false
+                                                                 }
+                                              },
+                    "checks":  {
+                                   "passes":  99881,
+                                   "fails":  0,
+                                   "value":  1
+                               },
+                    "vus_max":  {
+                                    "value":  100,
+                                    "min":  100,
+                                    "max":  100
+                                },
+                    "http_reqs{name:GET /courses/{id}}":  {
+                                                              "count":  24023,
+                                                              "rate":  61.18347247184919,
+                                                              "thresholds":  {
+                                                                                 "count\u003e=0":  false
+                                                                             }
+                                                          },
+                    "http_req_duration{name:GET /users/me}":  {
+                                                                  "p(99)":  12.103937550000001,
+                                                                  "avg":  4.959299040387913,
+                                                                  "min":  2.886307,
+                                                                  "med":  4.446486999999999,
+                                                                  "max":  130.247042,
+                                                                  "p(90)":  6.5481365,
+                                                                  "p(95)":  8.145896,
+                                                                  "thresholds":  {
+                                                                                     "max\u003e=0":  false
+                                                                                 }
+                                                              },
+                    "data_received":  {
+                                          "count":  174946601,
+                                          "rate":  445566.35500674706
+                                      },
+                    "saga_server_duration":  {
+                                                 "max":  1555,
+                                                 "p(90)":  1144,
+                                                 "p(95)":  1220.75,
+                                                 "p(99)":  1366.6500000000005,
+                                                 "avg":  752.1555716353112,
+                                                 "min":  43,
+                                                 "med":  757.5,
+                                                 "thresholds":  {
+                                                                    "max\u003e=0":  false
+                                                                }
+                                             },
+                    "http_req_duration{kind:poll}":  {
+                                                         "p(99)":  8.485866480000016,
+                                                         "avg":  3.503186160635384,
+                                                         "min":  0.691985,
+                                                         "med":  3.157139,
+                                                         "max":  151.729199,
+                                                         "p(90)":  4.5486464,
+                                                         "p(95)":  5.468308399999997,
+                                                         "thresholds":  {
+                                                                            "max\u003e=0":  false
+                                                                        }
+                                                     },
+                    "unavailable":  {
+                                        "passes":  0,
+                                        "fails":  99881,
+                                        "thresholds":  {
+                                                           "rate\u003e=0":  false
+                                                       },
+                                        "value":  0
+                                    },
+                    "http_req_duration{name:GET /courses/{id}/progress}":  {
+                                                                               "p(99)":  11.861508850000005,
+                                                                               "avg":  4.462584714876032,
+                                                                               "min":  2.561529,
+                                                                               "med":  3.967544,
+                                                                               "max":  146.778573,
+                                                                               "p(90)":  5.642113,
+                                                                               "p(95)":  6.67181825,
+                                                                               "thresholds":  {
+                                                                                                  "max\u003e=0":  false
+                                                                                              }
+                                                                           },
+                    "http_req_failed":  {
+                                            "passes":  0,
+                                            "fails":  99881,
+                                            "thresholds":  {
+                                                               "rate\u003c0.01":  false
+                                                           },
+                                            "value":  0
+                                        },
+                    "http_reqs{status:500}":  {
+                                                  "count":  0,
+                                                  "rate":  0,
+                                                  "thresholds":  {
+                                                                     "count\u003e=0":  false
+                                                                 }
+                                              },
+                    "http_req_duration":  {
+                                              "p(90)":  5.376559,
+                                              "p(95)":  6.611945,
+                                              "p(99)":  19.621007599999782,
+                                              "avg":  4.305153171183666,
+                                              "min":  0.519785,
+                                              "med":  3.415221,
+                                              "max":  438.632367
+                                          },
+                    "http_reqs{name:GET /courses}":  {
+                                                         "rate":  62.15637704181324,
+                                                         "count":  24405,
+                                                         "thresholds":  {
+                                                                            "count\u003e=0":  false
+                                                                        }
+                                                     },
+                    "http_reqs{name:GET /courses/{id}/progress}":  {
+                                                                       "count":  5566,
+                                                                       "rate":  14.17588177073274,
+                                                                       "thresholds":  {
+                                                                                          "count\u003e=0":  false
+                                                                                      }
+                                                                   },
+                    "http_req_duration{name:POST /auth/register}":  {
+                                                                        "avg":  52.19084401173706,
+                                                                        "min":  47.612481,
+                                                                        "med":  50.717717,
+                                                                        "max":  131.797511,
+                                                                        "p(90)":  56.2685135,
+                                                                        "p(95)":  59.813598999999996,
+                                                                        "p(99)":  72.94125349999999,
+                                                                        "thresholds":  {
+                                                                                           "max\u003e=0":  false
+                                                                                       }
+                                                                    },
+                    "iteration_duration":  {
+                                               "p(99)":  1614.0652673599982,
+                                               "avg":  425.3570241311491,
+                                               "min":  253.046051,
+                                               "med":  386.61337,
+                                               "max":  2141.353389,
+                                               "p(90)":  491.613183,
+                                               "p(95)":  673.4303006000004
+                                           },
+                    "data_sent":  {
+                                      "count":  96274349,
+                                      "rate":  245198.30919480088
+                                  },
+                    "http_req_duration{kind:read}":  {
+                                                         "med":  3.356322,
+                                                         "max":  236.340599,
+                                                         "p(90)":  5.056263200000002,
+                                                         "p(95)":  6.077225799999997,
+                                                         "p(99)":  10.129271039999942,
+                                                         "avg":  3.7663899011829804,
+                                                         "min":  0.519785,
+                                                         "thresholds":  {
+                                                                            "p(95)\u003c500":  false
+                                                                        }
+                                                     },
+                    "http_reqs{status:502}":  {
+                                                  "count":  0,
+                                                  "rate":  0,
+                                                  "thresholds":  {
+                                                                     "count\u003e=0":  false
+                                                                 }
+                                              },
+                    "http_reqs{status:423}":  {
+                                                  "count":  0,
+                                                  "rate":  0,
+                                                  "thresholds":  {
+                                                                     "count\u003e=0":  false
+                                                                 }
+                                              },
+                    "http_reqs":  {
+                                      "count":  99881,
+                                      "rate":  254.38398259837527,
+                                      "thresholds":  {
+                                                         "rate\u003e=200":  false
+                                                     }
+                                  }
+                },
+    "root_group":  {
+                       "name":  "",
+                       "path":  "",
+                       "id":  "d41d8cd98f00b204e9800998ecf8427e",
+                       "groups":  {
+                                      "setup":  {
+                                                    "name":  "setup",
+                                                    "path":  "::setup",
+                                                    "id":  "5c0f8025f7e0b6654089e5b00e950f1a",
+                                                    "groups":  {
+
+                                                               },
+                                                    "checks":  {
+                                                                   "POST /auth/login: expected status":  {
+                                                                                                             "name":  "POST /auth/login: expected status",
+                                                                                                             "path":  "::setup::POST /auth/login: expected status",
+                                                                                                             "id":  "07b81a4d208579061ff85ba6e112600e",
+                                                                                                             "passes":  25,
+                                                                                                             "fails":  0
+                                                                                                         }
+                                                               }
+                                                }
+                                  },
+                       "checks":  {
+                                      "GET /users/me: expected status":  {
+                                                                             "name":  "GET /users/me: expected status",
+                                                                             "path":  "::GET /users/me: expected status",
+                                                                             "id":  "9de6351bcd9279a00c07690e5ad2baea",
+                                                                             "passes":  8146,
+                                                                             "fails":  0
+                                                                         },
+                                      "GET /courses: expected status":  {
+                                                                            "fails":  0,
+                                                                            "name":  "GET /courses: expected status",
+                                                                            "path":  "::GET /courses: expected status",
+                                                                            "id":  "b3a04a36053b15081f54799fc18a277d",
+                                                                            "passes":  24405
+                                                                        },
+                                      "PUT /lessons/{id}/progress: expected status":  {
+                                                                                          "path":  "::PUT /lessons/{id}/progress: expected status",
+                                                                                          "id":  "9d8f7f0775f57a9890331cdff9740339",
+                                                                                          "passes":  4026,
+                                                                                          "fails":  0,
+                                                                                          "name":  "PUT /lessons/{id}/progress: expected status"
+                                                                                      },
+                                      "GET /courses/{id}/modules: expected status":  {
+                                                                                         "name":  "GET /courses/{id}/modules: expected status",
+                                                                                         "path":  "::GET /courses/{id}/modules: expected status",
+                                                                                         "id":  "b9fadc23391544d14d11b5b330d58af6",
+                                                                                         "passes":  5397,
+                                                                                         "fails":  0
+                                                                                     },
+                                      "GET /courses/{id}: expected status":  {
+                                                                                 "name":  "GET /courses/{id}: expected status",
+                                                                                 "path":  "::GET /courses/{id}: expected status",
+                                                                                 "id":  "21d49726840274897c1ee63a8b956a77",
+                                                                                 "passes":  24023,
+                                                                                 "fails":  0
+                                                                             },
+                                      "GET /courses/{id}/progress: expected status":  {
+                                                                                          "name":  "GET /courses/{id}/progress: expected status",
+                                                                                          "path":  "::GET /courses/{id}/progress: expected status",
+                                                                                          "id":  "12094776fe42337cb064b4b9abdcc587",
+                                                                                          "passes":  5566,
+                                                                                          "fails":  0
+                                                                                      },
+                                      "GET /lessons/{id}: expected status":  {
+                                                                                 "passes":  5416,
+                                                                                 "fails":  0,
+                                                                                 "name":  "GET /lessons/{id}: expected status",
+                                                                                 "path":  "::GET /lessons/{id}: expected status",
+                                                                                 "id":  "d78c1fd32ede5515fb04551b27fa8af3"
+                                                                             },
+                                      "POST /auth/register: expected status":  {
+                                                                                   "fails":  0,
+                                                                                   "name":  "POST /auth/register: expected status",
+                                                                                   "path":  "::POST /auth/register: expected status",
+                                                                                   "id":  "29f86f35f497a1a3ef75b4cb443dd5b5",
+                                                                                   "passes":  426
+                                                                               },
+                                      "POST /auth/login: expected status":  {
+                                                                                "name":  "POST /auth/login: expected status",
+                                                                                "path":  "::POST /auth/login: expected status",
+                                                                                "id":  "936cfee127c5b2654eebc28324232a04",
+                                                                                "passes":  426,
+                                                                                "fails":  0
+                                                                            },
+                                      "POST /courses/{id}/enrolments: expected status":  {
+                                                                                             "name":  "POST /courses/{id}/enrolments: expected status",
+                                                                                             "path":  "::POST /courses/{id}/enrolments: expected status",
+                                                                                             "id":  "47ac38f51a0ec8d7a4edbdb7a398bbc8",
+                                                                                             "passes":  4146,
+                                                                                             "fails":  0
+                                                                                         },
+                                      "GET /enrolments/{id}: expected status":  {
+                                                                                    "path":  "::GET /enrolments/{id}: expected status",
+                                                                                    "id":  "77c77064f945f044153fa0b3dc43cc9f",
+                                                                                    "passes":  17879,
+                                                                                    "fails":  0,
+                                                                                    "name":  "GET /enrolments/{id}: expected status"
+                                                                                }
+                                  }
+                   }
+}

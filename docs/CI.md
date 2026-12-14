@@ -21,7 +21,7 @@ on the runner, and both are gone when the job ends.
 | `changes` | Works out which projects changed (`dorny/paths-filter`) | always | always (decides "everything") |
 | `build (<project>)` | `mvnw verify`: compile, every test, the 95% line and branch JaCoCo gate. Coverage table in the job summary, report as an artifact | only the projects whose folder changed; all six services if a template file changed; all eight if `ci.yml` changed | all eight |
 | `template-parity` | `scripts/check-template.ps1`: the template files are identical in the six services | always | always |
-| `stack` | `lms.ps1 up` (whole dev stack in Docker), then `smoke.ps1`, `identity-flow.ps1`, `gateway-security.ps1`, `swagger-check.ps1` on PowerShell 7 | when services, platform, infra, config-repo, tests/api, `lms.ps1` or `.env.example` changed, and the builds passed | always |
+| `stack` | builds the eight images (up to 3 tries: Maven Central sometimes answers the parallel downloads with 429), `lms.ps1 up` (whole dev stack in Docker), then `smoke.ps1`, `identity-flow.ps1`, `gateway-security.ps1`, `swagger-check.ps1` on PowerShell 7 | when services, platform, infra, config-repo, tests/api, `lms.ps1` or `.env.example` changed, and the builds passed | always |
 | `ci-ok` | Passes when every job above passed or was skipped | always | always |
 
 A docs-only PR runs `changes`, `template-parity` and `ci-ok` and is green in about two minutes.

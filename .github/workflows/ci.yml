@@ -194,8 +194,25 @@ jobs:
           # Values only: the comment at the top of .env.example says "change-me" too.
           if grep -v '^#' .env.dev | grep -q 'change-me'; then echo "::error::.env.dev still has a change-me value"; exit 1; fi
 
+      # The eight image builds download their Maven dependencies at the same time, and Maven Central sometimes
+      # answers that with HTTP 429 (Too Many Requests; D-20). Build first, up to three tries with a pause, so a
+      # throttled download doesn't fail the job. Finished images are cached, so a retry only redoes the failed
+      # ones. A real build error fails all three tries and the job.
+      - name: Build the images (retried on failure)
+        run: |
+          for attempt in 1 2 3; do
+            if $COMPOSE build; then exit 0; fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "::warning::docker compose build failed (try $attempt of 3), trying again in $((attempt * 30)) s"
+              sleep $((attempt * 30))
+            fi
+          done
+          echo "::error::docker compose build failed 3 times"
+          exit 1
+
       # lms.ps1 up, as on a developer machine: creates the dev JWT key in secrets/ (alpine/openssl container),
-      # builds the eight images, starts everything and waits until every container is healthy.
+      # builds the eight images (already built above: cached), starts everything and waits until every container
+      # is healthy.
       - name: Start the stack (lms.ps1 up)
         id: up
         shell: pwsh
