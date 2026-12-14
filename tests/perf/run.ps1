@@ -191,6 +191,12 @@ if (-not (Test-Path -LiteralPath $summaryFile)) {
     exit $(if ($k6Exit -ne 0) { $k6Exit } else { 1 })
 }
 $summary = Get-Content -LiteralPath $summaryFile -Raw | ConvertFrom-Json
+# k6 puts setup()'s return value in the export as setup_data, and that holds the seed accounts' access tokens.
+# Remove it at once, so no token is ever kept in a results folder, an artifact or the repo.
+if ($null -ne $summary.PSObject.Properties['setup_data']) {
+    $summary.PSObject.Properties.Remove('setup_data')
+    [System.IO.File]::WriteAllText($summaryFile, ($summary | ConvertTo-Json -Depth 32), (New-Object System.Text.UTF8Encoding($false)))
+}
 $metrics = $summary.metrics
 
 function Get-Value([string] $metric, [string] $stat) {

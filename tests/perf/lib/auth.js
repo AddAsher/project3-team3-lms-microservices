@@ -1,4 +1,5 @@
-// Sign-in for the k6 tests. Tokens are never logged or printed.
+// Sign-in for the k6 tests. Tokens are never logged or printed. k6 copies setup()'s return value (with these
+// tokens) into --summary-export as setup_data: run.ps1 removes it from summary.json as soon as k6 ends.
 //
 // setup() signs in each seed account once (loginAll) and hands the tokens to every VU. A VU then reuses that
 // token and signs in again itself only when it is within a minute of expiry (access tokens last 15 minutes,

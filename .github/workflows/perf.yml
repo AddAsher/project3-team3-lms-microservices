@@ -1,0 +1,95 @@
+# Perf (P3-TST-005, ASSUMPTIONS D-21, tests/perf/README.md).
+#
+# perf-smoke (HLD §6): the dev stack, started as the CI stack job does, then 50 k6 virtual users for 60 s on the
+# read endpoints, with the read thresholds (p95 <= 500 ms, errors < 1 %). The job fails when a threshold fails.
+# The k6 summary, the HTML dashboard report and a docker stats snapshot are kept as an artifact for 14 days.
+#
+# Nightly on dev and by hand, never on pull requests (PR feedback stays fast). The full load and stress tests
+# stay manual: they take 7-10 minutes each and a 2-CPU runner is not the machine the NFRs are about.
+# GitHub runs a schedule from the default branch's copy of this file; the job then checks out dev.
+name: Perf
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 3 * * *'   # every night, 03:23 UTC
+
+concurrency:
+  group: perf-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  perf-smoke:
+    name: perf-smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      COMPOSE: docker compose -p lms -f infra/compose/compose.yml --env-file .env.dev
+      # Raised rate limits for this job only (D-21): 50 virtual users over 25 seed accounts are above the normal
+      # 100 requests/min per user, and this test measures the services, not the rate limiter. lms.ps1 up hands
+      # them to the gateway (they take precedence over .env.dev).
+      LMS_RATE_LIMIT_USER_PER_MINUTE: '100000'
+      LMS_RATE_LIMIT_AUTH_IP_PER_MINUTE: '100000'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Nightly: dev. By hand: the branch it was started on.
+          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
+
+      - name: Throwaway .env.dev (random passwords, this run only)
+        run: |
+          while IFS= read -r line || [ -n "$line" ]; do
+            case "$line" in
+              *=change-me) echo "${line%change-me}$(openssl rand -hex 16)" ;;
+              *) echo "$line" ;;
+            esac
+          done < .env.example > .env.dev
+          if grep -v '^#' .env.dev | grep -q 'change-me'; then echo "::error::.env.dev still has a change-me value"; exit 1; fi
+
+      - name: Start the stack (lms.ps1 up)
+        id: up
+        shell: pwsh
+        run: ./scripts/lms.ps1 up
+
+      - name: perf-smoke (k6, 50 VUs, 60 s)
+        id: smoke
+        if: ${{ !cancelled() && steps.up.outcome == 'success' }}
+        shell: pwsh
+        run: ./tests/perf/run.ps1 -Test smoke -OutDir perf-results
+
+      - name: Results in the job summary
+        if: ${{ !cancelled() && steps.up.outcome == 'success' }}
+        run: |
+          if [ -f perf-results/results.md ]; then cat perf-results/results.md >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - name: Upload the k6 results
+        if: ${{ !cancelled() && steps.up.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-smoke
+          path: perf-results/
+          retention-days: 14
+
+      - name: Collect container logs (last 200 lines each)
+        if: failure()
+        run: |
+          mkdir -p compose-logs
+          $COMPOSE ps --all > compose-logs/ps.txt 2>&1 || true
+          for service in $($COMPOSE config --services); do
+            $COMPOSE logs --no-color --tail 200 "$service" > "compose-logs/$service.log" 2>&1 || true
+          done
+
+      - name: Upload container logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compose-logs
+          path: compose-logs/
+          retention-days: 14
+
+      - name: Stop the stack and delete its volumes
+        if: always()
+        run: $COMPOSE down -v --remove-orphans || true
