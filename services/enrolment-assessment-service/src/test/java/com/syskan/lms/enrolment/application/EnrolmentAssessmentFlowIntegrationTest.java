@@ -4,6 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.syskan.lms.enrolment.api.dto.AssessmentRequest;
 import com.syskan.lms.enrolment.api.dto.AssessmentResponse;
@@ -20,6 +24,7 @@ import com.syskan.lms.enrolment.infrastructure.EnrolmentSagaListener;
 import com.syskan.lms.enrolment.infrastructure.EnrolmentDomainEventListener;
 import com.syskan.lms.enrolment.infrastructure.ProcessedEventStore;
 import com.syskan.lms.enrolment.infrastructure.EnrolmentSagaTimeoutJob;
+import com.syskan.lms.enrolment.security.SecurityConfig;
 import com.syskan.lms.enrolment.support.AbstractIntegrationTest;
 import java.util.List;
 import java.util.UUID;
@@ -32,6 +37,7 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
@@ -46,6 +52,49 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
     @Autowired private JdbcTemplate jdbc;
     @Autowired private JsonMapper json;
     @Autowired private PlatformTransactionManager transactions;
+
+    @Test
+    void enrolmentHttpRequestReturnsPendingAndCanBePolledToTerminalStatuses() throws Exception {
+        UUID learner = UUID.randomUUID();
+        UUID confirmedCourse = UUID.randomUUID();
+        UUID rejectedCourse = UUID.randomUUID();
+
+        String pendingBody = mockMvc.perform(post("/api/v1/courses/{courseId}/enrolments", confirmedCourse)
+                        .with(jwtForLearner(learner)))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andReturn().getResponse().getContentAsString();
+        UUID confirmedEnrolmentId = UUID.fromString(json.readTree(pendingBody).path("id").asString());
+
+        String rejectedPendingBody = mockMvc.perform(post("/api/v1/courses/{courseId}/enrolments", rejectedCourse)
+                        .with(jwtForLearner(learner)))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andReturn().getResponse().getContentAsString();
+        UUID rejectedEnrolmentId = UUID.fromString(json.readTree(rejectedPendingBody).path("id").asString());
+
+        mockMvc.perform(get("/api/v1/enrolments/{id}", confirmedEnrolmentId)
+                        .with(jwtForLearner(learner)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(confirmedEnrolmentId.toString()))
+                .andExpect(jsonPath("$.status").value("PENDING"));
+        mockMvc.perform(get("/api/v1/enrolments/{id}", rejectedEnrolmentId)
+                        .with(jwtForLearner(learner)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PENDING"));
+
+        enrolments.confirm(confirmedEnrolmentId);
+        enrolments.reject(rejectedEnrolmentId, "COURSE_NOT_PUBLISHED");
+
+        mockMvc.perform(get("/api/v1/enrolments/{id}", confirmedEnrolmentId)
+                        .with(jwtForLearner(learner)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CONFIRMED"));
+        mockMvc.perform(get("/api/v1/enrolments/{id}", rejectedEnrolmentId)
+                        .with(jwtForLearner(learner)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REJECTED"));
+    }
 
     @Test
     void enrolmentSagaConfirmsRejectsAndPreventsDuplicates() {
@@ -497,5 +546,12 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
         return new JwtAuthenticationToken(
                 Jwt.withTokenValue("test-token").header("alg", "none").subject(subject).build(),
                 List.of(new SimpleGrantedAuthority(role)));
+    }
+
+    private static RequestPostProcessor jwtForLearner(UUID subject) {
+        return org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt()
+                .jwt(token -> token.subject(subject.toString())
+                        .claim(SecurityConfig.ROLES_CLAIM, List.of("LEARNER")))
+                .authorities(SecurityConfig.rolesAuthoritiesConverter());
     }
 }
