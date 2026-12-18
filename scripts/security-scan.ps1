@@ -7,13 +7,13 @@
 
       secrets       gitleaks over the whole git history, with .gitleaks.toml (the default rules plus the
                     documented false positives).
-      dependencies  Trivy filesystem scan of every pom.xml (and package-lock.json, once there is one):
+      dependencies  Trivy filesystem scan of every pom.xml and frontend/package-lock.json:
                     --severity CRITICAL,HIGH --ignore-unfixed. Maven dependencies are read from your
                     ~/.m2 (mounted read-only, --offline-scan), so each project's dependencies are resolved
                     first with its Maven wrapper (-SkipResolve to skip that).
-      images        builds the 8 images (docker build, tagged as in compose.yml; -NoBuild to scan the ones
+      images        builds the 9 images (docker build, tagged as in compose.yml; -NoBuild to scan the ones
                     you have) and scans each with Trivy: same severity settings, OS packages and the jars
-                    inside.
+                    inside (the web image: Alpine packages and nginx).
       hardening     scripts/check-hardening.ps1: actuator health/prometheus only, CORS allowlist, Swagger
                     off in prod (NFR-008).
 
@@ -36,7 +36,7 @@
     Don't resolve the Maven dependencies before the dependency scan (they must already be in ~/.m2).
 
 .PARAMETER Image
-    Only these images (e.g. course-service, api-gateway). Default: all eight. CI scans one per matrix job.
+    Only these images (e.g. course-service, api-gateway, web). Default: all nine. CI scans one per matrix job.
 
 .PARAMETER GitLogOpts
     Only these commits for the secrets scan (git log options, e.g. "base..head"). Default: the whole history.
@@ -80,7 +80,11 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $projects = @('platform/config-server', 'platform/api-gateway', 'services/identity-service', 'services/course-service',
     'services/content-service', 'services/enrolment-assessment-service', 'services/review-service',
     'services/notification-reporting-service')
-$images = @($projects | ForEach-Object { 'lms/{0}:dev' -f ($_ -split '/')[1] })
+# Image name -> build context, as in infra/compose/compose.yml: the eight Java projects and the frontend (web).
+$imageContexts = [ordered]@{}
+foreach ($project in $projects) { $imageContexts[($project -split '/')[1]] = $project }
+$imageContexts['web'] = 'frontend'
+$images = @($imageContexts.Keys | ForEach-Object { "lms/${_}:dev" })
 
 # 'a,b' arrives as one string with powershell -File: split it.
 $Scan = @($Scan | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
@@ -206,7 +210,7 @@ if ($Scan -contains 'images') {
         # The same images and tags as infra/compose/compose.yml (build context: the project folder).
         foreach ($image in $images) {
             $name = ($image -split '[/:]')[1]
-            $project = @($projects | Where-Object { $_.EndsWith("/$name") })[0]
+            $project = $imageContexts[$name]
             Write-Host "== images: building $image from $project"
             $buildArgs = @('build', '-q', '--pull')
             if ($NoCache) { $buildArgs += '--no-cache' }

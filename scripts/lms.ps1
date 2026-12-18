@@ -1,6 +1,7 @@
 <#
 .SYNOPSIS
-    One command for the LMS dev stack (Postgres, Kafka, Redis, config-server, six services, gateway).
+    One command for the LMS dev stack (Postgres, Kafka, Redis, config-server, six services, gateway,
+    and the web app on http://localhost:5173).
 
 .DESCRIPTION
     Wraps "docker compose" with the right compose file, env file and project name, so nobody has to
@@ -16,7 +17,7 @@
       down               Stop and remove the containers. Data (database, Kafka) is kept.
       ps                 Show container status and health.
       logs [name]        Follow logs of one container, or of all of them.
-      rebuild <name>     Rebuild one image and restart only that container.
+      rebuild <name>     Rebuild one image and restart only that container (e.g. web after a frontend change).
       restart <name>     Restart one container without rebuilding (e.g. config-server after editing config-repo/).
       reset              Stop everything AND delete the database and Kafka volumes. Asks first.
 
@@ -152,9 +153,9 @@ switch ($Command) {
         $timer.Stop()
         Write-Host ("Build {0:mm\:ss}, start {1:mm\:ss}, total {2:mm\:ss}." -f $built, ($timer.Elapsed - $built), $timer.Elapsed)
         if ($Ha) {
-            Write-Host 'HA stack is up. Edge (to the two gateways): http://localhost:8080   Drill: .\tests\api\ha-drill.ps1'
+            Write-Host 'HA stack is up. Edge (to the two gateways): http://localhost:8080   Web app: http://localhost:5173   Drill: .\tests\api\ha-drill.ps1'
         } else {
-            Write-Host 'Stack is up. Gateway: http://localhost:8080   Smoke test: .\tests\api\smoke.ps1'
+            Write-Host 'Stack is up. Web app: http://localhost:5173   Gateway: http://localhost:8080   Smoke test: .\tests\api\smoke.ps1'
         }
     }
     'down' {

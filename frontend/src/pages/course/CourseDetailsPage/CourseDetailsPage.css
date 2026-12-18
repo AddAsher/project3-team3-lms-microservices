@@ -1,0 +1,171 @@
+@import '../courseLayout.css';
+
+.details-page {
+  background: var(--color-background, #f5f5f9);
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+.details-page > button {
+  margin-bottom: 24px;
+}
+
+.details-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 20px;
+  margin-bottom: 24px;
+}
+
+.details-header h1 {
+  font-size: clamp(26px, 4vw, 38px);
+  line-height: 1.2;
+  margin: 12px 0;
+  color: var(--color-gray-900, #111827);
+  letter-spacing: -0.02em;
+}
+
+.details-header p {
+  color: var(--color-text-secondary);
+  line-height: 1.6;
+}
+
+.details-category {
+  display: inline-block;
+  background: var(--color-selected, #f0f0ff);
+  color: var(--color-primary-hover, #4f51c0);
+  padding: 7px 12px;
+  border-radius: 8px;
+  font-weight: 600;
+}
+
+.details-status {
+  background: var(--color-green-100, #dcfce7);
+  color: var(--color-green-700, #15803d);
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.details-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  padding: var(--course-card-padding);
+  margin-bottom: var(--course-gap);
+  box-shadow: var(--shadow-card, 0 2px 6px rgb(67 89 113 / 0.12));
+}
+
+.details-card h2 {
+  font-size: 20px;
+  margin: 0 0 12px;
+  color: var(--color-gray-900, #111827);
+}
+
+.details-card p {
+  color: var(--color-text-secondary);
+  line-height: 1.7;
+  white-space: pre-line;
+}
+
+.course-curriculum {
+  display: grid;
+  gap: 20px;
+}
+
+.course-curriculum > .lms-btn {
+  justify-self: start;
+}
+
+.course-curriculum-modules {
+  display: grid;
+  gap: 16px;
+  list-style: none;
+}
+
+.course-curriculum-modules > li {
+  padding: clamp(12px, 2vw, 20px);
+  background: var(--color-background);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-small);
+}
+
+.course-curriculum-module-header,
+.course-curriculum-lessons > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+
+.course-curriculum-module-header > span {
+  font-size: 0.875rem;
+  color: var(--color-text-secondary);
+}
+
+.course-curriculum-lessons {
+  list-style: none;
+}
+
+.course-curriculum-lessons > li {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border);
+}
+
+.details-enrollment {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px 24px;
+}
+
+.details-enrollment-status {
+  font-weight: 600;
+}
+
+.details-enrollment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.curriculum-placeholder {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--color-selected, #f0f0ff);
+  border: 1px solid var(--color-primary-200, #c4c5ff);
+  padding: 18px;
+  border-radius: 8px;
+  color: var(--color-gray-600, #4b5563);
+}
+
+@media (max-width: 600px) {
+  .details-enrollment {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .details-enrollment-actions > .lms-btn {
+    flex: 1 1 10rem;
+    justify-content: center;
+  }
+
+  .details-card {
+    padding: 18px;
+  }
+
+  .details-header {
+    flex-direction: column;
+  }
+
+  .details-card h2 {
+    font-size: 18px;
+  }
+}

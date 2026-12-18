@@ -1,0 +1,115 @@
+@import '../courseLayout.css';
+
+/* Module 2 - Create Course Page */
+
+.create-course-page {
+  background: var(--color-background);
+  color: var(--color-text);
+}
+
+.create-course-header {
+  max-width: 850px;
+  margin: 0 auto 24px;
+}
+
+.create-course-header h1 {
+  font-size: clamp(26px, 4vw, 36px);
+  line-height: 1.2;
+  margin: 0 0 10px;
+}
+
+.create-course-header p {
+  color: var(--color-text-secondary);
+  margin: 0;
+}
+
+/* Main form container */
+.create-course-form {
+  max-width: 850px;
+  margin: 0 auto;
+  padding: var(--course-card-padding);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card, 0 2px 6px rgb(67 89 113 / 0.12));
+}
+
+/* Each label and input group */
+.create-form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 22px;
+}
+
+.create-form-group label {
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.create-form-group input,
+.create-form-group select,
+.create-form-group textarea {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-small);
+  background: #ffffff;
+  color: var(--color-gray-900, #111827);
+  font-size: 15px;
+  min-height: 44px;
+}
+
+.create-form-group textarea {
+  resize: vertical;
+  min-height: 75px;
+}
+
+.create-form-group input:focus-visible,
+.create-form-group select:focus-visible,
+.create-form-group textarea:focus-visible {
+  outline: none;
+  border-color: var(--color-primary, #5f61e6);
+  box-shadow: 0 0 0 3px rgb(95 97 230 / 0.18);
+  outline-offset: 2px;
+}
+
+/* Footer buttons */
+.create-course-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.draft-label {
+  background: var(--color-selected);
+  color: var(--color-text);
+  padding: 8px 14px;
+  border-radius: var(--radius-small);
+  font-weight: 600;
+}
+
+/* Feedback */
+.course-error {
+  color: var(--color-error);
+  margin-top: 16px;
+}
+
+.course-success {
+  color: var(--color-success);
+  margin-top: 16px;
+}
+
+/* Mobile */
+@media (max-width: 600px) {
+  .create-course-form {
+    padding: 18px;
+  }
+
+  .create-course-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

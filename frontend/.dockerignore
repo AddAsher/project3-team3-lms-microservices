@@ -1,0 +1,12 @@
+# Only what `npm ci` and `npm run build` need goes into the image build.
+node_modules
+dist
+coverage
+cypress
+.env
+.env.*
+!.env.example
+*.local
+*.log
+Dockerfile
+.dockerignore
