@@ -71,6 +71,22 @@ public class EnrolmentService {
         return getOwned(enrolmentId, learnerId, admin);
     }
 
+    @Transactional(readOnly = true)
+    public EnrolmentResponse getForCourse(UUID courseId, JwtAuthenticationToken caller) {
+        UUID learnerId = subject(caller);
+        try {
+            UUID enrolmentId = jdbc.queryForObject("""
+                    SELECT id FROM enrolments
+                    WHERE learner_id = ? AND course_id = ?
+                    ORDER BY requested_at DESC
+                    LIMIT 1
+                    """, UUID.class, learnerId, courseId);
+            return getOwned(enrolmentId, learnerId, false);
+        } catch (EmptyResultDataAccessException ex) {
+            throw new NotFoundException("Enrolment not found for this course");
+        }
+    }
+
     private EnrolmentResponse getOwned(UUID enrolmentId, UUID learnerId, boolean admin) {
         try {
             EnrolmentResponse response = jdbc.queryForObject("""

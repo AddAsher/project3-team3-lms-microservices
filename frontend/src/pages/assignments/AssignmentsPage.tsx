@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { userHasRole } from '../../auth/roles';
 import type { FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { assignmentService } from '../../services/assignmentService';
 import type {
@@ -11,12 +12,14 @@ import type {
   AttemptResult,
   NewQuestion,
   Question,
+  ResourceId,
 } from '../../services/assignmentService';
 import { enrollmentService } from '../../services/enrollmentService';
 import { liveCourseService } from '../../services/liveCourseService';
-import { MOCK_COURSE } from '../../services/env';
+import { MOCK_COURSE, MOCK_ENROLMENT } from '../../services/env';
 import { mockCourses } from '../../mocks/mockCourses';
 import './AssignmentsPage.css';
+import TrainerAssessmentsApi from './TrainerAssessmentsApi';
 
 type CourseChoice = { id: number; title: string };
 type LearnerAssessment = AssessmentSummary & {
@@ -90,8 +93,12 @@ function summarizeLearnerResults(
 export default function AssignmentsPage() {
   const { user } = useAuth();
 
-  if (userHasRole(user, 'TRAINER')) return <TrainerAssessments />;
-  if (user && userHasRole(user, 'LEARNER')) return <LearnerAssessments learnerId={user.id} />;
+  if (userHasRole(user, 'TRAINER')) {
+    return MOCK_ENROLMENT ? <TrainerAssessments /> : <TrainerAssessmentsApi />;
+  }
+  if (user && userHasRole(user, 'LEARNER')) {
+    return MOCK_ENROLMENT ? <LearnerAssessments learnerId={user.id} /> : <LearnerAssessmentsApi />;
+  }
   return (
     <div className="assignments-page">
       <h1>Assessments</h1>
@@ -100,11 +107,25 @@ export default function AssignmentsPage() {
   );
 }
 
+function LearnerAssessmentsApi() {
+  return (
+    <div className="assignments-page">
+      <h1>Assessments</h1>
+      <p>
+        Open a course you are enrolled in to view its assessments. Only confirmed enrolments can
+        submit an attempt.
+      </p>
+      <p>The backend does not yet provide a personal enrolment list for this page.</p>
+      <Link to="/courses">Browse courses</Link>
+    </div>
+  );
+}
+
 function LearnerAssessments({ learnerId }: { learnerId: string }) {
   const [courses, setCourses] = useState<LearnerCourse[]>([]);
   const [selectedCourseId, setSelectedCourseId] = useState<number | null>(null);
   const [assessmentView, setAssessmentView] = useState<AssessmentView | null>(null);
-  const [answers, setAnswers] = useState<Record<number, AnswerOption>>({});
+  const [answers, setAnswers] = useState<Record<string, AnswerOption>>({});
   const [result, setResult] = useState<AttemptResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -122,7 +143,7 @@ function LearnerAssessments({ learnerId }: { learnerId: string }) {
         const activeEnrollments = enrollments.filter((item) => item.status === 'ENROLLED');
         const courseAssessments = await Promise.all(
           activeEnrollments.map(async (enrollment) => {
-            const course = coursesById.get(enrollment.courseId);
+            const course = coursesById.get(Number(enrollment.courseId));
             if (!course) return null;
             const available = await assignmentService.listAssessments(enrollment.courseId);
             const courseAssessmentsForLearner = await Promise.all(
@@ -158,7 +179,7 @@ function LearnerAssessments({ learnerId }: { learnerId: string }) {
     };
   }, [learnerId]);
 
-  async function openAssessment(assessmentId: number, mode: AssessmentView['mode']) {
+  async function openAssessment(assessmentId: ResourceId, mode: AssessmentView['mode']) {
     setError('');
     setResult(null);
     setAnswers({});
@@ -177,7 +198,7 @@ function LearnerAssessments({ learnerId }: { learnerId: string }) {
     const submission: AttemptAnswer[] = paper.questions
       .map((question) => ({
         questionId: question.id,
-        selectedOption: answers[question.id],
+        selectedOption: answers[String(question.id)],
       }))
       .filter((answer) => answer.selectedOption !== undefined);
     if (submission.length !== paper.questions.length) {
@@ -447,11 +468,11 @@ function TrainerAssessments() {
   const [results, setResults] = useState<
     Awaited<ReturnType<typeof assignmentService.listTrainerResults>>
   >([]);
-  const [selectedAssessmentId, setSelectedAssessmentId] = useState<number | null>(null);
+  const [selectedAssessmentId, setSelectedAssessmentId] = useState<ResourceId | null>(null);
   const [title, setTitle] = useState('');
   const [attemptLimit, setAttemptLimit] = useState(1);
   const [questionForms, setQuestionForms] = useState<NewQuestion[]>([emptyQuestion()]);
-  const [selectedQuestionIds, setSelectedQuestionIds] = useState<number[]>([]);
+  const [selectedQuestionIds, setSelectedQuestionIds] = useState<ResourceId[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -542,7 +563,7 @@ function TrainerAssessments() {
     }
   }
 
-  async function showResults(assessmentId: number) {
+  async function showResults(assessmentId: ResourceId) {
     setSelectedAssessmentId(assessmentId);
     try {
       setResults(await assignmentService.listTrainerResults(assessmentId));
@@ -552,7 +573,7 @@ function TrainerAssessments() {
     }
   }
 
-  async function deleteQuestion(questionId: number) {
+  async function deleteQuestion(questionId: ResourceId) {
     try {
       await assignmentService.deleteQuestion(questionId);
       setSelectedQuestionIds((current) => current.filter((id) => id !== questionId));
@@ -565,7 +586,7 @@ function TrainerAssessments() {
     }
   }
 
-  async function deleteDraft(assessmentId: number) {
+  async function deleteDraft(assessmentId: ResourceId) {
     try {
       await assignmentService.deleteDraft(assessmentId);
       setAssessments((current) => current.filter((assessment) => assessment.id !== assessmentId));
@@ -580,7 +601,7 @@ function TrainerAssessments() {
     }
   }
 
-  async function changeStatus(assessmentId: number, status: 'publish' | 'archive') {
+  async function changeStatus(assessmentId: ResourceId, status: 'publish' | 'archive') {
     try {
       const updatedAssessment =
         status === 'publish'

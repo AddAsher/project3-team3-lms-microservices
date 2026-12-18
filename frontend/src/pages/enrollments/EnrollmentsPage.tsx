@@ -3,8 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { getPublishedCourseById } from '../../services/courseCatalogue';
 import { enrollmentService } from '../../services/enrollmentService';
-import { liveCourseService } from '../../services/liveCourseService';
-import { MOCK_COURSE } from '../../services/env';
+import { MOCK_ENROLMENT } from '../../services/env';
 import type { Course } from '../../mocks/mockCourses';
 import type { Enrollment } from '../../types/enrollment';
 import './EnrollmentsPage.css';
@@ -19,7 +18,7 @@ export default function EnrollmentsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const [updatingEnrollmentId, setUpdatingEnrollmentId] = useState<number | null>(null);
+  const [updatingEnrollmentId, setUpdatingEnrollmentId] = useState<number | string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -38,9 +37,10 @@ export default function EnrollmentsPage() {
         Promise.all(
           enrollments.map(async (enrollment) => {
             try {
-              const course = MOCK_COURSE
-                ? (getPublishedCourseById(enrollment.courseId) ?? null)
-                : await liveCourseService.published(enrollment.courseId);
+              const course =
+                typeof enrollment.courseId === 'number'
+                  ? (getPublishedCourseById(enrollment.courseId) ?? null)
+                  : null;
               return { ...enrollment, course };
             } catch {
               return { ...enrollment, course: null };
@@ -73,10 +73,12 @@ export default function EnrollmentsPage() {
     });
   }, [courses, search, statusFilter]);
 
-  const activeCount = courses.filter(({ status }) => status === 'ENROLLED').length;
+  const activeCount = courses.filter(
+    ({ status }) => status === 'ENROLLED' || status === 'CONFIRMED',
+  ).length;
   const completedCount = courses.filter(({ status }) => status === 'COMPLETED').length;
 
-  async function handleUnenroll(enrollmentId: number) {
+  async function handleUnenroll(enrollmentId: number | string) {
     if (!user) return;
     setUpdatingEnrollmentId(enrollmentId);
     setMessage('');
@@ -98,6 +100,12 @@ export default function EnrollmentsPage() {
       <header className="enrollments-header">
         <h1>My enrollments</h1>
         <p>Open an enrolled course to continue learning.</p>
+        {!MOCK_ENROLMENT && (
+          <p role="note">
+            The backend does not yet provide a personal enrolment list or unenrolment action; this
+            view currently shows local demo entries.
+          </p>
+        )}
       </header>
 
       <section className="enrollments-overview" aria-label="Enrollment overview">
@@ -141,6 +149,9 @@ export default function EnrollmentsPage() {
               >
                 <option value="ALL">All enrollments</option>
                 <option value="ENROLLED">Enrolled</option>
+                <option value="PENDING">Pending</option>
+                <option value="CONFIRMED">Confirmed</option>
+                <option value="REJECTED">Rejected</option>
                 <option value="UNENROLLED">Unenrolled</option>
                 <option value="COMPLETED">Completed</option>
               </select>
@@ -167,15 +178,21 @@ export default function EnrollmentsPage() {
                   <span className={`enrollment-status enrollment-status-${status.toLowerCase()}`}>
                     {status === 'ENROLLED'
                       ? 'Enrolled'
-                      : status === 'COMPLETED'
-                        ? 'Completed'
-                        : 'Unenrolled'}
+                      : status === 'CONFIRMED'
+                        ? 'Confirmed'
+                        : status === 'PENDING'
+                          ? 'Pending'
+                          : status === 'REJECTED'
+                            ? 'Rejected'
+                            : status === 'COMPLETED'
+                              ? 'Completed'
+                              : 'Unenrolled'}
                   </span>
                 </div>
                 {course && <p className="enrollment-summary">{course.summary}</p>}
                 {(course || status === 'ENROLLED') && (
                   <div className="enrollment-card-actions">
-                    {course && status !== 'UNENROLLED' && (
+                    {course && ['ENROLLED', 'CONFIRMED', 'COMPLETED'].includes(status) && (
                       <Link
                         className="enrollment-action"
                         to={`/courses/${course.id}/learn`}
@@ -184,7 +201,7 @@ export default function EnrollmentsPage() {
                         Access course
                       </Link>
                     )}
-                    {status === 'ENROLLED' && (
+                    {MOCK_ENROLMENT && status === 'ENROLLED' && (
                       <button
                         className="enrollment-action enrollment-action-secondary"
                         type="button"
@@ -194,7 +211,7 @@ export default function EnrollmentsPage() {
                         {updatingEnrollmentId === id ? 'Unenrolling…' : 'Unenroll'}
                       </button>
                     )}
-                    {course && status === 'UNENROLLED' && (
+                    {MOCK_ENROLMENT && course && status === 'UNENROLLED' && (
                       <Link className="enrollment-action" to={`/courses/${course.id}`}>
                         Enroll again
                       </Link>

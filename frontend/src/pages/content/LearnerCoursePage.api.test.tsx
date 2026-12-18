@@ -24,14 +24,14 @@ jest.mock('../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 8 
 
 // The assessments section belongs to M4; here we only check that the page shows it.
 jest.mock('./CourseAssessments', () => ({
-  CourseAssessments: ({ courseId }: { courseId: number }) => (
+  CourseAssessments: ({ courseId }: { courseId: number | string }) => (
     <p>Assessments for course {courseId}</p>
   ),
 }));
 
-const renderPage = () =>
+const renderPage = (courseId = '1') =>
   render(
-    <MemoryRouter initialEntries={['/courses/1/learn']}>
+    <MemoryRouter initialEntries={[`/courses/${courseId}/learn`]}>
       <Routes>
         <Route path="/courses/:courseId/learn" element={<LearnerCoursePage />} />
       </Routes>
@@ -67,6 +67,17 @@ describe('LearnerCoursePage with the real backend', () => {
       '/courses/1',
     );
     expect(screen.getByText('Assessments for course 1')).toBeInTheDocument();
+  });
+
+  test('preserves a UUID course id for M4 assessments when the content API is unavailable', async () => {
+    const courseId = 'c8c0b21c-c7bc-4b67-8f5c-b93d432aef61';
+    jest
+      .spyOn(contentService, 'isEnrolled')
+      .mockRejectedValue(new Error('legacy list unavailable'));
+
+    renderPage(courseId);
+
+    expect(await screen.findByText(`Assessments for course ${courseId}`)).toBeInTheDocument();
   });
 
   test('links a learner who is not enrolled back to the course details', async () => {

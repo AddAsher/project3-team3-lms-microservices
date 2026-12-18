@@ -66,6 +66,12 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         UUID confirmedEnrolmentId = UUID.fromString(json.readTree(pendingBody).path("id").asString());
 
+        mockMvc.perform(get("/api/v1/courses/{courseId}/enrolments/me", confirmedCourse)
+                        .with(jwtForLearner(learner)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(confirmedEnrolmentId.toString()))
+                .andExpect(jsonPath("$.status").value("PENDING"));
+
         String rejectedPendingBody = mockMvc.perform(post("/api/v1/courses/{courseId}/enrolments", rejectedCourse)
                         .with(jwtForLearner(learner)))
                 .andExpect(status().isAccepted())
@@ -85,6 +91,15 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
 
         enrolments.confirm(confirmedEnrolmentId);
         enrolments.reject(rejectedEnrolmentId, "COURSE_NOT_PUBLISHED");
+
+        mockMvc.perform(get("/api/v1/courses/{courseId}/enrolments/me", confirmedCourse)
+                        .with(jwtForLearner(learner)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CONFIRMED"));
+        mockMvc.perform(get("/api/v1/courses/{courseId}/enrolments/me", rejectedCourse)
+                        .with(jwtForLearner(learner)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REJECTED"));
 
         mockMvc.perform(get("/api/v1/enrolments/{id}", confirmedEnrolmentId)
                         .with(jwtForLearner(learner)))
@@ -177,6 +192,7 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
 
         AssessmentResponse assessment = assessments.create(course,
                 new AssessmentRequest("Spring Basics", 50, 1, null), author);
+        assertThat(assessment.attemptLimit()).isEqualTo(1);
         assertThat(assessments.list(course, author)).extracting(AssessmentResponse::id).contains(assessment.id());
         assertThat(assessments.get(assessment.id(), author).status()).isEqualTo("DRAFT");
 
@@ -241,7 +257,8 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
         UUID course = UUID.randomUUID();
         JwtAuthenticationToken author = jwt(trainer, "ROLE_ADMIN");
         AssessmentResponse assessment = assessments.create(course,
-                new AssessmentRequest("  Draft  ", null, null, null), author);
+                new AssessmentRequest("  Draft  ", null, 3, null), author);
+        assertThat(assessments.get(assessment.id(), author).attemptLimit()).isEqualTo(3);
 
         assertThatThrownBy(() -> assessments.publish(assessment.id(), author)).isInstanceOf(BadRequestException.class);
         assertThatThrownBy(() -> assessments.get(UUID.randomUUID(), author)).isInstanceOf(NotFoundException.class);

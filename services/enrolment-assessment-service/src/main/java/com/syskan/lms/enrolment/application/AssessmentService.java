@@ -69,7 +69,7 @@ public class AssessmentService {
         }
         String visibility = learner ? " AND status = 'PUBLISHED'" : "";
         return jdbc.query("""
-                SELECT id, course_id, title, status, pass_mark, created_at, published_at
+                SELECT id, course_id, title, status, pass_mark, attempt_limit, created_at, published_at
                 FROM assessments WHERE course_id = ?
                 """ + visibility + " ORDER BY created_at DESC",
                 (row, index) -> assessment(row), courseId);
@@ -90,7 +90,7 @@ public class AssessmentService {
     private AssessmentResponse getRaw(UUID assessmentId) {
         try {
             return jdbc.queryForObject("""
-                    SELECT id, course_id, title, status, pass_mark, created_at, published_at
+                    SELECT id, course_id, title, status, pass_mark, attempt_limit, created_at, published_at
                     FROM assessments WHERE id = ?
                     """, (row, index) -> assessment(row), assessmentId);
         } catch (EmptyResultDataAccessException ex) {
@@ -334,6 +334,7 @@ public class AssessmentService {
         return new AssessmentResponse(row.getObject("id", UUID.class),
                 row.getObject("course_id", UUID.class), row.getString("title"),
                 row.getString("status"), row.getInt("pass_mark"),
+                row.getInt("attempt_limit"),
                 instant(row.getTimestamp("created_at")),
                 instant(row.getTimestamp("published_at")));
     }

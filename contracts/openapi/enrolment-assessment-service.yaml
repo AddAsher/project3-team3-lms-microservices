@@ -15,6 +15,17 @@ paths:
         '401': {description: Authentication required}
         '403': {description: Learner role required}
         '409': {description: Learner already has an active enrolment}
+  /api/v1/courses/{courseId}/enrolments/me:
+    parameters:
+      - {name: courseId, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: getCurrentCourseEnrolment
+      description: Returns the authenticated learner's most recent enrolment for this course.
+      responses:
+        '200': {description: Current enrolment status, content: {application/json: {schema: {$ref: '#/components/schemas/Enrolment'}}}}
+        '401': {description: Authentication required}
+        '403': {description: Learner role required}
+        '404': {description: No enrolment exists for this course}
   /api/v1/enrolments/{id}:
     parameters:
       - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
@@ -54,6 +65,16 @@ paths:
   /api/v1/assessments/{id}/questions:
     parameters:
       - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: listAssessmentQuestions
+      responses:
+        '200':
+          description: Assessment questions without answer keys
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/AssessmentQuestion'}}
+        '401': {description: Authentication required}
+        '404': {description: Assessment not found}
     post:
       operationId: addAssessmentQuestion
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/QuestionRequest'}}}}
@@ -158,15 +179,25 @@ components:
         questionIds: {type: array, items: {type: string, format: uuid}}
     Assessment:
       type: object
-      required: [id, courseId, title, status, passMark]
+      required: [id, courseId, title, status, passMark, attemptLimit]
       properties:
         id: {type: string, format: uuid}
         courseId: {type: string, format: uuid}
         title: {type: string, minLength: 1, maxLength: 200}
         status: {type: string, enum: [DRAFT, PUBLISHED]}
         passMark: {type: integer, minimum: 0, maximum: 100}
+        attemptLimit: {type: integer, minimum: 1}
         createdAt: {type: [string, 'null'], format: date-time}
         publishedAt: {type: [string, 'null'], format: date-time}
+    AssessmentQuestion:
+      type: object
+      required: [id, position, prompt, type, options]
+      properties:
+        id: {type: string, format: uuid}
+        position: {type: integer, minimum: 1}
+        prompt: {type: string}
+        type: {type: string, enum: [SINGLE_CHOICE, MULTI_CHOICE, TRUE_FALSE]}
+        options: {type: array, items: {type: string}}
     QuestionRequest:
       type: object
       required: [prompt, options, correctAnswers]

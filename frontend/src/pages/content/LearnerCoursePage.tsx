@@ -22,11 +22,24 @@ import '../course/courseLayout.css';
 
 // The learner's course screen (/courses/:courseId/learn): the outline on one side, the chosen lesson on the other.
 export const LearnerCoursePage = () => {
-  const courseId = Number(useParams().courseId);
-  return <CourseLearning key={courseId} courseId={courseId} />;
+  const assessmentCourseId = useParams().courseId ?? '';
+  const courseId = Number(assessmentCourseId);
+  return (
+    <CourseLearning
+      key={assessmentCourseId}
+      courseId={courseId}
+      assessmentCourseId={assessmentCourseId}
+    />
+  );
 };
 
-function CourseLearning({ courseId }: { courseId: number }) {
+function CourseLearning({
+  courseId,
+  assessmentCourseId,
+}: {
+  courseId: number;
+  assessmentCourseId: string;
+}) {
   const { user } = useAuth();
   const learnerId = user?.id ?? ''; // the logged-in learner (ProtectedRoute makes sure there is one)
 
@@ -122,7 +135,14 @@ function CourseLearning({ courseId }: { courseId: number }) {
   }
 
   if (error) {
-    return <Alert variant="error">Could not load this course. Please try again.</Alert>;
+    return (
+      <>
+        <Alert variant="error">Could not load this course. Please try again.</Alert>
+        {!MOCK_ENROLMENT && (
+          <CourseAssessments courseId={assessmentCourseId} learnerId={learnerId} />
+        )}
+      </>
+    );
   }
 
   if (!enrolled) {
@@ -174,7 +194,11 @@ function CourseLearning({ courseId }: { courseId: number }) {
         )}
       </div>
       {!MOCK_ENROLMENT && (
-        <CourseAssessments key={courseId} courseId={courseId} learnerId={learnerId} />
+        <CourseAssessments
+          key={assessmentCourseId}
+          courseId={assessmentCourseId}
+          learnerId={learnerId}
+        />
       )}
     </div>
   );

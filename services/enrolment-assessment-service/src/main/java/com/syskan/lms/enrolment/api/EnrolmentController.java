@@ -29,6 +29,12 @@ public class EnrolmentController {
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(enrolments.request(courseId, caller));
     }
 
+    @GetMapping("/courses/{courseId}/enrolments/me")
+    @PreAuthorize("hasRole('LEARNER')")
+    public EnrolmentResponse getForCourse(@PathVariable UUID courseId, JwtAuthenticationToken caller) {
+        return enrolments.getForCourse(courseId, caller);
+    }
+
     @GetMapping("/enrolments/{id}")
     @PreAuthorize("hasAnyRole('LEARNER','ADMIN')")
     public EnrolmentResponse get(@PathVariable UUID id, JwtAuthenticationToken caller) {

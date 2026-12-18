@@ -31,11 +31,14 @@ class EnrolmentAndAssessmentControllerTest {
         EnrolmentResponse response = new EnrolmentResponse(enrolment, UUID.randomUUID(), course,
                 "PENDING", null, Instant.now(), null, null);
         when(service.request(course, caller)).thenReturn(response);
+        when(service.getForCourse(course, caller)).thenReturn(response);
         when(service.get(enrolment, caller)).thenReturn(response);
 
         assertThat(controller.request(course, caller).getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+        assertThat(controller.getForCourse(course, caller)).isEqualTo(response);
         assertThat(controller.get(enrolment, caller)).isEqualTo(response);
         verify(service).request(course, caller);
+        verify(service).getForCourse(course, caller);
         verify(service).get(enrolment, caller);
     }
 
@@ -48,7 +51,7 @@ class EnrolmentAndAssessmentControllerTest {
         UUID question = UUID.randomUUID();
         JwtAuthenticationToken caller = mock(JwtAuthenticationToken.class);
         AssessmentResponse response = new AssessmentResponse(assessment, course, "Test", "DRAFT",
-                75, Instant.now(), null);
+                75, 1, Instant.now(), null);
         AssessmentRequest assessmentRequest = new AssessmentRequest("Test", 75, 1, null);
         QuestionRequest questionRequest = new QuestionRequest("Prompt", List.of("A", "B", "C", "D"),
                 List.of(0), "SINGLE_CHOICE");
