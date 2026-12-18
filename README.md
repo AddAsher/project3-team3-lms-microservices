@@ -30,7 +30,7 @@ platform/      api-gateway, config-server
 contracts/     openapi/ specs and events/ JSON Schemas — the only thing services share
 config-repo/   files served by config-server ({service}-{profile}.yml)
 infra/         compose/, observability/, kafka/, db/
-frontend/      React + TypeScript + Vite
+frontend/      React + TypeScript + Vite (the web app; served by the web container on :5173)
 tests/         api/ (curl), e2e/ (Playwright), perf/ (k6)
 docs/          design docs, ADRs, assumptions, runbook
 ```
@@ -40,7 +40,7 @@ docs/          design docs, ADRs, assumptions, runbook
 - **Docker Desktop**, running, with **at least 8 GB of memory** (Settings → Resources). The stack is eight JVMs plus Kafka, Postgres and Redis. HA mode (`up -Ha`) runs twelve JVMs and uses about 5 GB.
 - **Git** and **Windows PowerShell 5.1** (built in) or PowerShell 7.
 - To build or test a service outside Docker: **JDK 21 or 25** (Maven comes with each project's `mvnw`).
-- For the frontend: Node.js 22 LTS. Mac/Linux: `make`.
+- For frontend development: Node.js 22 LTS (not needed just to use the app: `up` serves it). Mac/Linux: `make`.
 
 ## Run locally
 
@@ -55,7 +55,8 @@ From the repo root:
 ```
 
 - The first `up` creates `.env.dev` from `.env.example` if it doesn't exist. **Change every `change-me` password in `.env.dev`**, then run `.\scripts\lms.ps1 reset` and `up` again (the database keeps the passwords it was first created with). `.env.dev` is git-ignored: never commit it.
-- The first `up` builds eight images and takes several minutes. Later runs rebuild only what changed.
+- The first `up` builds nine images (eight JVMs and the web app) and takes several minutes. Later runs rebuild only what changed.
+- **The web app** is at **http://localhost:5173** (the `web` container: the production build of `frontend/`, served by nginx). Identity pages use the real API, the other modules still run on mocks until their owners wire them. After a frontend change: `.\scripts\lms.ps1 rebuild web`. To develop with hot reload instead, stop the container (`docker compose -p lms -f infra/compose/compose.yml stop web`) and run `npm ci` and `npm run dev` in `frontend/`: only one of them can have port 5173, the only origin the gateway's CORS allows. How to wire a module to the real API: [`docs/FRONTEND.md`](docs/FRONTEND.md).
 - `up` waits until every container is healthy. `smoke.ps1` checks readiness, signs in as `learner1@lms.test` and checks that the gateway routes each `/api/v1/<service>/info` to the right service; it ends with "All smoke checks passed."
 - `identity-flow.ps1` checks sign-up, sign-in, refresh, lockout and the admin API; `gateway-security.ps1` checks the gateway's token and role checks, token revocation and rate limits. Each script prints one PASS/FAIL line per check and exits 1 if any fails. They can run back to back in any order: each first empties the gateway's rate-limit counters in the dev Redis (`tests\api\reset-rate-limits.ps1`, dev only; revocation markers are kept).
 - `swagger-check.ps1` checks the aggregated Swagger UI: all six services in the dropdown, and each document read through the gateway has the same endpoints as the service's own.
@@ -70,7 +71,7 @@ From the repo root:
 | `.\scripts\lms.ps1 up -Ha` | The same in HA mode: two replicas of the gateway, identity, course and enrolment-assessment behind an nginx edge (see below) |
 | `.\scripts\lms.ps1 ps` | Status and health of every container |
 | `.\scripts\lms.ps1 logs course-service` | Follow one container's logs (no name: all of them) |
-| `.\scripts\lms.ps1 rebuild course-service` | Rebuild and restart one service after a code change |
+| `.\scripts\lms.ps1 rebuild course-service` | Rebuild and restart one service after a code change (`rebuild web` after a frontend change) |
 | `.\scripts\lms.ps1 restart config-server` | Restart without rebuilding (e.g. after editing `config-repo/`) |
 | `.\scripts\lms.ps1 down` | Stop the stack; data is kept |
 | `.\scripts\lms.ps1 reset` | Stop and **delete** the database and Kafka volumes (asks you to type RESET) |
@@ -81,6 +82,7 @@ Mac/Linux: `make up ENV=dev`, `make up-ha`, `make down`, `make logs NAME=course-
 
 | What | URL |
 |---|---|
+| The web app | http://localhost:5173 (sign in with a seed user, [`docs/SEED_USERS.md`](docs/SEED_USERS.md)) |
 | API gateway (use this for API calls) | http://localhost:8080/api/v1/... |
 | Swagger UI, all services (dropdown) | http://localhost:8080/swagger-ui.html: click **Authorize** and paste an access token; "Try it out" goes through the gateway |
 | Swagger UI of one service | http://localhost:8081/swagger-ui.html (identity), `:8082` course, `:8083` content, `:8084` enrolment-assessment, `:8085` review, `:8086` notification-reporting (normal mode only for identity, course and enrolment-assessment) |

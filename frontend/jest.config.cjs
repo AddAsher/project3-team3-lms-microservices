@@ -15,6 +15,8 @@ module.exports = {
     '!src/services/env.ts',
     '!src/vite-env.d.ts',
     '!src/mocks/**',
+    // Generated from contracts/openapi by `npm run gen:api` (types only, no code to cover).
+    '!src/api/types/**',
     '!src/**/*.d.ts',
   ],
   coverageThreshold: {

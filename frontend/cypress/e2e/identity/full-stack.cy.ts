@@ -22,11 +22,35 @@ const registerThrowaway = (label: string) => {
     });
 };
 
+/**
+ * Waits until the gateway answers TOKEN_REVOKED for a token issued before a role or status change. The
+ * gateway learns about the change from identity's event on Kafka, usually within a second or two; like
+ * gateway-security.ps1, give it up to 10 s instead of a fixed pause.
+ */
+function waitUntilRevoked(token: string, triesLeft = 20): void {
+  cy.request({
+    url: `${API_URL}/users/me`,
+    headers: { Authorization: `Bearer ${token}` },
+    failOnStatusCode: false,
+    log: false,
+  }).then((response) => {
+    if (response.status === 401 && response.body.code === 'TOKEN_REVOKED') return;
+    if (triesLeft <= 1) {
+      throw new Error(`The gateway did not revoke the token within 10 s (HTTP ${response.status})`);
+    }
+    cy.wait(500, { log: false });
+    waitUntilRevoked(token, triesLeft - 1);
+  });
+}
+
 describeApi('Full stack: React → gateway → identity-service and back', () => {
   it('admin logs in through the UI and the Users page loads from the API', () => {
     // Spies only (no stubbing): the requests really go through the gateway.
     cy.intercept('POST', '**/api/v1/auth/login').as('login');
-    cy.intercept({ method: 'GET', pathname: '/api/v1/admin/users' }).as('usersPage');
+    // The Users page asks for 10 rows; the admin dashboard's user counts ask for size=1 first.
+    cy.intercept({ method: 'GET', pathname: '/api/v1/admin/users', query: { size: '10' } }).as(
+      'usersPage',
+    );
 
     cy.visit('/login');
     cy.submitLogin('admin1@lms.test');
@@ -83,6 +107,12 @@ describeApi('Full stack: React → gateway → identity-service and back', () =>
       cy.loginAs(email, 'Secret123');
       cy.get('nav[aria-label="Main"]').contains('a', 'Profile').click();
       cy.contains('h1', 'My profile').should('be.visible');
+      // A second token of the same user, issued before the change like the page's: when the gateway
+      // refuses it, it refuses the page's too.
+      cy.apiToken(email, 'Secret123').as('userToken');
+      // The gateway compares whole seconds: a token issued in the same second as the change, or later,
+      // stays valid (D-17). Let the second pass, as a real user's sign-in and an admin's change would.
+      cy.wait(1100);
 
       cy.apiToken('admin1@lms.test').then((token) =>
         cy
@@ -95,8 +125,7 @@ describeApi('Full stack: React → gateway → identity-service and back', () =>
           .its('body.roles')
           .should('have.members', ['LEARNER', 'TRAINER']),
       );
-      // The gateway learns about the change from identity's event; give it a moment.
-      cy.wait(2000);
+      cy.get<string>('@userToken').then((token) => waitUntilRevoked(token));
 
       cy.intercept('PATCH', '**/api/v1/users/me').as('saveName');
       cy.get('form[aria-label="Edit name"]').within(() => {
@@ -109,11 +138,11 @@ describeApi('Full stack: React → gateway → identity-service and back', () =>
         'be.visible',
       );
 
-      // Signing in again gives the new roles.
+      // Signing in again returns to the page the user was on, with the new roles.
       cy.submitLogin(email, 'Secret123');
-      cy.contains('h1', 'Welcome back').should('be.visible');
-      cy.get('nav[aria-label="Main"]').contains('a', 'Profile').click();
-      cy.contains('TRAINER').should('be.visible');
+      cy.location('pathname').should('eq', '/profile');
+      cy.contains('h1', 'My profile').should('be.visible');
+      cy.get('nav[aria-label="Main"]').contains('a', 'Manage Courses').should('be.visible');
     });
   });
 

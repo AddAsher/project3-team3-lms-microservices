@@ -2,8 +2,9 @@
 # scripts/security-scan.ps1, so a developer gets the same result with the same command on their machine.
 #
 # - secrets: gitleaks (Docker image) with .gitleaks.toml. On a PR only the PR's commits; otherwise the whole history.
-# - dependencies: Trivy filesystem scan of every pom.xml (and package-lock.json once the frontend has one).
-# - images (<name>): builds the image and scans it with Trivy (OS packages and the jars inside).
+# - dependencies: Trivy filesystem scan of every pom.xml and frontend/package-lock.json.
+# - images (<name>): builds the image and scans it with Trivy (OS packages and the jars inside; for web, the
+#   frontend's nginx image: Alpine packages).
 # - hardening: scripts/check-hardening.ps1 (actuator health/prometheus only, CORS allowlist, no Swagger in prod).
 # - security-ok: the one check branch protection requires (same rule as ci-ok in ci.yml).
 #
@@ -55,6 +56,7 @@ jobs:
             notification-reporting-service: ['services/notification-reporting-service/**']
             api-gateway: ['platform/api-gateway/**']
             config-server: ['platform/config-server/**']
+            web: ['frontend/**']
             # The scan settings: everything again.
             scan: ['.github/workflows/security.yml', 'scripts/security-scan.ps1', '.trivyignore']
             dependencies: ['**/pom.xml', '**/package.json', '**/package-lock.json']
@@ -65,7 +67,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           CHANGED: ${{ steps.filter.outputs.changes || '[]' }}
         run: |
-          all='["config-server","api-gateway","identity-service","course-service","content-service","enrolment-assessment-service","review-service","notification-reporting-service"]'
+          all='["config-server","api-gateway","identity-service","course-service","content-service","enrolment-assessment-service","review-service","notification-reporting-service","web"]'
           if [ "$EVENT" != "pull_request" ]; then
             images="$all"
             dependencies=true

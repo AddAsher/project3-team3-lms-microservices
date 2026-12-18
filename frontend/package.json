@@ -12,11 +12,15 @@
     "preview": "vite preview",
     "test": "jest",
     "test:coverage": "jest --coverage",
+    "gen:api": "node scripts/gen-api-types.mjs",
+    "check:api": "node scripts/gen-api-types.mjs --check",
+    "compare:api": "node scripts/compare-api.mjs",
+    "check:bundle": "node scripts/check-bundle.mjs",
     "cy:open": "cypress open",
     "e2e": "cypress run",
     "e2e:api": "cypress run --spec \"cypress/e2e/identity/**/*.cy.ts\" --expose apiMode=true",
     "test:e2e": "start-server-and-test \"vite --mode test --strictPort\" http://localhost:5173 e2e",
-    "test:e2e:api": "node scripts/check-backend.mjs && start-server-and-test \"vite --mode development --strictPort\" http://localhost:5173 e2e:api"
+    "test:e2e:api": "node scripts/check-backend.mjs && npm run e2e:api"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.5",
@@ -51,10 +55,16 @@
     "identity-obj-proxy": "^3.0.0",
     "jest": "^30.5.2",
     "jest-environment-jsdom": "^30.5.2",
+    "openapi-typescript": "^7.13.0",
     "prettier": "^3.10.1",
     "start-server-and-test": "^3.0.13",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.72.1",
     "vite": "^8.3.6"
+  },
+  "overrides": {
+    "openapi-typescript": {
+      "typescript": "$typescript"
+    }
   }
 }

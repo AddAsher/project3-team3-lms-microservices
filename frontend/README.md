@@ -59,7 +59,7 @@ mock by mistake. `vite --mode test` (the Cypress mock run) mocks everything.
 | `npm run format -- <file>` | Prettier on the files you touched (never the whole project)                  |
 | `npm run e2e`              | Cypress headless against an already running dev server                       |
 | `npm run test:e2e`         | Starts Vite with every module mocked (`--mode test`), runs every Cypress spec |
-| `npm run test:e2e:api`     | Identity specs + `full-stack.cy.ts` against the running P3 stack             |
+| `npm run test:e2e:api`     | Identity specs + `full-stack.cy.ts` against the running stack (web on 5173)  |
 | `npm run cy:open`          | Cypress interactive runner                                                   |
 
 ## Folder structure (Atomic Design)
@@ -152,8 +152,9 @@ register a throwaway user instead.
 - **Coverage:** `npm run test:coverage` (gate 95/90/95/95), then open
   `coverage/lcov-report/index.html`. Mock data (`src/mocks/**`) and generated API types are
   excluded.
-- **E2E:** `npm run test:e2e` (everything mocked) or `npm run test:e2e:api` (running stack), both
-  need port 5173 free. Specs are in `cypress/e2e/<module>/`.
+- **E2E:** `npm run test:e2e` (everything mocked; starts its own Vite server, so port 5173 must be
+  free: stop the web container first) or `npm run test:e2e:api` (runs against the stack's web
+  container on 5173). Specs are in `cypress/e2e/<module>/`.
 
 Team rules (branching, reviews, CI) are in the root [`README.md`](../README.md) and
 [`docs/CI.md`](../docs/CI.md).

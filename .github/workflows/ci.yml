@@ -4,7 +4,10 @@
 #   dev or main, and when run by hand, for all eight. The coverage report is uploaded as an artifact and the
 #   line and branch coverage go in the job summary.
 # - template-parity: scripts/check-template.ps1 (the template files are identical in the six services).
-# - stack: the whole dev stack in Docker and the API scripts against it (PowerShell 7).
+# - frontend: the React app in frontend/ (ME8, D-24): npm ci, lint, generated API types up to date (check:api),
+#   Jest with the 95/90/95/95 coverage gate, build, bundle check, and the Cypress E2E tests on the mocks.
+# - stack: the whole dev stack in Docker (the web container included) and the API scripts against it
+#   (PowerShell 7).
 # - ci-ok: the one check branch protection requires. It passes when every job above passed or was skipped
 #   by the path filter, and fails otherwise (a required check that is skipped would stay "pending" forever).
 name: CI
@@ -32,6 +35,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       projects: ${{ steps.matrix.outputs.projects }}
+      frontend: ${{ steps.matrix.outputs.frontend }}
       stack: ${{ steps.matrix.outputs.stack }}
     steps:
       - uses: actions/checkout@v4
@@ -67,6 +71,11 @@ jobs:
               - 'services/*/src/test/java/com/syskan/lms/*/support/**'
               - 'services/*/src/test/java/com/syskan/lms/*/ActuatorIntegrationTest.java'
               - 'services/*/src/test/java/com/syskan/lms/*/ApplicationStartupIntegrationTest.java'
+            # The frontend, and the contracts its generated types come from (check:api fails when they differ).
+            frontend:
+              - 'frontend/**'
+              - 'contracts/openapi/**'
+              - '.github/workflows/ci.yml'
             stack:
               - '.github/workflows/ci.yml'
               - '.env.example'
@@ -76,6 +85,10 @@ jobs:
               - 'config-repo/**'
               - 'tests/api/**'
               - 'scripts/lms.ps1'
+              # The web container's image (its app code is checked by the frontend job).
+              - 'frontend/Dockerfile'
+              - 'frontend/.dockerignore'
+              - 'frontend/nginx/**'
 
       - name: Build matrix
         id: matrix
@@ -88,19 +101,25 @@ jobs:
           if [ "$EVENT" != "pull_request" ]; then
             # push to dev/main or run by hand: everything, whatever changed
             projects=$(jq -cn --argjson s "$services" --argjson p "$platform" '$s + $p')
+            frontend=true
             stack=true
           else
             # a project that changed; all six services when a template file changed; all eight when this file did
             projects=$(jq -cn --argjson c "$CHANGED" --argjson s "$services" --argjson p "$platform" '
               [($s + $p)[] | . as $x
                 | select(any($c[]; . == $x or . == "workflow") or (any($c[]; . == "template") and any($s[]; . == $x)))]')
+            frontend=$(jq -rn --argjson c "$CHANGED" 'any($c[]; . == "frontend")')
             stack=$(jq -rn --argjson c "$CHANGED" 'any($c[]; . == "stack")')
           fi
-          echo "projects=$projects" >> "$GITHUB_OUTPUT"
-          echo "stack=$stack" >> "$GITHUB_OUTPUT"
+          {
+            echo "projects=$projects"
+            echo "frontend=$frontend"
+            echo "stack=$stack"
+          } >> "$GITHUB_OUTPUT"
           {
             echo "### What runs"
             echo "- build: \`$projects\`"
+            echo "- frontend: $frontend"
             echo "- stack: $stack"
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -218,6 +237,18 @@ jobs:
         shell: pwsh
         run: ./scripts/lms.ps1 up
 
+      # The web container (frontend/Dockerfile): the app, a React Router route through the SPA fallback, and
+      # the browser security headers. The app itself is tested by the frontend job.
+      - name: web container (http://localhost:5173)
+        if: ${{ !cancelled() && steps.up.outcome == 'success' }}
+        run: |
+          curl -fsS http://localhost:5173/ | grep -q '<div id="root">'
+          curl -fsS http://localhost:5173/admin/users | grep -q '<div id="root">'
+          headers=$(curl -fsSI http://localhost:5173/)
+          echo "$headers" | grep -qi '^content-security-policy:.*connect-src .self. http://localhost:8080'
+          echo "$headers" | grep -qi '^x-frame-options: DENY'
+          echo "web container OK"
+
       - name: smoke.ps1
         if: ${{ !cancelled() && steps.up.outcome == 'success' }}
         shell: pwsh
@@ -259,28 +290,101 @@ jobs:
         if: always()
         run: $COMPOSE down -v --remove-orphans || true
 
-  # Enable once a frontend exists in frontend/ (P3-CI-001: "mvn verify and frontend test"). Add it to
-  # ci-ok's needs, and a 'frontend' filter (frontend/**) in the changes job to run it only when it changed.
-  # frontend:
-  #   name: frontend
-  #   runs-on: ubuntu-latest
-  #   timeout-minutes: 15
-  #   defaults:
-  #     run:
-  #       working-directory: frontend
-  #   steps:
-  #     - uses: actions/checkout@v4
-  #     - uses: actions/setup-node@v4
-  #       with:
-  #         node-version: '22'
-  #         cache: npm
-  #         cache-dependency-path: frontend/package-lock.json
-  #     - run: npm ci
-  #     - run: npm test
+  # The React app (P3-CI-001 "frontend test", ME8, D-24; docs/FRONTEND.md). Every step runs even when an
+  # earlier one failed (after npm ci), so one red run shows every problem.
+  frontend:
+    name: frontend
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # npm ci downloads the Cypress binary (about 500 MB) unless it is cached.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/Cypress
+          key: cypress-${{ runner.os }}-${{ hashFiles('frontend/package-lock.json') }}
+
+      - name: npm ci
+        id: install
+        run: npm ci --no-audit --no-fund
+
+      - name: Lint (ESLint)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run lint
+
+      - name: Generated API types match contracts/openapi (npm run check:api)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run check:api
+
+      - name: Jest with the coverage gate (95/90/95/95)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npx jest --coverage --coverageReporters=text-summary --coverageReporters=json-summary --coverageReporters=lcov
+
+      - name: Coverage in the job summary
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          summary=coverage/coverage-summary.json
+          if [ ! -f "$summary" ]; then
+            echo "No frontend coverage report (Jest stopped before it was written)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          {
+            echo "### Coverage: frontend"
+            echo
+            echo "| | covered | of | % | gate |"
+            echo "|---|---|---|---|---|"
+            jq -r '.total | [["statements",95],["branches",90],["functions",95],["lines",95]][] as [$k,$g]
+              | "| \($k) | \(.[$k].covered) | \(.[$k].total) | \(.[$k].pct) | \($g) |"' "$summary"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build (tsc -b and vite build)
+        id: build
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run build
+
+      - name: Bundle check (no demo password, mock session or key in dist/)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: npm run check:bundle
+
+      # Cypress against the Vite dev server in test mode: every module on its mocks, no backend needed.
+      # The API-mode specs (npm run test:e2e:api) need the stack and run on a developer machine.
+      - name: Cypress E2E (mocks)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:e2e
+
+      - name: Upload Cypress screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cypress-screenshots
+          path: frontend/cypress/screenshots/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload the coverage report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-frontend
+          path: frontend/coverage/
+          if-no-files-found: ignore
+          retention-days: 14
 
   ci-ok:
     name: ci-ok
-    needs: [changes, build, template-parity, stack]
+    needs: [changes, build, template-parity, frontend, stack]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
