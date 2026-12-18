@@ -23,9 +23,13 @@ FROM eclipse-temurin:21-jre
 
 # Security updates published after the base image was built (ASSUMPTIONS D-20): the Trivy image scan fails on
 # a HIGH or CRITICAL finding that has a fix, and Ubuntu often ships the fix before the base image is rebuilt.
+# The Ubuntu 26.04 base image also ships Pebble, its service manager, as a bare binary outside dpkg, so apt
+# never updates it and its Go runtime goes stale (CVE-2026-97044 and five more, 2026-12-18). Nothing here runs
+# it (the ENTRYPOINT below is java), so it is deleted.
 RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && rm -f /usr/bin/pebble
 
 RUN groupadd --system --gid 10001 app \
     && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app

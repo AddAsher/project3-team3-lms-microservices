@@ -56,6 +56,9 @@ FAIL per scan, and exits with 1 if any scan failed. The JSON reports are in `%TE
 **An image finding** in an OS package: the runtime stage runs `apt-get upgrade`, but Docker caches that step, so
 rebuild without the cache: `.\scripts\security-scan.ps1 -Scan images -NoCache` (then `.\scripts\lms.ps1 up` uses
 the fresh images). CI always builds without a cache. If Ubuntu has no fix yet, the scan doesn't report it.
+A finding in a file no package owns (`dpkg -S <path>` finds nothing) is not fixed by `apt-get upgrade`: the
+runtime stage deletes `/usr/bin/pebble` for that reason (Ubuntu 26.04's service manager, a Go binary we never
+run; Go stdlib CVE-2026-97044, -97047, -97048, -97049, -97050, -97053, found 2026-12-18).
 
 **A secret was found:** the secret is in git history, so treat it as leaked. Change it where it is used first
 (new password, new key), then remove it from the code. Deleting the file in a new commit does not remove it from
