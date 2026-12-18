@@ -33,12 +33,12 @@ public class EnrolmentDomainEventListener {
         }
         UUID eventId = UUID.fromString(envelope.path("eventId").asText(""));
         String eventType = envelope.path("eventType").asText("");
-        JsonNode payload = envelope.path("payload");
         if (!"CourseArchived".equals(eventType)
                 && !"LessonCompleted".equals(eventType)
                 && !"CourseCompleted".equals(eventType)) {
-            throw new IllegalArgumentException("Unsupported enrolment domain event");
+            return;
         }
+        JsonNode payload = envelope.path("payload");
         UUID courseId = UUID.fromString(payload.path("courseId").asText(""));
         if ("CourseCompleted".equals(eventType)) {
             UUID learnerId = UUID.fromString(payload.path("learnerId").asText(""));

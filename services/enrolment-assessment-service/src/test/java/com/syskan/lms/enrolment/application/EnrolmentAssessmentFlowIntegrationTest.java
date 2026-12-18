@@ -452,6 +452,15 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
                 "SELECT count(*) FROM processed_event WHERE event_id = ?",
                 Integer.class, lessonEvent)).isEqualTo(1);
 
+        UUID publishedEvent = UUID.randomUUID();
+        listener.handle("""
+                {"eventId":"%s","eventType":"CoursePublished","schemaVersion":1,"payload":{
+                 "courseId":"%s","trainerId":"%s","status":"PUBLISHED"}}
+                """.formatted(publishedEvent, UUID.randomUUID(), UUID.randomUUID()));
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM processed_event WHERE event_id = ?",
+                Integer.class, publishedEvent)).isZero();
+
         assertThatThrownBy(() -> listener.handle("""
                 {"eventId":"%s","eventType":"CourseArchived","schemaVersion":1,
                  "payload":{"courseId":"%s","status":"PUBLISHED"}}
@@ -467,10 +476,9 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
                  "payload":{"learnerId":"%s","courseId":"%s"}}
                 """.formatted(UUID.randomUUID(), learner, course)))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> listener.handle("""
+        listener.handle("""
                 {"eventId":"%s","eventType":"SomethingElse","schemaVersion":1,"payload":{}}
-                """.formatted(UUID.randomUUID())))
-                .isInstanceOf(IllegalArgumentException.class);
+                """.formatted(UUID.randomUUID()));
         assertThatThrownBy(() -> listener.handle("""
                 {"eventId":"%s","eventType":"LessonCompleted","schemaVersion":1,
                  "payload":{"courseId":"%s","learnerId":"%s"}}
