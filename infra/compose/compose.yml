@@ -313,8 +313,9 @@ services:
   # ---- Frontend (ME8, ASSUMPTIONS D-24) -------------------------------------------------------
   # The React app's production build, served by nginx (frontend/Dockerfile): http://localhost:5173.
   # The browser calls the gateway itself, so this needs no other container and no dependency.
-  # VITE_API_BASE_URL is baked in at build time (the gateway as the browser sees it; in HA mode the
-  # edge answers on the same address). Port 5173 is the origin the gateway's CORS allows: don't run
+  # The gateway URL the browser calls (in HA mode the edge answers on the same address) is read when the
+  # container starts (LMS_API_BASE_URL, served as /config.js, D-22); the build arg VITE_API_BASE_URL is only
+  # the image's default for it, so dev needs no setting. Port 5173 is the origin the gateway's CORS allows: don't run
   # "npm run dev" at the same time. After a frontend change: .\scripts\lms.ps1 rebuild web
   web:
     image: lms/web:dev
