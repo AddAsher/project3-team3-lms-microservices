@@ -48,6 +48,7 @@ Outside compose there is usually no key file: the service then signs with a **te
 | `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | compose: `kafka:9092` |
 | `LMS_IDENTITY_KAFKA_ENABLED` | `true` | `false` stops the outbox relay (the test profile does this) |
 | `OTLP_TRACING_ENABLED` | `false` | |
+| `LMS_BOOTSTRAP_ADMIN_EMAIL` / `LMS_BOOTSTRAP_ADMIN_PASSWORD` | none | the first admin, created only when no active admin exists (see Demo accounts); prod-like: docker secrets |
 
 Login policy, in `application.yml` (`lms.auth.*`, `lms.jwt.access-token-ttl`): 5 failed logins lock the account for 15 minutes; access tokens last 15 minutes, refresh tokens 7 days.
 
@@ -55,7 +56,9 @@ Login policy, in `application.yml` (`lms.auth.*`, `lms.jwt.access-token-ttl`): 5
 
 dev, test and stage load the 27 P2 demo users, password `Password123!` (`admin1@lms.test`, `trainer1@lms.test`, `learner1@lms.test`, ...). The list, their fixed UUIDs and how teammates use them: [`docs/SEED_USERS.md`](../../docs/SEED_USERS.md).
 
-They live in `src/main/resources/db/seed/dev/R__seed_users.sql`, which Flyway loads only where `spring.flyway.locations` adds `classpath:db/seed/dev`: `config-repo/identity-service-dev.yml`, `identity-service-stage.yml` and `application-test.yml`. **Prod never loads it.** In prod the first admin would come from a secret at deploy time (a bootstrap admin); that is out of scope for this milestone. The roles themselves (ADMIN, TRAINER, LEARNER) are reference data in migration `V2` and exist everywhere.
+They live in `src/main/resources/db/seed/dev/R__seed_users.sql`, which Flyway loads only where `spring.flyway.locations` adds `classpath:db/seed/dev`: `config-repo/identity-service-dev.yml`, `identity-service-stage.yml` and `application-test.yml`. **Prod never loads it.** The roles themselves (ADMIN, TRAINER, LEARNER) are reference data in migration `V2` and exist everywhere.
+
+**Bootstrap admin (prod, ME7):** at startup `BootstrapAdminRunner` creates one ADMIN **only if no active admin exists**, from `LMS_BOOTSTRAP_ADMIN_EMAIL` and `LMS_BOOTSTRAP_ADMIN_PASSWORD` (`lms.bootstrap-admin.*`; in prod-like docker secrets read through the config tree, made and printed once by `lms.ps1`). A Postgres advisory lock makes two replicas create it once. It is audited as `USER_REGISTERED` with `actor: system` and published as `UserRegistered`. Under the `prod` profile a missing secret with no admin stops the startup; a password that breaks the sign-up rules always does. Elsewhere, without the secrets, nothing happens. [`docs/ENVIRONMENTS.md`](../../docs/ENVIRONMENTS.md), ASSUMPTIONS D-22.
 
 ## Endpoints
 
@@ -107,7 +110,7 @@ Tokens are signed with an RSA private key that only identity-service has. Everyo
 - **`kid`:** the RFC 7638 thumbprint of the public key. The same key always has the same `kid`.
 - **Dev (compose):** `.\scripts\lms.ps1 up` (or `make up`) creates `secrets/jwt_private.pem` the first time with a throwaway `alpine/openssl` container, and compose mounts it read-only as the secret `/run/secrets/jwt_private.pem`. `secrets/` is git-ignored and the key is never copied into the image. To start over with a new key, delete the file and run `up` again (everyone has to log in again).
 - **Dev outside compose, and tests:** no key file, so a temporary key is generated in memory (dev logs a warning).
-- **Stage and prod:** the service **refuses to start** without `LMS_JWT_PRIVATE_KEY_PATH` pointing at a real key, mounted from that environment's secret store.
+- **Stage and prod:** the service **refuses to start** without `LMS_JWT_PRIVATE_KEY_PATH` pointing at a real key, mounted from that environment's secret store. In stage and prod-like (compose) that is the docker secret `jwt_private.pem` from `secrets/<env>/`, made by `lms.ps1` on first use.
 
 ### Changing the key (rotation)
 

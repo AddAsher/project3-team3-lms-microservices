@@ -20,7 +20,10 @@
     Exits 1 if any check fails. Windows PowerShell 5.1 and PowerShell 7.
 
 .PARAMETER Gateway
-    Gateway base URL (the edge in HA mode: same URL). Default http://localhost:8080.
+    Gateway base URL (the edge in HA mode: same URL). Default http://localhost:8080. Alias -BaseUrl: https://localhost:8443 in stage and prod-like (ASSUMPTIONS D-22).
+
+.PARAMETER SkipCertificateCheck
+    Accept any TLS certificate (the self-signed one of the stage / prod-like edge). Windows PowerShell 5.1 and 7.
 
 .PARAMETER HostName
     Host for each service's own port. Default localhost.
@@ -29,7 +32,9 @@
     .\tests\api\swagger-check.ps1
 #>
 param(
+    [Alias('BaseUrl')]
     [string] $Gateway = 'http://localhost:8080',
+    [switch] $SkipCertificateCheck,
     [string] $HostName = 'localhost'
 )
 
@@ -49,6 +54,8 @@ $services = [ordered]@{
 }
 
 # Status, headers and body for any status: lib/http.ps1, one code path for PowerShell 5.1 and 7.
+# -SkipCertificateCheck: accept the self-signed certificate of the stage / prod-like edge (D-22).
+$LmsSkipCertificateCheck = [bool] $SkipCertificateCheck
 . ([System.IO.Path]::Combine($PSScriptRoot, 'lib', 'http.ps1'))
 
 function Invoke-Http {

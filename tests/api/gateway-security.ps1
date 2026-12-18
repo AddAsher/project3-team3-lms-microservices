@@ -21,7 +21,8 @@
           only sign-in bucket in Redis is neither the forged IP nor the HA edge's IP (D-17, D-18).
       12. security headers (P3-SEC-001, D-20) on the 401 of check 1 and the 200 of check 7, once each:
           Content-Security-Policy "default-src 'none'; frame-ancestors 'none'", Referrer-Policy no-referrer,
-          X-Content-Type-Options nosniff, Permissions-Policy, X-Frame-Options DENY, and no HSTS over HTTP.
+          X-Content-Type-Options nosniff, Permissions-Policy, X-Frame-Options DENY; no HSTS over HTTP, and over
+          HTTPS (the stage / prod-like edge, D-22) exactly one Strict-Transport-Security: max-age=31536000.
     Checks 9 and 10 send their requests 20 at a time, batch after batch, until one batch gets a 429. The
     bucket refills while they run, so they allow the limit plus the refill for the time taken (plus one).
     Requests that time out (60 s each) or fail are counted on their own and printed; they never count as let
@@ -34,7 +35,10 @@
     Exits 1 if any check fails. Windows PowerShell 5.1 and PowerShell 7.
 
 .PARAMETER Gateway
-    Gateway base URL. Default http://localhost:8080.
+    Gateway base URL. Default http://localhost:8080. Alias -BaseUrl: https://localhost:8443 in stage and prod-like (ASSUMPTIONS D-22).
+
+.PARAMETER SkipCertificateCheck
+    Accept any TLS certificate (the self-signed one of the stage / prod-like edge). Windows PowerShell 5.1 and 7.
 
 .PARAMETER SkipRateLimitReset
     Don't empty the dev stack's rate-limit buckets (e.g. against an environment that isn't the local stack).
@@ -43,7 +47,9 @@
     .\tests\api\gateway-security.ps1
 #>
 param(
+    [Alias('BaseUrl')]
     [string] $Gateway = 'http://localhost:8080',
+    [switch] $SkipCertificateCheck,
     [switch] $SkipRateLimitReset
 )
 
@@ -66,6 +72,8 @@ trap {
 }
 
 # Status, headers and body for any status: lib/http.ps1, one code path for PowerShell 5.1 and 7.
+# -SkipCertificateCheck: accept the self-signed certificate of the stage / prod-like edge (D-22).
+$LmsSkipCertificateCheck = [bool] $SkipCertificateCheck
 . ([System.IO.Path]::Combine($PSScriptRoot, 'lib', 'http.ps1'))
 
 function Invoke-Http {
@@ -95,7 +103,7 @@ function Invoke-Burst {
     Add-Type -AssemblyName System.Net.Http
     # .NET Framework allows 2 connections per host by default.
     [System.Net.ServicePointManager]::DefaultConnectionLimit = 64
-    $client = New-Object System.Net.Http.HttpClient
+    $client = New-Object System.Net.Http.HttpClient((New-LmsHttpHandler))
     $client.Timeout = [TimeSpan]::FromSeconds($TimeoutSec)
     $results = @()
     try {
@@ -390,11 +398,16 @@ foreach ($pair in @(@('401 of check 1', $noToken), @('200 of check 7', $adminLis
     if ($null -eq $permissions -or $permissions -notmatch 'camera=\(\)' -or $permissions -notmatch 'geolocation=\(\)') {
         $headerProblems += ("{0}: Permissions-Policy '{1}'" -f $pair[0], $permissions)
     }
-    if ($null -ne (Get-Header $h 'Strict-Transport-Security')) {
+    $hsts = Get-Header $h 'Strict-Transport-Security'
+    if ($Gateway -like 'https://*') {
+        # The TLS edge sends it, once (the gateway never does). Two copies would show up joined with ','.
+        if ($hsts -cne 'max-age=31536000') { $headerProblems += ("{0}: Strict-Transport-Security '{1}' over HTTPS" -f $pair[0], $hsts) }
+    } elseif ($null -ne $hsts) {
         $headerProblems += ("{0}: Strict-Transport-Security sent over plain HTTP" -f $pair[0])
     }
 }
-Write-Check ($headerProblems.Count -eq 0) '12. security headers (CSP, Referrer-Policy, nosniff, Permissions-Policy; no HSTS) on 401 and 200' `
+$hstsRule = if ($Gateway -like 'https://*') { 'HSTS once' } else { 'no HSTS' }
+Write-Check ($headerProblems.Count -eq 0) "12. security headers (CSP, Referrer-Policy, nosniff, Permissions-Policy; $hstsRule) on 401 and 200" `
     ($headerProblems -join '; ')
 
 if (-not $SkipRateLimitReset) { & ([System.IO.Path]::Combine($PSScriptRoot, 'reset-rate-limits.ps1')) }

@@ -37,8 +37,16 @@ the port at the same time without an error (Docker on all addresses, Vite on `lo
 browser then reaches either one: check with `curl -I http://localhost:5173` (`Server: nginx` is the
 container).
 
-Vite reads env values at build/start time: restart `npm run dev` after changing `.env.local`; the
-web image bakes `VITE_API_BASE_URL` in as a build arg (`http://localhost:8080`).
+Vite reads env values at build/start time: restart `npm run dev` after changing `.env.local`.
+
+**The web image reads the gateway URL when it starts, not when it is built** (ME7, ASSUMPTIONS
+D-22), so the same image runs in every environment. nginx serves `/config.js`
+(`window.__LMS_CONFIG__ = {"apiBaseUrl": ...}`), written at container start from `LMS_API_BASE_URL`
+(dev: `http://localhost:8080`, the build arg's default; stage and prod-like: `https://localhost:8443`),
+and sets the CSP's `connect-src` to the same origin. `src/services/runtimeConfig.ts` picks the URL:
+`/config.js` first, then the build-time `VITE_API_BASE_URL`, then `http://localhost:8080`. `npm run dev`
+serves an empty `public/config.js`, so it keeps using `.env.local`. In stage and prod-like the app is
+at https://localhost:5443 ([ENVIRONMENTS.md](ENVIRONMENTS.md)).
 
 Sign in with the seed users ([`docs/SEED_USERS.md`](SEED_USERS.md), password `Password123!`).
 **Never lock or change a seed user** (no wrong-password loops, no role or status changes on them):
@@ -311,9 +319,10 @@ to send a recipient ID.
 
 `services/identityService.ts`, `services/identity/*`, `pages/identity/*`, `context/AuthContext.tsx`.
 `POST /auth/register|login|refresh|logout`, `GET|PATCH /users/me`, `PUT /users/me/password`,
-`GET /admin/users`, `PATCH /admin/users/{id}/roles|status`. **No OpenAPI contract yet**
-(`contracts/openapi/identity-service.yaml` missing); the identity types are hand-written in
-`services/identity/identityTypes.ts` until it exists.
+`GET /admin/users`, `PATCH /admin/users/{id}/roles|status`. Contract:
+`contracts/openapi/identity-service.yaml` (ME7). `types/auth.ts` (`User`, `Role`, `UserStatus`) and the
+request/response types in `services/identity/identityTypes.ts` are aliases of the generated
+`api/types/identity-service.ts`; only `ListUsersParams` and `IdentityImplementation` are the app's own.
 
 ## 9. API contracts and generated types
 
@@ -328,11 +337,11 @@ to send a recipient ID.
 - If your service has no contract yet, write one in `contracts/openapi/` (owner's job, in your
   service PR), then `npm run gen:api`.
 
-`compare:api` on 2026-12-18 (dev stack, ME8):
+`compare:api` on 2026-12-18 (dev stack, ME7):
 
 | Service | Owner | Contract | Differences with the running service |
 | --- | --- | --- | --- |
-| identity-service | Albert (M1) | **missing** | 13 endpoints published, no contract |
+| identity-service | Albert (M1) | present (ME7) | only `GET /api/v1/identity/info` is not in the contract |
 | course-service | Tushar (M2) | present | only `GET /api/v1/course/info` is not in the contract |
 | content-service | Orestes (M3) | present | only `GET /api/v1/content/info` is not in the contract |
 | enrolment-assessment-service | Dennis (M4) | present | only `GET /api/v1/enrolment/info` is not in the contract |

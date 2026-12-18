@@ -69,14 +69,16 @@ From the repo root:
 |---|---|
 | `.\scripts\lms.ps1 up` | Build what changed, start everything, wait until healthy |
 | `.\scripts\lms.ps1 up -Ha` | The same in HA mode: two replicas of the gateway, identity, course and enrolment-assessment behind an nginx edge (see below) |
+| `.\scripts\lms.ps1 up -Env stage` | Stage or prod-like (`-Env prod-like`) instead of dev: HTTPS edge, docker secrets, JSON logs (see below). The other commands find the running environment by themselves |
 | `.\scripts\lms.ps1 ps` | Status and health of every container |
 | `.\scripts\lms.ps1 logs course-service` | Follow one container's logs (no name: all of them) |
 | `.\scripts\lms.ps1 rebuild course-service` | Rebuild and restart one service after a code change (`rebuild web` after a frontend change) |
 | `.\scripts\lms.ps1 restart config-server` | Restart without rebuilding (e.g. after editing `config-repo/`) |
 | `.\scripts\lms.ps1 down` | Stop the stack; data is kept |
 | `.\scripts\lms.ps1 reset` | Stop and **delete** the database and Kafka volumes (asks you to type RESET) |
+| `.\scripts\lms.ps1 backup` / `restore <timestamp>` | Stage and prod-like: back up the six databases (last 7 kept) / restore one backup |
 
-Mac/Linux: `make up ENV=dev`, `make up-ha`, `make down`, `make logs NAME=course-service`, `make rebuild NAME=course-service`, `make reset`.
+Mac/Linux: `make up ENV=dev` (or `ENV=stage`, `ENV=prod-like`), `make up-ha`, `make down`, `make logs NAME=course-service`, `make rebuild NAME=course-service`, `make reset`, `make backup`, `make restore TS=<timestamp>`.
 
 ### URLs
 
@@ -108,6 +110,25 @@ Two replicas each of the gateway, identity, course and enrolment-assessment, beh
 http://localhost:8080 (same URL as always). Those four are then not published on the host. `down`, `ps`, `logs` and
 `rebuild` notice HA mode by themselves. What runs twice and why, how a dead replica is skipped, and the drill results:
 [`docs/HA.md`](docs/HA.md).
+
+### Stage and prod-like
+
+```powershell
+.\scripts\lms.ps1 down                     # one environment at a time (same host ports)
+.\scripts\lms.ps1 up -Env stage            # https://localhost:5443 (web), https://localhost:8443 (API)
+.\tests\api\smoke.ps1 -BaseUrl https://localhost:8443 -SkipCertificateCheck
+.\scripts\lms.ps1 down
+.\scripts\lms.ps1 up -Env prod-like        # prints the bootstrap admin's password once
+.\scripts\recovery-drill.ps1 -Yes          # kills Postgres, measures recovery, backup/delete/restore
+```
+
+**Stage** runs the dev stack the way a deployment would: profile `stage`, one HTTPS edge (self-signed certificate,
+TLS 1.2+, HSTS; port 8080 redirects to 8443), passwords and the JWT key as docker secrets (none in any container's
+environment), JSON logs, CPU and memory limits, and the same synthetic demo data as dev. **prod-like** adds profile
+`prod`, two replicas of the gateway, identity, course and enrolment-assessment, strict CORS, Swagger off, no demo
+data (one bootstrap admin from a secret) and backups. Each has its own volumes, env file and `secrets/<env>/`, all
+git-ignored and created on first use. The browser warns about the self-signed certificate: that is expected. The
+full comparison, how to trust the certificate, backups and the drill results: [`docs/ENVIRONMENTS.md`](docs/ENVIRONMENTS.md).
 
 ### Common problems
 

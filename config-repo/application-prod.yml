@@ -1,7 +1,14 @@
-# prod profile, every service.
+# prod profile, every service (and the gateway). prod-like runs it (ASSUMPTIONS D-22).
 logging:
   level:
     com.syskan.lms: INFO
+  # JSON log lines, as in stage (application-stage.yml).
+  structured:
+    format:
+      console: ecs
+    ecs:
+      service:
+        environment: prod-like
 
 # No API docs in production.
 springdoc:

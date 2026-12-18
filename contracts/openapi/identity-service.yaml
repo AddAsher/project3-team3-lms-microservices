@@ -1,0 +1,632 @@
+openapi: 3.1.0
+info:
+  title: LMS identity-service API
+  version: 0.2.0
+  summary: Sign-up, sign-in, tokens, your own account, and user administration.
+  description: |
+    Owns users, roles and tokens (HLD §3.1, §4.9, FR-001 to FR-004, backlog P3-ID-001).
+    Exported from identity-service's own `/v3/api-docs` (springdoc) and tidied to the
+    style of the other contracts (ME7). The service's `GET /api/v1/identity/info`
+    (name, version, replica, profiles; every service has one) is left out, as in the
+    other contracts: it is an operations check, not part of the API the frontend uses.
+
+    All paths are the public paths routed by api-gateway, except the JWKS, which only
+    the gateway and the services read (inside the network). The service also checks
+    the JWT itself (HLD §3.4, defence in depth).
+
+    **Tokens.** Login and refresh return an RS256 access token (15 minutes) and an
+    opaque refresh token (7 days, **single use**: a refresh returns a new pair and the
+    old refresh token stops working; presenting a used one again revokes that whole
+    login session). Expiries are epoch milliseconds. The access token's `roles` claim
+    is an array, `iss` is `lms-identity` and `aud` contains `lms-api` (ASSUMPTIONS D-14).
+
+    **Roles are a set** (`ADMIN`, `TRAINER`, `LEARNER`). Sign-up always creates an
+    ACTIVE LEARNER; an admin replaces the whole set. A role or status change revokes
+    the user's refresh tokens, and the gateway rejects their older access tokens with
+    401 `TOKEN_REVOKED` (D-17).
+
+    **Login lockout:** 5 wrong passwords in a row lock the account for 15 minutes
+    (423 `ACCOUNT_LOCKED` with `Retry-After`).
+
+    **Error codes** in `ErrorResponse.code`:
+    - shared by every service: `VALIDATION_FAILED`, `MALFORMED_REQUEST`,
+      `INVALID_PARAMETER`, `BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`,
+      `METHOD_NOT_ALLOWED`, `CONFLICT`, `CONCURRENT_MODIFICATION`, `INTERNAL_ERROR`;
+    - identity-service: `INVALID_CREDENTIALS`, `ACCOUNT_INACTIVE`, `ACCOUNT_LOCKED`,
+      `EMAIL_EXISTS`, `INVALID_REFRESH_TOKEN`, `INVALID_CURRENT_PASSWORD`,
+      `CANNOT_MODIFY_SELF`, `LAST_ADMIN`.
+  contact:
+    name: M1 (identity-service owner)
+
+servers:
+  - url: /
+    description: Through api-gateway (same origin as the SPA)
+
+tags:
+  - name: Auth
+    description: 'Public: register, log in, refresh, log out (no token needed)'
+  - name: My account
+    description: Read and edit your own account (any role)
+  - name: 'Admin: users'
+    description: 'ADMIN only: find users, change their roles and status'
+  - name: Keys
+    description: 'Public: the JWKS other services use to verify access tokens'
+
+security:
+  - bearerAuth: []
+
+paths:
+  /api/v1/auth/register:
+    post:
+      tags: [Auth]
+      operationId: register
+      summary: Register a new account
+      description: Public. Always creates an ACTIVE LEARNER and returns it, with no tokens; log in next.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RegisterRequest'}
+      responses:
+        '201':
+          description: Created
+          headers:
+            Location:
+              description: /api/v1/admin/users/{id}
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UserResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '409':
+          description: '`EMAIL_EXISTS`'
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+
+  /api/v1/auth/login:
+    post:
+      tags: [Auth]
+      operationId: login
+      summary: 'Log in: get an access token and a refresh token'
+      description: |
+        Public. 5 wrong passwords in a row lock the account for 15 minutes.
+        Demo users (dev and stage only): docs/SEED_USERS.md.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LoginRequest'}
+      responses:
+        '200': {$ref: '#/components/responses/Tokens'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401':
+          description: '`INVALID_CREDENTIALS` (the same for an unknown email and a wrong password)'
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+        '403':
+          description: '`ACCOUNT_INACTIVE` (correct password, deactivated account)'
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+        '423':
+          description: '`ACCOUNT_LOCKED`'
+          headers:
+            Retry-After:
+              description: Seconds until the account unlocks
+              schema: {type: integer}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+
+  /api/v1/auth/refresh:
+    post:
+      tags: [Auth]
+      operationId: refresh
+      summary: Swap a refresh token for new tokens
+      description: |
+        Public (the refresh token is the credential). Single use: the old refresh token
+        stops working. Reusing an old one signs out that whole login session.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RefreshTokenRequest'}
+      responses:
+        '200': {$ref: '#/components/responses/Tokens'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401':
+          description: '`INVALID_REFRESH_TOKEN`: unknown, expired, revoked, reused, or the account is inactive'
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+
+  /api/v1/auth/logout:
+    post:
+      tags: [Auth]
+      operationId: logout
+      summary: 'Log out: revoke a refresh token'
+      description: |
+        Public. Always 204, also for an unknown or already revoked token. The access
+        token keeps working until it expires (at most 15 minutes).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RefreshTokenRequest'}
+      responses:
+        '204': {description: Revoked (or nothing to revoke)}
+        '400': {$ref: '#/components/responses/BadRequest'}
+
+  /api/v1/users/me:
+    get:
+      tags: [My account]
+      operationId: me
+      summary: Your account
+      description: 'Roles: LEARNER, TRAINER, ADMIN.'
+      responses:
+        '200': {$ref: '#/components/responses/User'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    patch:
+      tags: [My account]
+      operationId: updateProfile
+      summary: Change your first and last name
+      description: "Roles: LEARNER, TRAINER, ADMIN. The email can't be changed."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateProfileRequest'}
+      responses:
+        '200': {$ref: '#/components/responses/User'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /api/v1/users/me/password:
+    put:
+      tags: [My account]
+      operationId: changePassword
+      summary: Change your password
+      description: |
+        Roles: LEARNER, TRAINER, ADMIN. Signs out your other sessions (their refresh
+        tokens are revoked); this session keeps working.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ChangePasswordRequest'}
+      responses:
+        '204': {description: Changed}
+        '400':
+          description: |
+            `INVALID_CURRENT_PASSWORD`, or `VALIDATION_FAILED` (weak new password, or the
+            same as the current one)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /api/v1/admin/users:
+    get:
+      tags: ['Admin: users']
+      operationId: listUsers
+      summary: List users
+      description: 'Roles: ADMIN. Oldest first. Filters combine with AND.'
+      parameters:
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/Size'}
+        - name: search
+          in: query
+          description: Part of the email, first or last name (case ignored)
+          schema: {type: string}
+        - name: role
+          in: query
+          schema: {$ref: '#/components/schemas/Role'}
+        - name: status
+          in: query
+          schema: {$ref: '#/components/schemas/UserStatus'}
+      responses:
+        '200':
+          description: One page of users
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UserPage'}
+        '400':
+          description: |
+            `BAD_REQUEST` (page < 0, size not 1-100) or `INVALID_PARAMETER` (unknown role
+            or status)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+
+  /api/v1/admin/users/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/UserId'}
+    get:
+      tags: ['Admin: users']
+      operationId: getUser
+      summary: One user
+      description: 'Roles: ADMIN.'
+      responses:
+        '200': {$ref: '#/components/responses/User'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /api/v1/admin/users/{id}/roles:
+    parameters:
+      - {$ref: '#/components/parameters/UserId'}
+    patch:
+      tags: ['Admin: users']
+      operationId: replaceRoles
+      summary: Replace a user's roles
+      description: |
+        Roles: ADMIN. Not empty. Not on yourself; the last active admin keeps ADMIN.
+        Signs the user out (refresh tokens revoked); the gateway rejects their current
+        access token with 401 `TOKEN_REVOKED` (D-17).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateRolesRequest'}
+      responses:
+        '200': {$ref: '#/components/responses/User'}
+        '400':
+          description: '`VALIDATION_FAILED` (empty or unknown role) or `CANNOT_MODIFY_SELF`'
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/AdminConflict'}
+
+  /api/v1/admin/users/{id}/status:
+    parameters:
+      - {$ref: '#/components/parameters/UserId'}
+    patch:
+      tags: ['Admin: users']
+      operationId: changeStatus
+      summary: Activate or deactivate a user
+      description: |
+        Roles: ADMIN. Not on yourself; the last active admin can't be deactivated.
+        Signs the user out. Activating also clears a login lockout.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateStatusRequest'}
+      responses:
+        '200': {$ref: '#/components/responses/User'}
+        '400':
+          description: '`VALIDATION_FAILED` or `CANNOT_MODIFY_SELF`'
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorResponse'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/AdminConflict'}
+
+  /.well-known/jwks.json:
+    get:
+      tags: [Keys]
+      operationId: jwks
+      summary: JSON Web Key Set (public keys)
+      description: |
+        Public, no token; read by the gateway and the services inside the network (not
+        routed by the gateway). The current RS256 public key, plus the previous one
+        during a key change. `Cache-Control: max-age=300`.
+      security: []
+      responses:
+        '200':
+          description: The key set
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/JwkSet'}
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: RS256 access token from POST /api/v1/auth/login or /refresh (HLD §4.9).
+
+  parameters:
+    UserId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    Page:
+      name: page
+      in: query
+      description: Page number, from 0
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Size:
+      name: size
+      in: query
+      description: Page size, 1-100
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 10
+
+  responses:
+    User:
+      description: The user
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/UserResponse'}
+    Tokens:
+      description: Tokens (expiries in epoch ms) and the user, with the user's current roles
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/LoginResponse'}
+    BadRequest:
+      description: |
+        `VALIDATION_FAILED` (field rules; see `fieldErrors`), `MALFORMED_REQUEST`
+        (broken JSON, unknown field or enum value) or `INVALID_PARAMETER` (an id that is
+        not a UUID)
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+    Unauthenticated:
+      description: Missing, expired or invalid token (`UNAUTHORIZED`)
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+    Forbidden:
+      description: '`FORBIDDEN`: the token has no LMS role, or (admin paths) not an ADMIN'
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+    NotFound:
+      description: '`NOT_FOUND`: no such user (or the token''s user no longer exists)'
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+    AdminConflict:
+      description: |
+        `LAST_ADMIN` (the last active admin must stay an active ADMIN) or
+        `CONCURRENT_MODIFICATION` (another change won; re-read and retry)
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorResponse'}
+
+  schemas:
+    Role:
+      type: string
+      enum: [ADMIN, TRAINER, LEARNER]
+
+    UserStatus:
+      type: string
+      enum: [ACTIVE, INACTIVE]
+
+    Name:
+      type: string
+      description: 2-50 characters after trimming (trimmed before saving).
+      pattern: '^\s*\S.{0,48}\S\s*$'
+
+    Email:
+      type: string
+      maxLength: 254
+      description: Trimmed and lower-cased before saving and lookups.
+      pattern: '^\s*[^\s@]+@[^\s@]+\.[^\s@]+\s*$'
+      examples: [ada.lovelace@lms.test]
+
+    NewPassword:
+      type: string
+      minLength: 8
+      maxLength: 72
+      description: |
+        At least one letter and one number; at most 72 characters and 72 UTF-8 bytes
+        (BCrypt's limit).
+      pattern: '^(?=.*[A-Za-z])(?=.*\d).*$'
+
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      required: [firstName, lastName, email, password]
+      properties:
+        firstName: {$ref: '#/components/schemas/Name'}
+        lastName: {$ref: '#/components/schemas/Name'}
+        email: {$ref: '#/components/schemas/Email'}
+        password: {$ref: '#/components/schemas/NewPassword'}
+
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: {$ref: '#/components/schemas/Email'}
+        password:
+          type: string
+          minLength: 1
+
+    RefreshTokenRequest:
+      type: object
+      additionalProperties: false
+      required: [refreshToken]
+      properties:
+        refreshToken:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: The refreshToken from the login or the last refresh
+
+    UpdateProfileRequest:
+      type: object
+      additionalProperties: false
+      required: [firstName, lastName]
+      properties:
+        firstName: {$ref: '#/components/schemas/Name'}
+        lastName: {$ref: '#/components/schemas/Name'}
+
+    ChangePasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword:
+          type: string
+          minLength: 1
+        newPassword: {$ref: '#/components/schemas/NewPassword'}
+
+    UpdateRolesRequest:
+      type: object
+      additionalProperties: false
+      required: [roles]
+      properties:
+        roles:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: {$ref: '#/components/schemas/Role'}
+
+    UpdateStatusRequest:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: {$ref: '#/components/schemas/UserStatus'}
+
+    UserResponse:
+      description: A user. Never the password hash, the lockout fields or tokens.
+      type: object
+      required: [id, email, firstName, lastName, roles, status, createdAt, lastLoginAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: 'Seed users: 00000000-0000-4000-8000-0000000000NN (docs/SEED_USERS.md)'
+        email:
+          type: string
+          examples: [learner1@lms.test]
+        firstName:
+          type: string
+        lastName:
+          type: string
+        roles:
+          type: array
+          description: A set, one or more roles.
+          items: {$ref: '#/components/schemas/Role'}
+        status: {$ref: '#/components/schemas/UserStatus'}
+        createdAt:
+          type: string
+          format: date-time
+          description: ISO-8601, UTC
+        lastLoginAt:
+          type: [string, 'null']
+          format: date-time
+          description: ISO-8601, UTC; null before the first login
+
+    LoginResponse:
+      type: object
+      required: [accessToken, tokenType, expiresAt, refreshToken, refreshExpiresAt, user]
+      properties:
+        accessToken:
+          type: string
+          description: "RS256 JWT to send as 'Authorization: Bearer <token>' (15 minutes)"
+        tokenType:
+          type: string
+          examples: [Bearer]
+        expiresAt:
+          type: integer
+          format: int64
+          description: Access token expiry, epoch milliseconds
+        refreshToken:
+          type: string
+          description: Opaque token for POST /auth/refresh (7 days, single use)
+        refreshExpiresAt:
+          type: integer
+          format: int64
+          description: Refresh token expiry, epoch milliseconds
+        user: {$ref: '#/components/schemas/UserResponse'}
+
+    UserPage:
+      type: object
+      required: [content, page, size, totalElements, totalPages]
+      properties:
+        content:
+          type: array
+          items: {$ref: '#/components/schemas/UserResponse'}
+        page:
+          type: integer
+          description: 0-based
+        size:
+          type: integer
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+
+    JwkSet:
+      type: object
+      required: [keys]
+      properties:
+        keys:
+          type: array
+          items:
+            type: object
+            required: [kty, n, e, kid, alg, use]
+            properties:
+              kty: {type: string, const: RSA}
+              n: {type: string}
+              e: {type: string}
+              kid:
+                type: string
+                description: RFC 7638 thumbprint of the public key
+              alg: {type: string, const: RS256}
+              use: {type: string, const: sig}
+
+    ErrorResponse:
+      description: Shared error body (HLD §4.8).
+      type: object
+      required: [timestamp, status, code, message, path, traceId, fieldErrors]
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        status:
+          type: integer
+        code:
+          type: string
+          examples: [VALIDATION_FAILED]
+        message:
+          type: string
+        path:
+          type: string
+        traceId:
+          type: [string, 'null']
+        fieldErrors:
+          type: array
+          description: Empty unless `code` is `VALIDATION_FAILED` or `MALFORMED_REQUEST`.
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field: {type: string}
+              message: {type: string}
