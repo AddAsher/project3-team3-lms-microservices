@@ -23,13 +23,9 @@ import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
-import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.ApplicationContext;
-import org.springframework.kafka.config.KafkaListenerEndpointRegistry;
-import org.springframework.scheduling.config.ScheduledTask;
-import org.springframework.scheduling.config.ScheduledTaskHolder;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
@@ -40,11 +36,11 @@ import org.testcontainers.utility.DockerImageName;
  * The Kafka wiring end to end, against a real broker (same image as the compose stack): the
  * course-events and enrolment-events listeners, the dead-letter topics and the outbox relay.
  *
- * <p>This class gets its own Spring context (Kafka switched on). It is not closed afterwards:
- * closing a context also stops the shared Postgres container, which the other test classes still
- * use. Instead {@link #stopKafkaParts} stops this context's listener and relay, so they can't
- * touch the other tests' rows.
+ * <p>This class gets its own Spring context (Kafka switched on), closed after the class
+ * ({@code @DirtiesContext}) so its listeners and relay can't touch the other tests' rows. Closing it
+ * leaves the shared Postgres container running (see {@code PostgresTestcontainer}).
  */
+@DirtiesContext
 @TestPropertySource(properties = {"lms.content.kafka.enabled=true", "lms.content.kafka.relay-delay=200"})
 class ContentKafkaIntegrationTest extends ContentIntegrationTest {
 
@@ -65,13 +61,6 @@ class ContentKafkaIntegrationTest extends ContentIntegrationTest {
         } catch (Exception e) {
             throw new IllegalStateException("Could not create test topics", e);
         }
-    }
-
-    @AfterAll
-    static void stopKafkaParts(@Autowired ApplicationContext context) {
-        context.getBean(KafkaListenerEndpointRegistry.class).stop();
-        context.getBeansOfType(ScheduledTaskHolder.class).values()
-                .forEach(holder -> holder.getScheduledTasks().forEach(ScheduledTask::cancel));
     }
 
     @DynamicPropertySource

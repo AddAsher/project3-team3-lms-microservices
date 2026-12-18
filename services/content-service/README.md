@@ -11,6 +11,7 @@
 | API contract | [`contracts/openapi/content-service.yaml`](../../contracts/openapi/content-service.yaml) |
 
 Built from the service template. Read [`docs/SERVICE_TEMPLATE.md`](../../docs/SERVICE_TEMPLATE.md) before adding code.
+Running it in the stack (logs, checks, common problems, rollback, drills): [`docs/runbook/content-service.md`](../../docs/runbook/content-service.md).
 
 ## Run locally
 
@@ -100,9 +101,9 @@ required lesson is completed.
   A malformed event goes to `lms.course.events.DLT`.
 - **Enrolment copy.** The same for each learner's enrolment (`course_enrolment`), filled from
   `lms.enrolment.events`. A learner may read a course and record progress only while the
-  enrolment is CONFIRMED or COMPLETED. Until enrolment-assessment-service publishes JSON schemas,
-  the contract is HLD §4.7: key = `learnerId`, payload `{enrolmentId, learnerId, courseId}`, the
-  event type gives the status. A malformed event goes to `lms.enrolment.events.DLT`.
+  enrolment is CONFIRMED or COMPLETED. The contract is in `contracts/events/lms.enrolment.events/`:
+  key = `learnerId`, payload `{enrolmentId, learnerId, courseId}`, the event type gives the status.
+  A malformed event goes to `lms.enrolment.events.DLT`.
 - **Outbox.** Completing a lesson writes `LessonCompleted` to the `outbox` table in the same
   transaction, and completing the last required lesson also writes `CourseCompleted`. A relay sends
   unpublished rows to Kafka, oldest first, every second, and marks each one published only after
@@ -151,6 +152,6 @@ Fixed UUIDs, so other services' seeds can refer to the same rows (users as in `d
 | progress | `00000000-0000-4000-8400-0000NNCCMMLL` | learner NN, lesson |
 | enrolments | `00000000-0000-4000-8500-00000000NNCC` | learner NN, course CC |
 
-The course and enrolment ids are proposals for course-service's and enrolment-assessment-service's own
-seeds. Until those exist, the seeded courses aren't in course-service's catalogue, and a real event
-for the same id replaces the seeded copy (its `synced_at` is old on purpose).
+course-service's seed (`R__seed_catalogue.sql`) uses the same course ids, so the demo courses are in the
+catalogue too. The enrolment ids are a proposal for enrolment-assessment-service's seed, which doesn't
+exist yet. A real event for a seeded id replaces the seeded copy (its `synced_at` is old on purpose).
