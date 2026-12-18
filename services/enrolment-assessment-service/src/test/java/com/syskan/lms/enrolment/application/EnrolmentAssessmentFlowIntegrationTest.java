@@ -17,6 +17,8 @@ import com.syskan.lms.enrolment.common.ForbiddenException;
 import com.syskan.lms.enrolment.common.NotFoundException;
 import com.syskan.lms.enrolment.infrastructure.EnrolmentOutboxRelay;
 import com.syskan.lms.enrolment.infrastructure.EnrolmentSagaListener;
+import com.syskan.lms.enrolment.infrastructure.EnrolmentDomainEventListener;
+import com.syskan.lms.enrolment.infrastructure.ProcessedEventStore;
 import com.syskan.lms.enrolment.infrastructure.EnrolmentSagaTimeoutJob;
 import com.syskan.lms.enrolment.support.AbstractIntegrationTest;
 import java.util.List;
@@ -24,6 +26,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -38,6 +41,8 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
     @Autowired private AssessmentService assessments;
     @Autowired private OutboxWriter outbox;
     @Autowired private EnrolmentSagaTimeoutJob timeoutJob;
+    @Autowired private ProcessedEventStore processedEvents;
+    @Autowired private MeterRegistry meters;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private JsonMapper json;
     @Autowired private PlatformTransactionManager transactions;
@@ -55,13 +60,23 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
         assertThatThrownBy(() -> enrolments.request(course, learnerJwt))
                 .isInstanceOf(ConflictException.class);
 
-        EnrolmentSagaListener listener = new EnrolmentSagaListener(enrolments, json);
-        listener.handle("""
+        EnrolmentSagaListener listener = new EnrolmentSagaListener(enrolments, processedEvents, json);
+        String validatedReply = """
                 {"eventId":"%s","eventType":"CourseValidated","schemaVersion":1,
                  "occurredAt":"2026-01-01T00:00:00Z","traceId":"test","payload":{
                  "enrolmentId":"%s","courseId":"%s","valid":true,"reason":""}}
-                """.formatted(UUID.randomUUID(), requested.id(), course));
+                """.formatted(UUID.randomUUID(), requested.id(), course);
+        listener.handle(validatedReply);
+        listener.handle(validatedReply);
         assertThat(enrolments.get(requested.id(), learnerJwt).status()).isEqualTo("CONFIRMED");
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM outbox_event
+                WHERE event_type = 'EnrolmentConfirmed' AND aggregate_id = ?
+                """, Integer.class, requested.id())).isEqualTo(1);
+        assertThat(meters.get("lms_enrolment_saga_outcome_total").tag("outcome", "CONFIRMED")
+                .counter().count()).isPositive();
+        assertThat(meters.get("lms_enrolment_saga_duration_seconds").tag("outcome", "CONFIRMED")
+                .timer().count()).isPositive();
 
         EnrolmentResponse other = enrolments.request(UUID.randomUUID(), learnerJwt);
         listener.handle("""
@@ -106,43 +121,51 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
         UUID trainer = UUID.randomUUID();
         UUID learner = UUID.randomUUID();
         UUID course = UUID.randomUUID();
+        JwtAuthenticationToken author = jwt(trainer, "ROLE_ADMIN");
 
         EnrolmentResponse enrolment = enrolments.request(course, jwt(learner, "ROLE_LEARNER"));
         enrolments.confirm(enrolment.id());
 
         AssessmentResponse assessment = assessments.create(course,
-                new AssessmentRequest("Spring Basics", 50, 1, null), jwt(trainer, "ROLE_TRAINER"));
-        assertThat(assessments.list(course)).extracting(AssessmentResponse::id).contains(assessment.id());
-        assertThat(assessments.get(assessment.id()).status()).isEqualTo("DRAFT");
+                new AssessmentRequest("Spring Basics", 50, 1, null), author);
+        assertThat(assessments.list(course, author)).extracting(AssessmentResponse::id).contains(assessment.id());
+        assertThat(assessments.get(assessment.id(), author).status()).isEqualTo("DRAFT");
 
         var manual = assessments.addQuestion(assessment.id(), new QuestionRequest(
                 "Which answer is correct?",
                 List.of("A", "B", "C", "D"),
                 List.of(1),
-                "SINGLE_CHOICE"));
+                "SINGLE_CHOICE"), author);
         assertThat(manual.status()).isEqualTo("APPROVED");
+        JwtAuthenticationToken learnerJwt = jwt(learner, "ROLE_LEARNER");
+        assertThat(assessments.list(course, learnerJwt)).isEmpty();
+        assertThatThrownBy(() -> assessments.get(assessment.id(), learnerJwt))
+                .isInstanceOf(NotFoundException.class);
 
         assertThatThrownBy(() -> assessments.addQuestion(assessment.id(), new QuestionRequest(
-                "Bad", List.of("A", "B", "C", "D"), List.of(9), "SINGLE_CHOICE")))
+                "Bad", List.of("A", "B", "C", "D"), List.of(9), "SINGLE_CHOICE"), author))
                 .isInstanceOf(BadRequestException.class);
         assertThatThrownBy(() -> assessments.addQuestion(assessment.id(), new QuestionRequest(
-                "Bad", List.of("A", "B", "C", "D"), List.of(1, 1), "SINGLE_CHOICE")))
+                "Bad", List.of("A", "B", "C", "D"), List.of(1, 1), "SINGLE_CHOICE"), author))
                 .isInstanceOf(BadRequestException.class);
         assertThatThrownBy(() -> assessments.addQuestion(assessment.id(), new QuestionRequest(
-                "Bad", List.of("A", "B", "C", "D"), List.of(), "SINGLE_CHOICE")))
+                "Bad", List.of("A", "B", "C", "D"), List.of(), "SINGLE_CHOICE"), author))
                 .isInstanceOf(BadRequestException.class);
         assertThatThrownBy(() -> assessments.addQuestion(assessment.id(), new QuestionRequest(
                 "Bad", List.of("A", "B", "C", "D"), java.util.Arrays.asList((Integer) null),
-                "SINGLE_CHOICE")))
+                "SINGLE_CHOICE"), author))
                 .isInstanceOf(BadRequestException.class);
         assertThatThrownBy(() -> assessments.addQuestion(assessment.id(), new QuestionRequest(
-                "Bad", List.of("A", "B", "C", "D"), List.of(-1), "SINGLE_CHOICE")))
+                "Bad", List.of("A", "B", "C", "D"), List.of(-1), "SINGLE_CHOICE"), author))
                 .isInstanceOf(BadRequestException.class);
 
-        AssessmentResponse published = assessments.publish(assessment.id());
+        AssessmentResponse published = assessments.publish(assessment.id(), author);
         assertThat(published.status()).isEqualTo("PUBLISHED");
+        var learnerQuestions = assessments.questions(assessment.id(), learnerJwt);
+        assertThat(learnerQuestions).hasSize(1);
+        assertThat(learnerQuestions.getFirst().options()).containsExactly("A", "B", "C", "D");
         assertThatThrownBy(() -> assessments.addQuestion(assessment.id(), new QuestionRequest(
-                "Too late", List.of("A", "B", "C", "D"), List.of(0), null)))
+                "Too late", List.of("A", "B", "C", "D"), List.of(0), null), author))
                 .isInstanceOf(ConflictException.class);
 
         AttemptResponse attempt = assessments.submit(assessment.id(),
@@ -150,6 +173,9 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
                 jwt(learner, "ROLE_LEARNER"));
         assertThat(attempt.passed()).isTrue();
         assertThat(attempt.score()).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "SELECT enrolment_id FROM assessment_attempts WHERE id = ?", UUID.class, attempt.id()))
+                .isEqualTo(enrolment.id());
         assertThat(assessments.attempts(assessment.id(), jwt(learner, "ROLE_LEARNER")))
                 .extracting(AttemptResponse::id).contains(attempt.id());
 
@@ -164,20 +190,21 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
         UUID trainer = UUID.randomUUID();
         UUID learner = UUID.randomUUID();
         UUID course = UUID.randomUUID();
+        JwtAuthenticationToken author = jwt(trainer, "ROLE_ADMIN");
         AssessmentResponse assessment = assessments.create(course,
-                new AssessmentRequest("  Draft  ", null, null, null), jwt(trainer, "ROLE_TRAINER"));
+                new AssessmentRequest("  Draft  ", null, null, null), author);
 
-        assertThatThrownBy(() -> assessments.publish(assessment.id())).isInstanceOf(BadRequestException.class);
-        assertThatThrownBy(() -> assessments.get(UUID.randomUUID())).isInstanceOf(NotFoundException.class);
+        assertThatThrownBy(() -> assessments.publish(assessment.id(), author)).isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> assessments.get(UUID.randomUUID(), author)).isInstanceOf(NotFoundException.class);
         assertThatThrownBy(() -> assessments.submit(assessment.id(),
                 new AttemptRequest(List.of()), jwt(learner, "ROLE_LEARNER")))
                 .isInstanceOf(BadRequestException.class);
 
         var question = assessments.addQuestion(assessment.id(), new QuestionRequest(
-                "Question", List.of("A", "B", "C", "D"), List.of(0), "SINGLE_CHOICE"));
-        assessments.publish(assessment.id());
-        assertThatThrownBy(() -> assessments.publish(assessment.id())).isInstanceOf(ConflictException.class);
-        assertThatThrownBy(() -> assessments.approveQuestion(assessment.id(), question.id()))
+                "Question", List.of("A", "B", "C", "D"), List.of(0), "SINGLE_CHOICE"), author);
+        assessments.publish(assessment.id(), author);
+        assertThatThrownBy(() -> assessments.publish(assessment.id(), author)).isInstanceOf(ConflictException.class);
+        assertThatThrownBy(() -> assessments.approveQuestion(assessment.id(), question.id(), author))
                 .isInstanceOf(ConflictException.class);
 
         UUID noEnrolment = UUID.randomUUID();
@@ -195,22 +222,26 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
                 jwt(learnerWithEnrolment, "ROLE_LEARNER")))
                 .isInstanceOf(BadRequestException.class);
         assertThatThrownBy(() -> assessments.submit(assessment.id(),
+                new AttemptRequest(List.of(new AttemptRequest.AnswerRequest(question.id(), List.of(9)))),
+                jwt(learnerWithEnrolment, "ROLE_LEARNER")))
+                .isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> assessments.submit(assessment.id(),
                 new AttemptRequest(List.of(new AttemptRequest.AnswerRequest(UUID.randomUUID(), List.of(0)))),
                 jwt(learnerWithEnrolment, "ROLE_LEARNER")))
                 .isInstanceOf(BadRequestException.class);
 
         AssessmentResponse empty = assessments.create(course,
-                new AssessmentRequest("No questions", 50, 1, null), jwt(trainer, "ROLE_TRAINER"));
+                new AssessmentRequest("No questions", 50, 1, null), author);
         jdbc.update("UPDATE assessments SET status = 'PUBLISHED', published_at = now() WHERE id = ?", empty.id());
         assertThatThrownBy(() -> assessments.submit(empty.id(),
                 new AttemptRequest(List.of()), jwt(learnerWithEnrolment, "ROLE_LEARNER")))
                 .isInstanceOf(BadRequestException.class);
 
         AssessmentResponse wrongAnswers = assessments.create(course,
-                new AssessmentRequest("Wrong answer", 50, 1, null), jwt(trainer, "ROLE_TRAINER"));
+                new AssessmentRequest("Wrong answer", 50, 1, null), author);
         var wrongQuestion = assessments.addQuestion(wrongAnswers.id(), new QuestionRequest(
-                "Pick A", List.of("A", "B", "C", "D"), List.of(0), null));
-        assessments.publish(wrongAnswers.id());
+                "Pick A", List.of("A", "B", "C", "D"), List.of(0), null), author);
+        assessments.publish(wrongAnswers.id(), author);
         AttemptResponse failed = assessments.submit(wrongAnswers.id(),
                 new AttemptRequest(List.of(new AttemptRequest.AnswerRequest(wrongQuestion.id(), List.of(1)))),
                 jwt(learnerWithEnrolment, "ROLE_LEARNER"));
@@ -221,11 +252,12 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
     void selectedQuestionIdsAndDraftApprovalBranchAreValidated() {
         UUID trainer = UUID.randomUUID();
         UUID course = UUID.randomUUID();
+        JwtAuthenticationToken author = jwt(trainer, "ROLE_ADMIN");
         UUID missingQuestion = UUID.randomUUID();
 
         assertThatThrownBy(() -> assessments.create(course,
                 new AssessmentRequest("Selection", 75, 1, List.of(missingQuestion)),
-                jwt(trainer, "ROLE_TRAINER")))
+                author))
                 .isInstanceOf(ConflictException.class);
 
         UUID availableQuestion = UUID.randomUUID();
@@ -237,7 +269,7 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
                 """, availableQuestion);
         AssessmentResponse selected = assessments.create(course,
                 new AssessmentRequest("Selection", 75, 1, List.of(availableQuestion)),
-                jwt(trainer, "ROLE_TRAINER"));
+                author);
         assertThat(jdbc.queryForObject("SELECT assessment_id FROM questions WHERE id = ?",
                 UUID.class, availableQuestion)).isEqualTo(selected.id());
 
@@ -254,10 +286,78 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
                 VALUES (?, ?, 1, 'Draft', 'SINGLE_CHOICE', '["A","B","C","D"]'::jsonb,
                         '[0]'::jsonb, 'AI_DRAFT', 'DRAFT')
                 """, draftQuestion, assessmentId);
-        assertThat(assessments.approveQuestion(assessmentId, draftQuestion).status())
+        assertThat(assessments.approveQuestion(assessmentId, draftQuestion, author).status())
                 .isEqualTo("APPROVED");
-        assertThatThrownBy(() -> assessments.approveQuestion(assessmentId, UUID.randomUUID()))
+        assertThatThrownBy(() -> assessments.approveQuestion(assessmentId, UUID.randomUUID(), author))
                 .isInstanceOf(ConflictException.class);
+    }
+
+    @Test
+    void questionValidationCoversNullDuplicatesAndQuestionTypes() {
+        UUID course = UUID.randomUUID();
+        JwtAuthenticationToken author = jwt(UUID.randomUUID(), "ROLE_ADMIN");
+        AssessmentResponse assessment = assessments.create(course,
+                new AssessmentRequest("Validation", 75, 1, null), author);
+
+        List<QuestionRequest> invalid = List.of(
+                new QuestionRequest("Q", null, List.of(0), "SINGLE_CHOICE"),
+                new QuestionRequest("Q", List.of(), List.of(0), "SINGLE_CHOICE"),
+                new QuestionRequest("Q", List.of("A"), null, "SINGLE_CHOICE"),
+                new QuestionRequest("Q", List.of("A"), List.of(), "SINGLE_CHOICE"),
+                new QuestionRequest("Q", java.util.Arrays.asList((String) null, "B"), List.of(0), "SINGLE_CHOICE"),
+                new QuestionRequest("Q", List.of(" ", "B"), List.of(0), "SINGLE_CHOICE"),
+                new QuestionRequest("Q", List.of("A", " a "), List.of(0), "SINGLE_CHOICE"),
+                new QuestionRequest("Q", List.of("A"), java.util.Arrays.asList((Integer) null), "SINGLE_CHOICE"),
+                new QuestionRequest("Q", List.of("A"), List.of(1), "SINGLE_CHOICE"),
+                new QuestionRequest("Q", List.of("A", "B"), List.of(0, 0), "MULTI_CHOICE"),
+                new QuestionRequest("Q", List.of("A", "B"), List.of(0, 1), "SINGLE_CHOICE"),
+                new QuestionRequest("Q", List.of("A", "B", "C"), List.of(0), "TRUE_FALSE"));
+        for (QuestionRequest request : invalid) {
+            assertThatThrownBy(() -> assessments.addQuestion(assessment.id(), request, author))
+                    .isInstanceOf(BadRequestException.class);
+        }
+
+        assertThat(assessments.addQuestion(assessment.id(), new QuestionRequest(
+                "Multi", List.of("A", "B"), List.of(0, 1), "MULTI_CHOICE"), author).status())
+                .isEqualTo("APPROVED");
+        assertThat(assessments.addQuestion(assessment.id(), new QuestionRequest(
+                "Boolean", List.of("True", "False"), List.of(0), "TRUE_FALSE"), author).status())
+                .isEqualTo("APPROVED");
+    }
+
+    @Test
+    void answerValidationCoversMissingAndRepeatedSelections() {
+        UUID learner = UUID.randomUUID();
+        UUID course = UUID.randomUUID();
+        EnrolmentResponse enrolment = enrolments.request(course, jwt(learner, "ROLE_LEARNER"));
+        enrolments.confirm(enrolment.id());
+        JwtAuthenticationToken author = jwt(UUID.randomUUID(), "ROLE_ADMIN");
+        JwtAuthenticationToken learnerJwt = jwt(learner, "ROLE_LEARNER");
+        AssessmentResponse assessment = assessments.create(course,
+                new AssessmentRequest("Multi-select", 50, 1, null), author);
+        var question = assessments.addQuestion(assessment.id(), new QuestionRequest(
+                "Choose both", List.of("A", "B", "C"), List.of(0, 1), "MULTI_CHOICE"), author);
+        assessments.publish(assessment.id(), author);
+
+        List<AttemptRequest> invalid = List.of(
+                new AttemptRequest(List.of()),
+                new AttemptRequest(List.of(new AttemptRequest.AnswerRequest(null, List.of(0)))),
+                new AttemptRequest(List.of(new AttemptRequest.AnswerRequest(question.id(), null))),
+                new AttemptRequest(List.of(new AttemptRequest.AnswerRequest(question.id(), List.of()))),
+                new AttemptRequest(List.of(new AttemptRequest.AnswerRequest(question.id(),
+                        java.util.Arrays.asList((Integer) null)))),
+                new AttemptRequest(List.of(new AttemptRequest.AnswerRequest(question.id(), List.of(0, 0)))),
+                new AttemptRequest(List.of(
+                        new AttemptRequest.AnswerRequest(question.id(), List.of(0)),
+                        new AttemptRequest.AnswerRequest(question.id(), List.of(1)))));
+        for (AttemptRequest request : invalid) {
+            assertThatThrownBy(() -> assessments.submit(assessment.id(), request, learnerJwt))
+                    .isInstanceOf(BadRequestException.class);
+        }
+
+        assertThat(assessments.submit(assessment.id(),
+                new AttemptRequest(List.of(new AttemptRequest.AnswerRequest(question.id(), List.of(0, 1)))),
+                learnerJwt).passed()).isTrue();
     }
 
     @Test
@@ -291,11 +391,92 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void sagaListenerIgnoresUnknownOrMissingPayloadKeys() {
-        EnrolmentSagaListener listener = new EnrolmentSagaListener(enrolments, json);
-        listener.handle("{\"eventType\":\"Other\",\"payload\":{\"enrolmentId\":\"" + UUID.randomUUID() + "\"}}");
-        listener.handle("{\"eventType\":\"CourseValidated\",\"payload\":{}}");
-        listener.handle("{\"eventType\":\"CourseRejected\",\"key\":\"" + UUID.randomUUID() +
-                "\",\"payload\":{\"reason\":\"COURSE_NOT_PUBLISHED\"}}");
+        EnrolmentSagaListener listener = new EnrolmentSagaListener(enrolments, processedEvents, json);
+        assertThatThrownBy(() -> listener.handle(
+                "{\"eventId\":\"" + UUID.randomUUID() + "\",\"eventType\":\"Other\",\"payload\":{}}"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> listener.handle("""
+                {"eventId":"%s","eventType":"Other","schemaVersion":1,"payload":{}}
+                """.formatted(UUID.randomUUID())))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> listener.handle("""
+                {"eventId":"%s","eventType":"CourseValidated","schemaVersion":2,"payload":{}}
+                """.formatted(UUID.randomUUID())))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> listener.handle(
+                "{\"eventId\":\"" + UUID.randomUUID() + "\",\"eventType\":\"CourseValidated\",\"payload\":{}}"))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void contentCompletionAndCourseArchiveEventsAreIdempotent() {
+        UUID learner = UUID.randomUUID();
+        UUID course = UUID.randomUUID();
+        EnrolmentResponse enrolment = enrolments.request(course, jwt(learner, "ROLE_LEARNER"));
+        enrolments.confirm(enrolment.id());
+
+        EnrolmentDomainEventListener listener = new EnrolmentDomainEventListener(enrolments, processedEvents, json);
+        UUID completionEvent = UUID.randomUUID();
+        String completion = """
+                {"eventId":"%s","eventType":"CourseCompleted","schemaVersion":1,"payload":{
+                 "learnerId":"%s","courseId":"%s","requiredLessons":1}}
+                """.formatted(completionEvent, learner, course);
+        listener.handle(completion);
+        listener.handle(completion);
+
+        assertThat(enrolments.get(enrolment.id(), jwt(learner, "ROLE_LEARNER")).status()).isEqualTo("COMPLETED");
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM outbox_event
+                WHERE event_type = 'EnrolmentCompleted' AND aggregate_id = ?
+                """, Integer.class, enrolment.id())).isEqualTo(1);
+
+        UUID archivedCourse = UUID.randomUUID();
+        String archive = """
+                {"eventId":"%s","eventType":"CourseArchived","schemaVersion":1,"payload":{
+                 "courseId":"%s","status":"ARCHIVED"}}
+                """.formatted(UUID.randomUUID(), archivedCourse);
+        listener.handle(archive);
+        listener.handle(archive);
+        assertThatThrownBy(() -> enrolments.request(archivedCourse, jwt(learner, "ROLE_LEARNER")))
+                .isInstanceOf(ConflictException.class);
+
+        UUID lessonEvent = UUID.randomUUID();
+        String lessonCompleted = """
+                {"eventId":"%s","eventType":"LessonCompleted","schemaVersion":1,"payload":{
+                 "learnerId":"%s","courseId":"%s","moduleId":"%s","lessonId":"%s",
+                 "required":true,"completedAt":"2026-01-01T00:00:00Z"}}
+                """.formatted(lessonEvent, learner, course, UUID.randomUUID(), UUID.randomUUID());
+        listener.handle(lessonCompleted);
+        listener.handle(lessonCompleted);
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM processed_event WHERE event_id = ?",
+                Integer.class, lessonEvent)).isEqualTo(1);
+
+        assertThatThrownBy(() -> listener.handle("""
+                {"eventId":"%s","eventType":"CourseArchived","schemaVersion":1,
+                 "payload":{"courseId":"%s","status":"PUBLISHED"}}
+                """.formatted(UUID.randomUUID(), UUID.randomUUID())))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> listener.handle("""
+                {"eventId":"%s","eventType":"CourseCompleted","schemaVersion":1,
+                 "payload":{"learnerId":"%s","courseId":"%s","requiredLessons":0}}
+                """.formatted(UUID.randomUUID(), learner, course)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> listener.handle("""
+                {"eventId":"%s","eventType":"CourseCompleted","schemaVersion":1,
+                 "payload":{"learnerId":"%s","courseId":"%s"}}
+                """.formatted(UUID.randomUUID(), learner, course)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> listener.handle("""
+                {"eventId":"%s","eventType":"SomethingElse","schemaVersion":1,"payload":{}}
+                """.formatted(UUID.randomUUID())))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> listener.handle("""
+                {"eventId":"%s","eventType":"LessonCompleted","schemaVersion":1,
+                 "payload":{"courseId":"%s","learnerId":"%s"}}
+                """.formatted(UUID.randomUUID(), course, learner)))
+                .isInstanceOf(IllegalArgumentException.class);
+        enrolments.completeCourse(UUID.randomUUID(), course);
     }
 
     private static JwtAuthenticationToken jwt(UUID subject, String role) {

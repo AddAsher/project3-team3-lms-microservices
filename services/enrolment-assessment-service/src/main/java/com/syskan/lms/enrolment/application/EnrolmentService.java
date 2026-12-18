@@ -5,9 +5,14 @@ import com.syskan.lms.enrolment.common.BadRequestException;
 import com.syskan.lms.enrolment.common.ConflictException;
 import com.syskan.lms.enrolment.common.ForbiddenException;
 import com.syskan.lms.enrolment.common.NotFoundException;
+import java.time.Duration;
 import java.time.Instant;
 import java.sql.Timestamp;
 import java.util.UUID;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
@@ -16,17 +21,25 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class EnrolmentService {
+    private static final Logger AUDIT = LoggerFactory.getLogger("AUDIT");
+
     private final JdbcTemplate jdbc;
     private final OutboxWriter outbox;
+    private final MeterRegistry meters;
 
-    public EnrolmentService(JdbcTemplate jdbc, OutboxWriter outbox) {
+    public EnrolmentService(JdbcTemplate jdbc, OutboxWriter outbox, MeterRegistry meters) {
         this.jdbc = jdbc;
         this.outbox = outbox;
+        this.meters = meters;
     }
 
     @Transactional
     public EnrolmentResponse request(UUID courseId, JwtAuthenticationToken caller) {
         UUID learnerId = subject(caller);
+        if (Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT exists(SELECT 1 FROM archived_course WHERE course_id = ?)", Boolean.class, courseId))) {
+            throw new ConflictException("The course is archived and cannot accept new enrolments");
+        }
         if (Boolean.TRUE.equals(jdbc.queryForObject("""
                 SELECT exists(SELECT 1 FROM enrolments
                               WHERE learner_id = ? AND course_id = ?
@@ -98,6 +111,8 @@ public class EnrolmentService {
         UUID courseId = jdbc.queryForObject("SELECT course_id FROM enrolments WHERE id = ?", UUID.class, enrolmentId);
         outbox.append("Enrolment", enrolmentId, "EnrolmentConfirmed", 1, learnerId.toString(),
                 java.util.Map.of("enrolmentId", enrolmentId, "learnerId", learnerId, "courseId", courseId));
+        recordSagaOutcome(enrolmentId, "CONFIRMED");
+        AUDIT.info("enrolment_confirmed enrolmentId={} learnerId={} courseId={}", enrolmentId, learnerId, courseId);
     }
 
     @Transactional
@@ -116,6 +131,9 @@ public class EnrolmentService {
         outbox.append("Enrolment", enrolmentId, "EnrolmentRejected", 1, learnerId.toString(),
                 java.util.Map.of("enrolmentId", enrolmentId, "learnerId", learnerId, "courseId", courseId,
                         "reason", reason));
+        recordSagaOutcome(enrolmentId, "REJECTED");
+        AUDIT.info("enrolment_rejected enrolmentId={} learnerId={} courseId={} reason={}",
+                enrolmentId, learnerId, courseId, reason);
     }
 
     @Transactional
@@ -135,6 +153,42 @@ public class EnrolmentService {
         outbox.append("Enrolment", enrolmentId, "EnrolmentRejected", 1, learnerId.toString(),
                 java.util.Map.of("enrolmentId", enrolmentId, "learnerId", learnerId, "courseId", courseId,
                         "reason", "VALIDATION_TIMEOUT"));
+        recordSagaOutcome(enrolmentId, "REJECTED");
+        AUDIT.info("enrolment_rejected enrolmentId={} learnerId={} courseId={} reason=VALIDATION_TIMEOUT",
+                enrolmentId, learnerId, courseId);
+    }
+
+    @Transactional
+    public void markCourseArchived(UUID courseId) {
+        jdbc.update("""
+                INSERT INTO archived_course (course_id) VALUES (?)
+                ON CONFLICT (course_id) DO NOTHING
+                """, courseId);
+    }
+
+    @Transactional
+    public void completeCourse(UUID learnerId, UUID courseId) {
+        int updated = jdbc.update("""
+                UPDATE enrolments
+                SET status = 'COMPLETED', completed_at = now(), version = version + 1
+                WHERE learner_id = ? AND course_id = ? AND status = 'CONFIRMED'
+                """, learnerId, courseId);
+        if (updated == 0) return;
+        UUID enrolmentId = jdbc.queryForObject("""
+                SELECT id FROM enrolments WHERE learner_id = ? AND course_id = ? AND status = 'COMPLETED'
+                """, UUID.class, learnerId, courseId);
+        outbox.append("Enrolment", enrolmentId, "EnrolmentCompleted", 1, learnerId.toString(),
+                java.util.Map.of("enrolmentId", enrolmentId, "learnerId", learnerId, "courseId", courseId));
+    }
+
+    private void recordSagaOutcome(UUID enrolmentId, String outcome) {
+        Timestamp requestedAt = jdbc.queryForObject(
+                "SELECT requested_at FROM enrolments WHERE id = ?", Timestamp.class, enrolmentId);
+        Timer.builder("lms_enrolment_saga_duration_seconds")
+                .tag("outcome", outcome)
+                .register(meters)
+                .record(Duration.between(requestedAt.toInstant(), Instant.now()));
+        meters.counter("lms_enrolment_saga_outcome_total", "outcome", outcome).increment();
     }
 
     private static UUID subject(JwtAuthenticationToken caller) {
