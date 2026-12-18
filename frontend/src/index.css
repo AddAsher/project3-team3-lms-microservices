@@ -1,0 +1,87 @@
+@import 'tailwindcss';
+
+/* =====================================================================
+   LMS THEME — the ONE place our colors live
+   ---------------------------------------------------------------------
+   Inspired by the Sneat Academy dashboard (light background, white
+   rounded cards, indigo accent). Each token below becomes Tailwind
+   classes automatically, e.g. --color-primary-600 -> bg-primary-600,
+   text-primary-600, border-primary-600, ring-primary-600.
+
+   RULES
+   - Never hard-code hex colors in components (no bg-[#696cff]).
+   - Never use blue-* / purple-* / indigo-* for brand color; use primary-*.
+   - Prefer the shared atoms (<Button>, <Card>, <Badge>, <Alert>) — they
+     already use these tokens.
+   - Need a new color? Ask in the team chat and add it HERE, with a comment.
+   ===================================================================== */
+
+@theme {
+  /* ---------------------------------------------------------------
+     PRIMARY (brand indigo) — buttons, links, active states, focus
+     Lighter numbers = softer. 600 is the main brand shade.
+     --------------------------------------------------------------- */
+  --color-primary-50: #f0f0ff; /* faintest tint: active sidebar item bg, selected table row (bg-primary-50) */
+  --color-primary-100: #e1e2ff; /* soft tint: icon circles in stat cards, hover bg on menu items (bg-primary-100) */
+  --color-primary-200: #c4c5ff; /* light borders around primary elements, progress bar track (border-primary-200) */
+  --color-primary-300: #a6a8ff; /* disabled primary button bg (bg-primary-300) */
+  --color-primary-400: #8789ff; /* focus rings on inputs/buttons (ring-primary-400) */
+  --color-primary-500: #696cff; /* core brand color: logo, charts, progress bar fill (bg-primary-500) */
+  --color-primary-600: #5f61e6; /* DEFAULT for primary buttons and links (bg-primary-600, text-primary-600) */
+  --color-primary-700: #4f51c0; /* hover state of primary buttons/links (hover:bg-primary-700) */
+  --color-primary-800: #3f4199; /* pressed/active state of primary buttons (active:bg-primary-800) */
+  --color-primary-900: #2f3073; /* text on light primary backgrounds, e.g. on primary-50 (text-primary-900) */
+
+  /* ---------------------------------------------------------------
+     SURFACES — backgrounds
+     --------------------------------------------------------------- */
+  --color-page: #f5f5f9; /* app background behind everything (bg-page) — set once in MainLayout */
+  --color-surface: #ffffff; /* cards, sidebar, top bar, modals, tables (bg-surface) */
+
+  /* ---------------------------------------------------------------
+     CARDS — shape and depth
+     --------------------------------------------------------------- */
+  --radius-card: 0.75rem; /* rounded corners for cards/panels (rounded-card) */
+  --shadow-card: 0 2px 6px 0 rgb(67 89 113 / 0.12); /* soft card shadow (shadow-card) */
+}
+
+/* Compatibility aliases used by existing M2 pages and shared lms-* classes. */
+:root {
+  --color-background: var(--color-page, #f5f5f9);
+  --color-primary: var(--color-primary-600, #5f61e6);
+  --color-primary-hover: var(--color-primary-700, #4f51c0);
+  --color-selected: var(--color-primary-50, #f0f0ff);
+  --color-text: var(--color-gray-900, #111827);
+  --color-text-secondary: var(--color-gray-600, #4b5563);
+  --color-border: var(--color-gray-200, #e5e7eb);
+  --color-success: var(--color-green-700, #15803d);
+  --color-warning: var(--color-amber-700, #b45309);
+  --color-error: var(--color-red-600, #dc2626);
+  --radius-small: 0.5rem;
+  --font-family: ui-sans-serif, system-ui, sans-serif;
+}
+
+/* =====================================================================
+   NOT DEFINED ABOVE — use Tailwind's built-in colors for these:
+
+   STATUS (meaning, not decoration)
+   - Success / completed / active ...... green-*   (bg-green-100 text-green-700 for badges)
+   - Warning / pending / in progress ... amber-*   (bg-amber-100 text-amber-700)
+   - Error / failed / inactive ......... red-*     (bg-red-100 text-red-700, red-600 for danger buttons)
+   - Info / neutral notice ............. sky-*     (bg-sky-100 text-sky-700)
+
+   TEXT
+   - Headings ...................... text-gray-900
+   - Body text ..................... text-gray-600
+   - Hints, placeholders, captions . text-gray-400
+   - Text on primary buttons ....... text-white
+
+   BORDERS / DIVIDERS
+   - Card borders, table lines ..... border-gray-200
+   - Input borders ................. border-gray-300 (focus: ring-primary-400)
+
+   ROLE BADGES (used by <Badge> in the navbar)
+   - ADMIN ......................... purple
+   - TRAINER ....................... blue
+   - LEARNER ....................... green
+   ===================================================================== */

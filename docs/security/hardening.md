@@ -21,8 +21,8 @@ and how to read a red run is in [`CI.md`](../CI.md).
 | Scan | Tool | Looks at | Catches | Fails when |
 |---|---|---|---|---|
 | **secrets** | gitleaks 8.30.1 (Docker image) | Every commit (on a PR: the PR's commits) | Passwords, API keys, private keys, tokens committed to git, even if a later commit deleted them | Anything matches a rule and is not on the allowlist |
-| **dependencies** | Trivy 0.77.0 | Every `pom.xml` with its full dependency tree (later also `frontend/package-lock.json`) | Libraries with a published CVE, including ones that come in indirectly (for example through Kafka) | A CRITICAL or HIGH CVE has a fixed version |
-| **images** | Trivy 0.77.0 | Each built image: the Ubuntu packages of the Java base image and every jar in `/app/lib` | Old OS packages (glibc, openssl, ...) and vulnerable jars as they actually ship | Same as dependencies |
+| **dependencies** | Trivy 0.77.0 | Every `pom.xml` with its full dependency tree, and `frontend/package-lock.json` (production dependencies) | Libraries with a published CVE, including ones that come in indirectly (for example through Kafka) | A CRITICAL or HIGH CVE has a fixed version |
+| **images** | Trivy 0.77.0 | Each built image: the Ubuntu packages of the Java base image and every jar in `/app/lib`; for `web` (the frontend, ME8) the Alpine packages of the nginx image | Old OS packages (glibc, openssl, ...) and vulnerable jars as they actually ship | Same as dependencies |
 | **hardening** | `scripts/check-hardening.ps1` | All `application*.yml`, `config-repo/`, the compose files, `.env.example`, Java code | An actuator endpoint other than health/prometheus, a CORS wildcard, Swagger left on in prod | Any of these |
 
 Why Trivy and not OWASP dependency-check: one tool covers both the poms and the images, it needs no API key, and

@@ -21,13 +21,15 @@ on the runner, and both are gone when the job ends.
 | `changes` | Works out which projects changed (`dorny/paths-filter`) | always | always (decides "everything") |
 | `build (<project>)` | `mvnw verify`: compile, every test, the 95% line and branch JaCoCo gate. Coverage table in the job summary, report as an artifact | only the projects whose folder changed; all six services if a template file changed; all eight if `ci.yml` changed | all eight |
 | `template-parity` | `scripts/check-template.ps1`: the template files are identical in the six services | always | always |
-| `stack` | builds the eight images (up to 3 tries: Maven Central sometimes answers the parallel downloads with 429), `lms.ps1 up` (whole dev stack in Docker), then `smoke.ps1`, `identity-flow.ps1`, `gateway-security.ps1`, `swagger-check.ps1` on PowerShell 7 | when services, platform, infra, config-repo, tests/api, `lms.ps1` or `.env.example` changed, and the builds passed | always |
+| `frontend` | The React app ([`FRONTEND.md`](FRONTEND.md)): Node 22, `npm ci`, ESLint, `check:api` (generated types match `contracts/openapi`), Jest with the 95/90/95/95 coverage gate (table in the job summary, report as an artifact), build, bundle check, Cypress on the mocks. Every step runs after `npm ci`, so one run shows every problem | when `frontend/`, `contracts/openapi/` or `ci.yml` changed | always |
+| `stack` | builds the nine images (the eight JVMs and the web app; up to 3 tries: Maven Central sometimes answers the parallel downloads with 429), `lms.ps1 up` (whole dev stack in Docker), checks the web container on 5173, then `smoke.ps1`, `identity-flow.ps1`, `gateway-security.ps1`, `swagger-check.ps1` on PowerShell 7 | when services, platform, infra, config-repo, tests/api, `lms.ps1`, `.env.example` or the web image (`frontend/Dockerfile`, `.dockerignore`, `nginx/`) changed, and the builds passed | always |
 | `ci-ok` | Passes when every job above passed or was skipped | always | always |
 
 A docs-only PR runs `changes`, `template-parity` and `ci-ok` and is green in about two minutes.
 
-A `frontend` job (Node 22, `npm ci`, `npm test`) is written in `ci.yml` but commented out: it waits until
-`frontend/` has a `package.json` and tests.
+A frontend-only PR runs `changes`, `template-parity`, `frontend` (about 3 minutes) and `ci-ok`. A PR that changes a
+contract in `contracts/openapi/` also runs `frontend`: its `check:api` step fails until `npm run gen:api` was run
+in `frontend/` and the regenerated types are committed with the contract.
 
 ### Security (`security.yml`)
 
@@ -36,8 +38,8 @@ A `frontend` job (Node 22, `npm ci`, `npm test`) is written in `ci.yml` but comm
 | `changes` | Which images and whether dependencies need scanning | always | always |
 | `secrets` | gitleaks over the git history | the PR's commits only | the whole history |
 | `hardening` | `scripts/check-hardening.ps1`: actuator health/prometheus only, CORS allowlist, no Swagger in prod | always | always |
-| `dependencies` | Trivy scan of every `pom.xml` (and `package-lock.json` later) | when a pom, package file or the scan settings changed | always |
-| `image (<name>)` | Builds the image and scans it with Trivy (OS packages and jars) | the images whose project changed (all if the scan settings changed) | all eight |
+| `dependencies` | Trivy scan of every `pom.xml` and `frontend/package-lock.json` (without dev dependencies) | when a pom, package file or the scan settings changed | always |
+| `image (<name>)` | Builds the image and scans it with Trivy (OS packages and jars; `web`: Alpine packages) | the images whose project changed (`web`: `frontend/`; all if the scan settings changed) | all nine |
 | `security-ok` | Passes when every job above passed or was skipped | always | always |
 
 Trivy fails on **CRITICAL or HIGH findings that have a fixed version**. The weekly run catches new CVEs in code
