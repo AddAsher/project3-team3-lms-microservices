@@ -13,3 +13,8 @@ management:
     export:
       otlp:
         enabled: false
+
+lms:
+  review:
+    kafka:
+      enabled: false
