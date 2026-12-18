@@ -1,0 +1,871 @@
+import { useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
+import { useAuth } from '../../context/AuthContext';
+import { assignmentService } from '../../services/assignmentService';
+import type {
+  AnswerOption,
+  AssessmentPaper,
+  AssessmentSummary,
+  AttemptAnswer,
+  AttemptResult,
+  NewQuestion,
+  Question,
+} from '../../services/assignmentService';
+import { enrollmentService } from '../../services/enrollmentService';
+import { liveCourseService } from '../../services/liveCourseService';
+import { USE_MOCK_API } from '../../services/env';
+import { mockCourses } from '../../mocks/mockCourses';
+import './AssignmentsPage.css';
+
+type CourseChoice = { id: number; title: string };
+type LearnerAssessment = AssessmentSummary & {
+  courseTitle: string;
+  attempts: AttemptResult[];
+};
+type LearnerCourse = {
+  id: number;
+  title: string;
+  assessments: LearnerAssessment[];
+};
+type AssessmentView = { paper: AssessmentPaper; mode: 'attempt' | 'review' };
+const answerOptions: AnswerOption[] = ['A', 'B', 'C', 'D'];
+
+function emptyQuestion(): NewQuestion {
+  return {
+    prompt: '',
+    optionA: '',
+    optionB: '',
+    optionC: '',
+    optionD: '',
+    correctOption: 'A',
+    points: 1,
+  };
+}
+
+function optionText(question: Question, option: AnswerOption): string {
+  return question[`option${option}`];
+}
+
+function summarizeLearnerResults(
+  results: Awaited<ReturnType<typeof assignmentService.listTrainerResults>>,
+) {
+  const learners = new Map<
+    number,
+    {
+      learnerId: number;
+      learnerName: string;
+      attemptCount: number;
+      highestScorePoints: number;
+      maximumPoints: number;
+      highestScorePercent: number;
+    }
+  >();
+
+  results.forEach((attempt) => {
+    const summary = learners.get(attempt.learnerId);
+    if (!summary) {
+      learners.set(attempt.learnerId, {
+        learnerId: attempt.learnerId,
+        learnerName: attempt.learnerName,
+        attemptCount: 1,
+        highestScorePoints: attempt.scorePoints,
+        maximumPoints: attempt.maximumPoints,
+        highestScorePercent: attempt.scorePercent,
+      });
+      return;
+    }
+
+    summary.attemptCount += 1;
+    if (attempt.scorePercent > summary.highestScorePercent) {
+      summary.highestScorePoints = attempt.scorePoints;
+      summary.maximumPoints = attempt.maximumPoints;
+      summary.highestScorePercent = attempt.scorePercent;
+    }
+  });
+
+  return Array.from(learners.values());
+}
+
+export default function AssignmentsPage() {
+  const { user } = useAuth();
+
+  if (user?.role === 'TRAINER') return <TrainerAssessments />;
+  if (user?.role === 'LEARNER') return <LearnerAssessments learnerId={user.id} />;
+  return (
+    <div className="assignments-page">
+      <h1>Assessments</h1>
+      <p>Assessment tools are available to learners and trainers.</p>
+    </div>
+  );
+}
+
+function LearnerAssessments({ learnerId }: { learnerId: number }) {
+  const [courses, setCourses] = useState<LearnerCourse[]>([]);
+  const [selectedCourseId, setSelectedCourseId] = useState<number | null>(null);
+  const [assessmentView, setAssessmentView] = useState<AssessmentView | null>(null);
+  const [answers, setAnswers] = useState<Record<number, AnswerOption>>({});
+  const [result, setResult] = useState<AttemptResult | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      try {
+        const [enrollments, catalogue] = await Promise.all([
+          enrollmentService.listMyEnrollments(learnerId),
+          USE_MOCK_API ? Promise.resolve(mockCourses) : liveCourseService.catalogue(),
+        ]);
+        const coursesById = new Map(catalogue.map((course) => [course.id, course]));
+        const activeEnrollments = enrollments.filter((item) => item.status === 'ENROLLED');
+        const courseAssessments = await Promise.all(
+          activeEnrollments.map(async (enrollment) => {
+            const course = coursesById.get(enrollment.courseId);
+            if (!course) return null;
+            const available = await assignmentService.listAssessments(enrollment.courseId);
+            const courseAssessmentsForLearner = await Promise.all(
+              available.map(async (assessment) => ({
+                ...assessment,
+                courseTitle: course.title,
+                attempts: await assignmentService.listMyAttempts(assessment.id, learnerId),
+              })),
+            );
+            return {
+              id: enrollment.courseId,
+              title: course.title,
+              assessments: courseAssessmentsForLearner,
+            };
+          }),
+        );
+        const loadedCourses = courseAssessments.filter(
+          (course): course is LearnerCourse => course !== null,
+        );
+        if (active) {
+          setCourses(loadedCourses);
+          setSelectedCourseId((current) => current ?? loadedCourses[0]?.id ?? null);
+        }
+      } catch {
+        if (active) setError('Assessments could not be loaded. Please try again.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [learnerId]);
+
+  async function openAssessment(assessmentId: number, mode: AssessmentView['mode']) {
+    setError('');
+    setResult(null);
+    setAnswers({});
+    try {
+      const assessmentPaper = await assignmentService.getAssessment(assessmentId);
+      setAssessmentView({ paper: assessmentPaper, mode });
+    } catch {
+      setError('This assessment could not be opened.');
+    }
+  }
+
+  async function submitAssessment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!assessmentView || assessmentView.mode !== 'attempt') return;
+    const paper = assessmentView.paper;
+    const submission: AttemptAnswer[] = paper.questions
+      .map((question) => ({
+        questionId: question.id,
+        selectedOption: answers[question.id],
+      }))
+      .filter((answer) => answer.selectedOption !== undefined);
+    if (submission.length !== paper.questions.length) {
+      setError('Answer every question before submitting.');
+      return;
+    }
+
+    setSubmitting(true);
+    setError('');
+    try {
+      const submittedAttempt = await assignmentService.submitAttempt(
+        paper.id,
+        submission,
+        learnerId,
+      );
+      setResult(submittedAttempt);
+      setCourses((current) =>
+        current.map((course) => ({
+          ...course,
+          assessments: course.assessments.map((assessment) =>
+            assessment.id === paper.id
+              ? { ...assessment, attempts: [...assessment.attempts, submittedAttempt] }
+              : assessment,
+          ),
+        })),
+      );
+    } catch (submitError) {
+      setError(
+        submitError instanceof Error ? submitError.message : 'Your answers could not be submitted.',
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const paper = assessmentView?.paper ?? null;
+  const selectedCourse = courses.find((course) => course.id === selectedCourseId);
+  const selectedAssessments = selectedCourse?.assessments ?? [];
+  const selectedAssessment = paper
+    ? selectedAssessments.find((assessment) => assessment.id === paper.id)
+    : undefined;
+  const attempts = selectedAssessment?.attempts ?? [];
+  const attemptsRemaining = paper ? Math.max(paper.attemptLimit - attempts.length, 0) : 0;
+  const highestScorePercent = attempts.reduce(
+    (highest, attempt) => Math.max(highest, attempt.scorePercent),
+    0,
+  );
+
+  return (
+    <div className="assignments-page">
+      <header className="assignments-header">
+        <h1>Assessments</h1>
+        <p>Take assessments for your actively enrolled courses and review your results.</p>
+      </header>
+
+      {loading && <p role="status">Loading assessments…</p>}
+      {error && (
+        <p className="assessment-notice assessment-notice-error" role="alert">
+          <strong>Action needed:</strong> {error}
+        </p>
+      )}
+
+      {paper ? (
+        <section className="assignments-panel learner-assessment-detail" aria-label={paper.title}>
+          <button
+            type="button"
+            onClick={() => {
+              setAssessmentView(null);
+              setResult(null);
+            }}
+          >
+            Back to course assessments
+          </button>
+          <header className="learner-assessment-heading">
+            <h2>{paper.title}</h2>
+            {paper.description && <p>{paper.description}</p>}
+            <div className="learner-assessment-stats">
+              <p>Highest score: {highestScorePercent}%</p>
+              <p>
+                Attempts remaining: {attemptsRemaining} of {paper.attemptLimit}
+              </p>
+            </div>
+          </header>
+          {assessmentView?.mode === 'review' ? (
+            <section className="learner-assessment-review" aria-label="Past attempts">
+              <h3>Past attempts</h3>
+              {attempts.length === 0 && <p>No attempts submitted yet.</p>}
+              {attempts.map((attempt) => (
+                <article className="assignment-card learner-attempt-card" key={attempt.id}>
+                  <h4>
+                    Attempt {attempt.attemptNumber}: {attempt.scorePercent}%
+                  </h4>
+                  <p>
+                    {attempt.scorePoints} / {attempt.maximumPoints} points
+                  </p>
+                  <ul className="learner-attempt-answers">
+                    {attempt.answers.map((answer) => {
+                      const question = paper.questions.find(
+                        (item) => item.id === answer.questionId,
+                      );
+                      if (!question) return null;
+                      return (
+                        <li key={answer.questionId}>
+                          <p>{question.prompt}</p>
+                          <p>
+                            Your answer: {answer.selectedOption} —{' '}
+                            {optionText(question, answer.selectedOption)}
+                          </p>
+                          <p>
+                            Correct answer: {answer.correctOption} —{' '}
+                            {optionText(question, answer.correctOption)}
+                          </p>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </article>
+              ))}
+              {attempts.length > 0 && attemptsRemaining > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAssessmentView({ paper, mode: 'attempt' });
+                    setAnswers({});
+                  }}
+                >
+                  Start another attempt
+                </button>
+              )}
+            </section>
+          ) : result ? (
+            <section aria-label="Assessment result">
+              <h3>Result</h3>
+              <p>
+                Score: {result.scorePoints} / {result.maximumPoints} points ({result.scorePercent}%)
+              </p>
+              <p>Attempt {result.attemptNumber} submitted.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setAssessmentView(null);
+                  setResult(null);
+                }}
+              >
+                Return to course assessments
+              </button>
+            </section>
+          ) : attemptsRemaining > 0 ? (
+            <form onSubmit={submitAssessment}>
+              {attempts.length > 0 && (
+                <p className="assessment-notice assessment-notice-info">
+                  Your previous attempts are hidden while you are taking this assessment.
+                </p>
+              )}
+              {paper.questions.map((question, index) => (
+                <fieldset className="assessment-question" key={question.id}>
+                  <legend>
+                    {index + 1}. {question.prompt} ({question.points} points)
+                  </legend>
+                  {answerOptions.map((option) => (
+                    <label className="assessment-option" key={option}>
+                      <input
+                        type="radio"
+                        name={`question-${question.id}`}
+                        value={option}
+                        checked={answers[question.id] === option}
+                        onChange={() =>
+                          setAnswers((current) => ({ ...current, [question.id]: option }))
+                        }
+                      />
+                      {question[`option${option}` as 'optionA' | 'optionB' | 'optionC' | 'optionD']}
+                    </label>
+                  ))}
+                </fieldset>
+              ))}
+              <button type="submit" disabled={submitting}>
+                {submitting ? 'Submitting…' : 'Submit assessment'}
+              </button>
+            </form>
+          ) : (
+            <p className="assessment-notice assessment-notice-warning">
+              You have used all attempts. Review your previous attempts to see your answers.
+            </p>
+          )}
+        </section>
+      ) : (
+        <section className="assignments-panel" aria-labelledby="learner-assessments-title">
+          <h2 id="learner-assessments-title">Your courses</h2>
+          <div className="assessment-course-tabs" role="tablist" aria-label="Enrolled courses">
+            {courses.map((course) => (
+              <button
+                type="button"
+                role="tab"
+                id={`course-tab-${course.id}`}
+                aria-selected={selectedCourseId === course.id}
+                aria-controls={`course-panel-${course.id}`}
+                key={course.id}
+                onClick={() => setSelectedCourseId(course.id)}
+              >
+                {course.title}
+              </button>
+            ))}
+          </div>
+          {selectedCourse ? (
+            <section
+              className="learner-assessment-list"
+              role="tabpanel"
+              id={`course-panel-${selectedCourse.id}`}
+              aria-labelledby={`course-tab-${selectedCourse.id}`}
+            >
+              <h3>{selectedCourse.title} assessments</h3>
+              {selectedAssessments.map((assessment) => (
+                <article className="assignment-card learner-assessment-card" key={assessment.id}>
+                  <h3>{assessment.title}</h3>
+                  <p>
+                    Attempts remaining:{' '}
+                    {Math.max(assessment.attemptLimit - assessment.attempts.length, 0)} of{' '}
+                    {assessment.attemptLimit}
+                  </p>
+                  <p>
+                    Highest score:{' '}
+                    {assessment.attempts.reduce(
+                      (highest, attempt) => Math.max(highest, attempt.scorePercent),
+                      0,
+                    )}
+                    %
+                  </p>
+                  {assessment.attempts.length === 0 && (
+                    <button
+                      type="button"
+                      onClick={() => void openAssessment(assessment.id, 'attempt')}
+                    >
+                      Start assessment
+                    </button>
+                  )}
+                  {assessment.attempts.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => void openAssessment(assessment.id, 'review')}
+                    >
+                      Review past attempts
+                    </button>
+                  )}
+                  {assessment.attempts.length >= assessment.attemptLimit && (
+                    <p>All allowed attempts have been used.</p>
+                  )}
+                </article>
+              ))}
+              {selectedAssessments.length === 0 && (
+                <p>No assessments are available in this course.</p>
+              )}
+            </section>
+          ) : (
+            !loading && !error && <p>No active course enrollments were found.</p>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}
+
+function TrainerAssessments() {
+  const [courses, setCourses] = useState<CourseChoice[]>([]);
+  const [courseId, setCourseId] = useState<number | null>(null);
+  const [questions, setQuestions] = useState<Question[]>([]);
+  const [assessments, setAssessments] = useState<AssessmentSummary[]>([]);
+  const [results, setResults] = useState<
+    Awaited<ReturnType<typeof assignmentService.listTrainerResults>>
+  >([]);
+  const [selectedAssessmentId, setSelectedAssessmentId] = useState<number | null>(null);
+  const [title, setTitle] = useState('');
+  const [attemptLimit, setAttemptLimit] = useState(1);
+  const [questionForms, setQuestionForms] = useState<NewQuestion[]>([emptyQuestion()]);
+  const [selectedQuestionIds, setSelectedQuestionIds] = useState<number[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    async function loadCourses() {
+      try {
+        const managed = USE_MOCK_API
+          ? mockCourses.map((course) => ({ id: course.id, title: course.title }))
+          : (await liveCourseService.managed()).map((course) => ({
+              id: course.id,
+              title: course.title,
+            }));
+        if (active) {
+          setCourses(managed);
+          setCourseId(managed[0]?.id ?? null);
+        }
+      } catch {
+        if (active) setError('Your courses could not be loaded.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    void loadCourses();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (courseId === null) return;
+    let active = true;
+    Promise.all([
+      assignmentService.listQuestionBank(courseId),
+      assignmentService.listAssessments(courseId),
+    ])
+      .then(([loadedQuestions, loadedAssessments]) => {
+        if (active) {
+          setQuestions(loadedQuestions);
+          setAssessments(loadedAssessments);
+        }
+      })
+      .catch(() => {
+        if (active) setError('Course assessments could not be loaded.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [courseId]);
+
+  async function addQuestions(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (courseId === null) return;
+    try {
+      const addedQuestions = await assignmentService.createQuestions(courseId, questionForms);
+      setQuestions((current) => [...addedQuestions, ...current]);
+      setQuestionForms([emptyQuestion()]);
+      setMessage(
+        `${addedQuestions.length} question${addedQuestions.length === 1 ? '' : 's'} added to the course bank.`,
+      );
+      setError('');
+    } catch {
+      setError('Question could not be saved.');
+    }
+  }
+
+  async function createAssessment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (courseId === null || selectedQuestionIds.length === 0) {
+      setError('Select at least one question for the assessment.');
+      return;
+    }
+    try {
+      const createdAssessment = await assignmentService.createAssessment(courseId, {
+        title,
+        attemptLimit,
+        questionIds: selectedQuestionIds,
+      });
+      setAssessments((current) => [createdAssessment, ...current]);
+      setTitle('');
+      setAttemptLimit(1);
+      setSelectedQuestionIds([]);
+      setMessage('Assessment draft created.');
+      setError('');
+    } catch {
+      setError('Assessment draft could not be created.');
+    }
+  }
+
+  async function showResults(assessmentId: number) {
+    setSelectedAssessmentId(assessmentId);
+    try {
+      setResults(await assignmentService.listTrainerResults(assessmentId));
+      setError('');
+    } catch {
+      setError('Assessment results could not be loaded.');
+    }
+  }
+
+  async function deleteQuestion(questionId: number) {
+    try {
+      await assignmentService.deleteQuestion(questionId);
+      setSelectedQuestionIds((current) => current.filter((id) => id !== questionId));
+      setMessage('Question deleted from the course bank.');
+      setError('');
+    } catch (deleteError) {
+      setError(
+        deleteError instanceof Error ? deleteError.message : 'Question could not be deleted.',
+      );
+    }
+  }
+
+  async function deleteDraft(assessmentId: number) {
+    try {
+      await assignmentService.deleteDraft(assessmentId);
+      setAssessments((current) => current.filter((assessment) => assessment.id !== assessmentId));
+      setMessage('Assessment draft deleted.');
+      setError('');
+    } catch (deleteError) {
+      setError(
+        deleteError instanceof Error
+          ? deleteError.message
+          : 'Assessment draft could not be deleted.',
+      );
+    }
+  }
+
+  async function changeStatus(assessmentId: number, status: 'publish' | 'archive') {
+    try {
+      const updatedAssessment =
+        status === 'publish'
+          ? await assignmentService.publishAssessment(assessmentId)
+          : await assignmentService.archiveAssessment(assessmentId);
+      setAssessments((current) =>
+        current.map((assessment) =>
+          assessment.id === updatedAssessment.id ? updatedAssessment : assessment,
+        ),
+      );
+      setMessage(`Assessment ${status === 'publish' ? 'published' : 'archived'}.`);
+      setError('');
+    } catch {
+      setError(`Assessment could not be ${status === 'publish' ? 'published' : 'archived'}.`);
+    }
+  }
+
+  function updateQuestionField(index: number, field: keyof NewQuestion, value: string) {
+    setQuestionForms((current) =>
+      current.map((question, questionIndex) =>
+        questionIndex === index
+          ? { ...question, [field]: field === 'points' ? Number(value) : value }
+          : question,
+      ),
+    );
+  }
+
+  return (
+    <div className="assignments-page">
+      <header className="assignments-header">
+        <h1>Manage assessments</h1>
+        <p>Build a course question bank, publish quizzes, and review learner scores.</p>
+      </header>
+      {loading && <p role="status">Loading your courses…</p>}
+      {error && (
+        <p className="assessment-notice assessment-notice-error" role="alert">
+          <strong>Action needed:</strong> {error}
+        </p>
+      )}
+      {message && (
+        <p className="assessment-notice assessment-notice-success" role="status">
+          {message}
+        </p>
+      )}
+      {courses.length > 0 && questions.length === 0 && (
+        <p className="assessment-notice assessment-notice-warning" role="status">
+          Add at least one question to the question bank before creating an assessment.
+        </p>
+      )}
+      {!loading && courses.length === 0 && <p>You do not have a course to manage yet.</p>}
+      {courses.length > 0 && (
+        <>
+          <label htmlFor="assessment-course">Course</label>
+          <select
+            id="assessment-course"
+            value={courseId ?? ''}
+            onChange={(event) => {
+              setCourseId(Number(event.target.value));
+              setSelectedAssessmentId(null);
+              setResults([]);
+            }}
+          >
+            {courses.map((course) => (
+              <option key={course.id} value={course.id}>
+                {course.title}
+              </option>
+            ))}
+          </select>
+
+          <section className="assignments-panel">
+            <h2>Question bank</h2>
+            <form onSubmit={(event) => void addQuestions(event)} className="assignment-form">
+              {questionForms.map((question, index) => (
+                <fieldset className="assessment-question" key={index}>
+                  <legend>Question {index + 1}</legend>
+                  <label>
+                    Question text
+                    <input
+                      required
+                      value={question.prompt}
+                      onChange={(event) => updateQuestionField(index, 'prompt', event.target.value)}
+                    />
+                  </label>
+                  {answerOptions.map((option) => {
+                    const field = `option${option}` as
+                      'optionA' | 'optionB' | 'optionC' | 'optionD';
+                    return (
+                      <label key={option}>
+                        Option {option} for question {index + 1}
+                        <input
+                          required
+                          value={question[field]}
+                          onChange={(event) =>
+                            updateQuestionField(index, field, event.target.value)
+                          }
+                        />
+                      </label>
+                    );
+                  })}
+                  <label>
+                    Correct option
+                    <select
+                      value={question.correctOption}
+                      onChange={(event) =>
+                        updateQuestionField(index, 'correctOption', event.target.value)
+                      }
+                    >
+                      {answerOptions.map((option) => (
+                        <option key={option}>{option}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Points
+                    <input
+                      type="number"
+                      min="1"
+                      value={question.points}
+                      onChange={(event) => updateQuestionField(index, 'points', event.target.value)}
+                    />
+                  </label>
+                  {questionForms.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setQuestionForms((current) =>
+                          current.filter((_, itemIndex) => itemIndex !== index),
+                        )
+                      }
+                    >
+                      Remove question
+                    </button>
+                  )}
+                </fieldset>
+              ))}
+              <button
+                type="button"
+                onClick={() => setQuestionForms((current) => [...current, emptyQuestion()])}
+              >
+                Add another question
+              </button>
+              <button type="submit">Save questions</button>
+            </form>
+            <ul>
+              {questions.map((question) => (
+                <li key={question.id}>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={selectedQuestionIds.includes(question.id)}
+                      onChange={(event) =>
+                        setSelectedQuestionIds((current) =>
+                          event.target.checked
+                            ? [...current, question.id]
+                            : current.filter((id) => id !== question.id),
+                        )
+                      }
+                    />
+                    {question.prompt} ({question.points} points)
+                  </label>
+                  <button type="button" onClick={() => void deleteQuestion(question.id)}>
+                    Delete question
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <form onSubmit={(event) => void createAssessment(event)} className="assignment-form">
+              <label>
+                Assessment title
+                <input required value={title} onChange={(event) => setTitle(event.target.value)} />
+              </label>
+              <label>
+                Attempts allowed
+                <input
+                  type="number"
+                  min="1"
+                  required
+                  value={attemptLimit}
+                  onChange={(event) => setAttemptLimit(Number(event.target.value))}
+                />
+              </label>
+              <button type="submit">Create draft</button>
+            </form>
+          </section>
+
+          <section className="assignments-panel">
+            <h2>Course assessments</h2>
+            <section aria-labelledby="draft-assessments-title">
+              <h3 id="draft-assessments-title">Draft assessments</h3>
+              {assessments
+                .filter((assessment) => assessment.status === 'DRAFT')
+                .map((assessment) => (
+                  <article className="assignment-card" key={assessment.id}>
+                    <h4>{assessment.title}</h4>
+                    <p>
+                      Status: {assessment.status}; attempts allowed: {assessment.attemptLimit}
+                    </p>
+                    <button
+                      type="button"
+                      aria-label={`Publish ${assessment.title}`}
+                      onClick={() => void changeStatus(assessment.id, 'publish')}
+                    >
+                      Publish
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Delete ${assessment.title}`}
+                      onClick={() => void deleteDraft(assessment.id)}
+                    >
+                      Delete draft
+                    </button>
+                    <button type="button" onClick={() => void showResults(assessment.id)}>
+                      View results
+                    </button>
+                  </article>
+                ))}
+              {assessments.every((assessment) => assessment.status !== 'DRAFT') && (
+                <p>No draft assessments.</p>
+              )}
+            </section>
+            <section aria-labelledby="published-assessments-title">
+              <h3 id="published-assessments-title">Published assessments</h3>
+              {assessments
+                .filter((assessment) => assessment.status === 'PUBLISHED')
+                .map((assessment) => (
+                  <article className="assignment-card" key={assessment.id}>
+                    <h4>{assessment.title}</h4>
+                    <p>
+                      Status: {assessment.status}; attempts allowed: {assessment.attemptLimit}
+                    </p>
+                    <button
+                      type="button"
+                      aria-label={`Archive ${assessment.title}`}
+                      onClick={() => void changeStatus(assessment.id, 'archive')}
+                    >
+                      Archive
+                    </button>
+                    <button type="button" onClick={() => void showResults(assessment.id)}>
+                      View results
+                    </button>
+                  </article>
+                ))}
+              {assessments.every((assessment) => assessment.status !== 'PUBLISHED') && (
+                <p>No published assessments.</p>
+              )}
+            </section>
+            <section aria-labelledby="archived-assessments-title">
+              <h3 id="archived-assessments-title">Archived assessments</h3>
+              {assessments
+                .filter((assessment) => assessment.status === 'ARCHIVED')
+                .map((assessment) => (
+                  <article className="assignment-card" key={assessment.id}>
+                    <h4>{assessment.title}</h4>
+                    <p>
+                      Status: {assessment.status}; attempts allowed: {assessment.attemptLimit}
+                    </p>
+                    <button type="button" onClick={() => void showResults(assessment.id)}>
+                      View results
+                    </button>
+                  </article>
+                ))}
+              {assessments.every((assessment) => assessment.status !== 'ARCHIVED') && (
+                <p>No archived assessments.</p>
+              )}
+            </section>
+            {selectedAssessmentId !== null && (
+              <section aria-label="Learner results">
+                <h3>Learner results</h3>
+                {summarizeLearnerResults(results).map((summary) => (
+                  <article className="assignment-card" key={summary.learnerId}>
+                    <h4>
+                      {summary.learnerName} (ID: {summary.learnerId})
+                    </h4>
+                    <p>Attempts made: {summary.attemptCount}</p>
+                    <p>
+                      Highest score: {summary.highestScorePoints}/{summary.maximumPoints} points (
+                      {summary.highestScorePercent}%)
+                    </p>
+                  </article>
+                ))}
+                {results.length === 0 && <p>No attempts have been submitted.</p>}
+              </section>
+            )}
+          </section>
+        </>
+      )}
+    </div>
+  );
+}
