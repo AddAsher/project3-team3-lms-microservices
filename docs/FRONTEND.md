@@ -1,8 +1,8 @@
 # Frontend guide (P3)
 
 The P3 frontend is the P2 React app, moved to `frontend/` and pointed at the API gateway. Identity
-(login, register, profile, admin users) runs on the real identity-service. **Every other module
-still runs on its P2 mock data** until its owner wires it. This guide is for that wiring.
+(login, register, profile, admin users) and M4 enrolment/assessment run on their real services;
+M2, M3, M5 and M6 still use P2 mock data until their owners wire them. This guide is for that wiring.
 
 Questions about the shared layer: ask Albert (M1). Decisions behind it: ASSUMPTIONS **D-24**.
 
@@ -53,7 +53,7 @@ One switch per module, in `frontend/.env.local` (copy [`frontend/.env.example`](
 | `VITE_MOCK_IDENTITY` | `false` (real) | Albert (M1) | `services/identityService.ts` |
 | `VITE_MOCK_COURSE` | `true` | Tushar (M2) | `services/liveCourseService.ts` callers, `pages/course/*` |
 | `VITE_MOCK_CONTENT` | `true` | Orestes (M3) | `services/contentService.ts` |
-| `VITE_MOCK_ENROLMENT` | `true` | Dennis (M4) | `services/enrollmentService.ts`, `services/assignmentService.ts` |
+| `VITE_MOCK_ENROLMENT` | `false` | Dennis (M4) | `services/enrollmentService.ts`, `services/assignmentService.ts` |
 | `VITE_MOCK_REVIEW` | `true` | Vera (M5) | `services/reviewService.ts` |
 | `VITE_MOCK_NOTIFICATION` | `true` | Mike (M6) | `services/api.ts` (`notificationApi`, `reportApi`) |
 | `VITE_USE_MOCK_API` | `false` | — | `true` = every module mocked (offline demo, P2's switch) |
@@ -246,7 +246,7 @@ Contract: `contracts/openapi/content-service.yaml`.
 | `GET /courses/{id}/progress` | `GET /courses/{courseId}/progress` | |
 | `PUT /lessons/{id}/progress` | `PUT /lessons/{lessonId}/progress` | |
 | `GET /courses/{id}`, `GET /courses/managed` | course-service: `GET /courses/{id}`, `GET /courses/manage` | Owned by M2 |
-| `GET /enrollments` (is the learner enrolled?) | **missing** | enrolment-assessment has only `GET /enrolments/{id}`; content-service checks access itself (403) |
+| `GET /enrollments` (is the learner enrolled?) | `GET /courses/{courseId}/enrolments/me` | M4 returns the caller's current status for one course; the aggregate list is missing |
 | — | `PUT/DELETE /modules/{id}`, `GET/PUT/DELETE /lessons/{id}` | New in P3, if the editor needs them |
 
 ### Dennis — M4 enrolment and assessment (`VITE_MOCK_ENROLMENT`)
@@ -259,7 +259,8 @@ Note the spelling: P3 paths say **enrolments**.
 | P2 call | P3 endpoint | Notes |
 | --- | --- | --- |
 | `POST /courses/{id}/enrollments` | `POST /courses/{courseId}/enrolments` | **202 Accepted** with `{ id, status: 'PENDING' }` (saga). Poll `GET /enrolments/{id}` (e.g. every 1 s, up to ~15 s) until `CONFIRMED` or `REJECTED` (`rejectionReason`); show "Enrolment requested…" meanwhile, and "still processing, check back later" on timeout |
-| `GET /enrollments` | **missing** | Only `GET /enrolments/{id}`; the "My enrolments" list stays on the mock |
+| `GET /enrollments` | **missing** | The "My enrolments" aggregate list stays on the mock |
+| — | `GET /courses/{courseId}/enrolments/me` | Current learner status for one course; 404 means no enrolment |
 | `DELETE /enrollments/{id}` | **missing** | No unenrol in P3 |
 | `GET /courses/{id}/assessments` | `GET /courses/{courseId}/assessments` | |
 | `POST /courses/{id}/assessments` | `POST /courses/{courseId}/assessments` | 201 |
@@ -267,7 +268,7 @@ Note the spelling: P3 paths say **enrolments**.
 | `PATCH /assessments/{id}/publish` | `PATCH /assessments/{id}/publish` | |
 | `POST /assessments/{id}/attempts` | `POST /assessments/{id}/attempts` | 201; 403/409 when not allowed |
 | `GET /assessments/{id}/attempts` | `GET /assessments/{id}/attempts` | |
-| `GET/POST /courses/{id}/question-bank`, `/batch`, `DELETE /question-bank/{id}` | `POST /assessments/{id}/questions`, `PATCH /assessments/{aId}/questions/{qId}/approve` | Questions belong to an assessment now; no shared bank |
+| `GET/POST /courses/{id}/question-bank`, `/batch`, `DELETE /question-bank/{id}` | `GET/POST /assessments/{id}/questions`, `PATCH /assessments/{aId}/questions/{qId}/approve` | Questions belong to an assessment now; no shared bank |
 | — | `POST /assessments/{id}/questions/ai-draft` | Spring AI drafts. **503 `AI_UNAVAILABLE`** when the model or its breaker is down: show "AI drafting is unavailable right now. Add questions by hand." and keep the manual form usable; drafts need approval |
 | `POST /assessments/{id}/archive`, `DELETE /assessments/{id}` | **missing** | |
 | `GET /assessments/{id}/results` (trainer) | **missing** | |

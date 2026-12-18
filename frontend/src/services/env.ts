@@ -27,7 +27,7 @@ const MOCK_ALL: boolean =
 export const MOCK_IDENTITY: boolean = MOCK_ALL || import.meta.env.VITE_MOCK_IDENTITY === 'true';
 export const MOCK_COURSE: boolean = MOCK_ALL || import.meta.env.VITE_MOCK_COURSE !== 'false';
 export const MOCK_CONTENT: boolean = MOCK_ALL || import.meta.env.VITE_MOCK_CONTENT !== 'false';
-export const MOCK_ENROLMENT: boolean = MOCK_ALL || import.meta.env.VITE_MOCK_ENROLMENT !== 'false';
+export const MOCK_ENROLMENT: boolean = MOCK_ALL || import.meta.env.VITE_MOCK_ENROLMENT === 'true';
 export const MOCK_REVIEW: boolean = MOCK_ALL || import.meta.env.VITE_MOCK_REVIEW !== 'false';
 export const MOCK_NOTIFICATION: boolean =
   MOCK_ALL || import.meta.env.VITE_MOCK_NOTIFICATION !== 'false';

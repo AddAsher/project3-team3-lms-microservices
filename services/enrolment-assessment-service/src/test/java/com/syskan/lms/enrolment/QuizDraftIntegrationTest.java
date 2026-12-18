@@ -7,6 +7,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.ExpectedCount.once;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -20,6 +21,7 @@ import com.syskan.lms.enrolment.common.BadRequestException;
 import com.syskan.lms.enrolment.common.ConflictException;
 import com.syskan.lms.enrolment.common.ForbiddenException;
 import com.syskan.lms.enrolment.common.NotFoundException;
+import com.syskan.lms.enrolment.common.ServiceUnavailableException;
 import com.syskan.lms.enrolment.support.AbstractIntegrationTest;
 import java.util.List;
 import java.util.UUID;
@@ -53,7 +55,8 @@ class QuizDraftIntegrationTest extends AbstractIntegrationTest {
     private final UUID owner = UUID.randomUUID();
     private final UUID lessonId = UUID.randomUUID();
     private final JwtAuthenticationToken caller = new JwtAuthenticationToken(
-            Jwt.withTokenValue("token").header("alg", "RS256").subject(owner.toString()).build());
+            Jwt.withTokenValue("token").header("alg", "RS256").subject(owner.toString()).build(),
+            List.of(new SimpleGrantedAuthority("ROLE_TRAINER")));
     private final ChatModel model = mock(ChatModel.class);
     private ObjectProvider<ChatModel> provider;
     private QuizDraftController controller;
@@ -129,12 +132,51 @@ class QuizDraftIntegrationTest extends AbstractIntegrationTest {
     @Test
     void reportsContentOutageAndDoesNotStoreQuestions() {
         expectOwner(owner);
-        content.expect(requestTo("http://content/api/v1/lessons/" + lessonId))
+        content.expect(once(), requestTo("http://content/api/v1/lessons/" + lessonId))
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+        content.expect(once(), requestTo("http://content/api/v1/lessons/" + lessonId))
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+        content.expect(once(), requestTo("http://content/api/v1/lessons/" + lessonId))
                 .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
         assertThatThrownBy(() -> controller.draft(assessmentId, request(), caller))
                 .isInstanceOf(QuizDraftUnavailableException.class);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM questions WHERE assessment_id = ?",
                 Integer.class, assessmentId)).isZero();
+    }
+
+    @Test
+    void retriesTransientContentErrorsBeforeDrafting() {
+        expectOwner(owner);
+        content.expect(once(), requestTo("http://content/api/v1/lessons/" + lessonId))
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+        expectLesson(courseId);
+        var saved = controller.draft(assessmentId, request(), caller);
+        assertThat(saved).hasSize(1);
+        courses.verify();
+        content.verify();
+    }
+
+    @Test
+    void retriesConnectionFailuresAndStopsAfterTheConfiguredAttempts() {
+        expectOwner(owner);
+        content.expect(once(), requestTo("http://content/api/v1/lessons/" + lessonId))
+                .andRespond(request -> { throw new java.io.IOException("Connection reset"); });
+        expectLesson(courseId);
+        assertThat(controller.draft(assessmentId, request(), caller)).hasSize(1);
+        courses.verify();
+        content.verify();
+
+        courses.reset();
+        content.reset();
+        expectOwner(owner);
+        for (int attempt = 0; attempt < 3; attempt++) {
+            content.expect(once(), requestTo("http://content/api/v1/lessons/" + lessonId))
+                    .andRespond(request -> { throw new java.io.IOException("Connection reset"); });
+        }
+        assertThatThrownBy(() -> controller.draft(assessmentId, request(), caller))
+                .isInstanceOf(QuizDraftUnavailableException.class);
+        courses.verify();
+        content.verify();
     }
 
     @Test
@@ -169,15 +211,16 @@ class QuizDraftIntegrationTest extends AbstractIntegrationTest {
     void handlesCourseLookupFailures() {
         for (var code : List.of(HttpStatus.NOT_FOUND, HttpStatus.BAD_GATEWAY)) {
             courses.expect(requestTo("http://courses/api/v1/courses/" + courseId)).andRespond(withStatus(code));
-            Class<? extends RuntimeException> expected = code.is4xxClientError()
-                    ? ForbiddenException.class : QuizDraftUnavailableException.class;
+            Class<? extends RuntimeException> expected = code == HttpStatus.NOT_FOUND
+                    ? NotFoundException.class
+                    : code.is4xxClientError() ? ForbiddenException.class : ServiceUnavailableException.class;
             assertThatThrownBy(() -> controller.draft(assessmentId, request(), caller)).isInstanceOf(expected);
             courses.reset();
         }
         courses.expect(requestTo("http://courses/api/v1/courses/" + courseId))
                 .andRespond(request -> { throw new java.io.IOException("Network unavailable"); });
         assertThatThrownBy(() -> controller.draft(assessmentId, request(), caller))
-                .isInstanceOf(QuizDraftUnavailableException.class);
+                .isInstanceOf(ServiceUnavailableException.class);
         courses.reset();
 
         courses.expect(requestTo("http://courses/api/v1/courses/" + courseId)).andRespond(withStatus(HttpStatus.NO_CONTENT));

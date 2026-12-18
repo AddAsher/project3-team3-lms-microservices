@@ -6,6 +6,7 @@ import {
   type AssessmentPaper,
   type AttemptResult,
   type AssessmentSummary,
+  type ResourceId,
 } from '../../services/assignmentService';
 
 const options = ['A', 'B', 'C', 'D'] as const;
@@ -14,11 +15,12 @@ export function CourseAssessments({
   courseId,
   learnerId,
 }: {
-  courseId: number;
+  courseId: ResourceId;
   learnerId: string;
 }) {
   const [assessments, setAssessments] = useState<AssessmentSummary[]>();
   const [paper, setPaper] = useState<AssessmentPaper>();
+  const [attempts, setAttempts] = useState<AttemptResult[]>([]);
   const [result, setResult] = useState<AttemptResult>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -38,11 +40,16 @@ export function CourseAssessments({
     };
   }, [courseId]);
 
-  async function openAssessment(id: number) {
+  async function openAssessment(id: ResourceId) {
     setBusy(true);
     setError('');
     try {
-      setPaper(await assignmentService.getAssessment(id));
+      const [assessment, learnerAttempts] = await Promise.all([
+        assignmentService.getAssessment(id),
+        assignmentService.listMyAttempts(id, learnerId),
+      ]);
+      setPaper(assessment);
+      setAttempts(learnerAttempts);
       setResult(undefined);
     } catch (cause) {
       setError(toApiError(cause).message);
@@ -61,13 +68,17 @@ export function CourseAssessments({
     setBusy(true);
     setError('');
     try {
-      setResult(await assignmentService.submitAttempt(assessment.id, answers, learnerId));
+      const submitted = await assignmentService.submitAttempt(assessment.id, answers, learnerId);
+      setResult(submitted);
+      setAttempts((current) => [...current, submitted]);
     } catch (cause) {
       setError(toApiError(cause).message);
     } finally {
       setBusy(false);
     }
   }
+
+  const attemptsRemaining = paper ? Math.max(paper.attemptLimit - attempts.length, 0) : 0;
 
   return (
     <section
@@ -103,11 +114,45 @@ export function CourseAssessments({
       )}
       {paper && (
         <div className="space-y-3">
+          <button
+            type="button"
+            className="lms-btn lms-btn-secondary"
+            disabled={busy}
+            onClick={() => {
+              setPaper(undefined);
+              setResult(undefined);
+              setAttempts([]);
+            }}
+          >
+            Back to assessments
+          </button>
           <h3 className="font-semibold">{paper.title}</h3>
+          <p>
+            Attempts remaining: {attemptsRemaining} of {paper.attemptLimit}
+          </p>
+          {attempts.length > 0 && (
+            <section aria-label="Previous attempts">
+              <h4>Previous attempts</h4>
+              <ul>
+                {attempts.map((attempt) => (
+                  <li key={attempt.id}>
+                    Attempt {attempt.attemptNumber}: {attempt.scorePoints} / {attempt.maximumPoints}
+                    {attempt.passed === undefined
+                      ? ''
+                      : attempt.passed
+                        ? ' — Passed'
+                        : ' — Not passed'}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           {result ? (
             <p role="status">
               Score: {result.scorePoints} / {result.maximumPoints}
             </p>
+          ) : attemptsRemaining === 0 ? (
+            <p role="status">You have used all attempts for this assessment.</p>
           ) : (
             <form
               key={paper.id}
@@ -117,12 +162,18 @@ export function CourseAssessments({
               {paper.questions.map((question) => (
                 <fieldset className="course-assessment-question" key={question.id} disabled={busy}>
                   <legend className="font-medium">{question.prompt}</legend>
-                  {options.map((option) => (
-                    <label key={option} className="flex items-center gap-2">
-                      <input type="radio" name={String(question.id)} value={option} required />
-                      {question[`option${option}`]}
-                    </label>
-                  ))}
+                  {(question.options ?? options.map((option) => question[`option${option}`])).map(
+                    (answer, index) => {
+                      const option = options[index];
+                      if (!option) return null;
+                      return (
+                        <label key={option} className="flex items-center gap-2">
+                          <input type="radio" name={String(question.id)} value={option} required />
+                          {answer}
+                        </label>
+                      );
+                    },
+                  )}
                 </fieldset>
               ))}
               <button type="submit" className="lms-btn lms-btn-primary" disabled={busy}>

@@ -1,12 +1,19 @@
 import { apiClient } from '../api/client';
 import { MOCK_ENROLMENT } from './env';
+import type { components } from '../api/types/enrolment-assessment-service';
 
 export type AnswerOption = 'A' | 'B' | 'C' | 'D';
 export type AssessmentStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
+export type ResourceId = number | string;
+
+type ApiAssessment = components['schemas']['Assessment'];
+type ApiAssessmentQuestion = components['schemas']['AssessmentQuestion'];
+type ApiQuestion = components['schemas']['Question'];
+type ApiAttempt = components['schemas']['Attempt'];
 
 export interface Question {
-  id: number;
-  courseId: number;
+  id: ResourceId;
+  courseId: ResourceId;
   prompt: string;
   optionA: string;
   optionB: string;
@@ -14,16 +21,19 @@ export interface Question {
   optionD: string;
   correctOption?: AnswerOption;
   points: number;
+  options?: string[];
+  type?: ApiAssessmentQuestion['type'];
 }
 
 export interface AssessmentSummary {
-  id: number;
-  courseId: number;
+  id: ResourceId;
+  courseId: ResourceId;
   title: string;
   description: string | null;
   status: AssessmentStatus;
   attemptLimit: number;
   publishedAt?: string | null;
+  passMark?: number;
 }
 
 export interface AssessmentPaper extends AssessmentSummary {
@@ -31,20 +41,21 @@ export interface AssessmentPaper extends AssessmentSummary {
 }
 
 export interface AttemptAnswer {
-  questionId: number;
+  questionId: ResourceId;
   selectedOption: AnswerOption;
 }
 
 export interface AttemptResult {
-  id: number;
-  assessmentId: number;
+  id: ResourceId;
+  assessmentId: ResourceId;
   attemptNumber: number;
   scorePoints: number;
   maximumPoints: number;
   scorePercent: number;
+  passed?: boolean;
   submittedAt: string;
   answers: Array<{
-    questionId: number;
+    questionId: ResourceId;
     selectedOption: AnswerOption;
     correctOption: AnswerOption;
     correct: boolean;
@@ -71,7 +82,7 @@ export interface NewAssessment {
   title: string;
   description?: string;
   attemptLimit?: number;
-  questionIds: number[];
+  questionIds: ResourceId[];
 }
 
 interface MockState {
@@ -146,25 +157,90 @@ function saveMockState(state: MockState): void {
   localStorage.setItem(MOCK_STORAGE_KEY, JSON.stringify(state));
 }
 
-function nextId(numbers: number[]): number {
-  return numbers.reduce((largest, number) => Math.max(largest, number), 0) + 1;
+function nextId(numbers: ResourceId[]): number {
+  return (
+    numbers.reduce<number>(
+      (largest, number) => (typeof number === 'number' ? Math.max(largest, number) : largest),
+      0,
+    ) + 1
+  );
 }
 
 function mockNotFound(): never {
   throw new Error('Assessment was not found.');
 }
 
+function mapApiAssessment(assessment: ApiAssessment): AssessmentSummary {
+  return {
+    id: assessment.id,
+    courseId: assessment.courseId,
+    title: assessment.title,
+    description: null,
+    status: assessment.status,
+    attemptLimit: assessment.attemptLimit,
+    publishedAt: assessment.publishedAt,
+    passMark: assessment.passMark,
+  };
+}
+
+function optionForIndex(index: number | undefined): AnswerOption | undefined {
+  return index === undefined
+    ? undefined
+    : (['A', 'B', 'C', 'D'][index] as AnswerOption | undefined);
+}
+
+function mapApiQuestion(
+  question: ApiAssessmentQuestion | ApiQuestion,
+  courseId: ResourceId,
+): Question {
+  const correctAnswers = 'correctAnswers' in question ? question.correctAnswers : [];
+  return {
+    id: question.id,
+    courseId,
+    prompt: question.prompt,
+    optionA: question.options[0] ?? '',
+    optionB: question.options[1] ?? '',
+    optionC: question.options[2] ?? '',
+    optionD: question.options[3] ?? '',
+    correctOption: optionForIndex(correctAnswers[0]),
+    points: 1,
+    options: question.options,
+    type: question.type,
+  };
+}
+
+function mapApiAttempt(attempt: ApiAttempt): AttemptResult {
+  return {
+    id: attempt.id,
+    assessmentId: attempt.assessmentId,
+    attemptNumber: attempt.attemptNumber,
+    scorePoints: attempt.score,
+    maximumPoints: attempt.maximumScore,
+    scorePercent:
+      attempt.maximumScore === 0
+        ? 0
+        : Math.round((attempt.score / attempt.maximumScore) * 10000) / 100,
+    passed: attempt.passed,
+    submittedAt: attempt.submittedAt,
+    answers: [],
+  };
+}
+
+function unsupportedApiOperation(operation: string): never {
+  throw new Error(`${operation} is not available in the assessment backend.`);
+}
+
 export const assignmentService = {
-  async listQuestionBank(courseId: number): Promise<Question[]> {
+  async listQuestionBank(courseId: ResourceId): Promise<Question[]> {
     if (!MOCK_ENROLMENT) {
-      return (await apiClient.get<Question[]>(`/courses/${courseId}/question-bank`)).data;
+      return unsupportedApiOperation('A shared question bank');
     }
     return readMockState().questions.filter((question) => question.courseId === courseId);
   },
 
-  async createQuestion(courseId: number, question: NewQuestion): Promise<Question> {
+  async createQuestion(courseId: ResourceId, question: NewQuestion): Promise<Question> {
     if (!MOCK_ENROLMENT) {
-      return (await apiClient.post<Question>(`/courses/${courseId}/question-bank`, question)).data;
+      return unsupportedApiOperation('Creating a question outside an assessment draft');
     }
     const state = readMockState();
     const created = { ...question, id: nextId(state.questions.map((item) => item.id)), courseId };
@@ -173,11 +249,9 @@ export const assignmentService = {
     return created;
   },
 
-  async createQuestions(courseId: number, questions: NewQuestion[]): Promise<Question[]> {
+  async createQuestions(courseId: ResourceId, questions: NewQuestion[]): Promise<Question[]> {
     if (!MOCK_ENROLMENT) {
-      return (
-        await apiClient.post<Question[]>(`/courses/${courseId}/question-bank/batch`, questions)
-      ).data;
+      return unsupportedApiOperation('Creating questions outside an assessment draft');
     }
     if (questions.length === 0) throw new Error('Add at least one question.');
     const state = readMockState();
@@ -192,10 +266,9 @@ export const assignmentService = {
     return created;
   },
 
-  async deleteQuestion(questionId: number): Promise<void> {
+  async deleteQuestion(questionId: ResourceId): Promise<void> {
     if (!MOCK_ENROLMENT) {
-      await apiClient.delete(`/question-bank/${questionId}`);
-      return;
+      return unsupportedApiOperation('Deleting a question from a shared question bank');
     }
     const state = readMockState();
     if (
@@ -209,18 +282,29 @@ export const assignmentService = {
     saveMockState(state);
   },
 
-  async listAssessments(courseId: number): Promise<AssessmentSummary[]> {
+  async listAssessments(courseId: ResourceId): Promise<AssessmentSummary[]> {
     if (!MOCK_ENROLMENT) {
-      return (await apiClient.get<AssessmentSummary[]>(`/courses/${courseId}/assessments`)).data;
+      const { data } = await apiClient.get<ApiAssessment[]>(
+        `/courses/${encodeURIComponent(String(courseId))}/assessments`,
+      );
+      return data.map(mapApiAssessment);
     }
     return readMockState()
       .assessments.filter((assessment) => assessment.courseId === courseId)
       .map(summaryOf);
   },
 
-  async getAssessment(assessmentId: number): Promise<AssessmentPaper> {
+  async getAssessment(assessmentId: ResourceId): Promise<AssessmentPaper> {
     if (!MOCK_ENROLMENT) {
-      return (await apiClient.get<AssessmentPaper>(`/assessments/${assessmentId}`)).data;
+      const id = encodeURIComponent(String(assessmentId));
+      const { data: assessment } = await apiClient.get<ApiAssessment>(`/assessments/${id}`);
+      const { data: questions } = await apiClient.get<ApiAssessmentQuestion[]>(
+        `/assessments/${id}/questions`,
+      );
+      return {
+        ...mapApiAssessment(assessment),
+        questions: questions.map((question) => mapApiQuestion(question, assessment.courseId)),
+      };
     }
     const assessment = readMockState().assessments.find((item) => item.id === assessmentId);
     if (!assessment) return mockNotFound();
@@ -234,10 +318,17 @@ export const assignmentService = {
     };
   },
 
-  async createAssessment(courseId: number, request: NewAssessment): Promise<AssessmentSummary> {
+  async createAssessment(courseId: ResourceId, request: NewAssessment): Promise<AssessmentSummary> {
     if (!MOCK_ENROLMENT) {
-      return (await apiClient.post<AssessmentSummary>(`/courses/${courseId}/assessments`, request))
-        .data;
+      const { data } = await apiClient.post<ApiAssessment>(
+        `/courses/${encodeURIComponent(String(courseId))}/assessments`,
+        {
+          title: request.title,
+          attemptLimit: request.attemptLimit,
+          questionIds: request.questionIds.map(String),
+        },
+      );
+      return mapApiAssessment(data);
     }
     const state = readMockState();
     const questions = request.questionIds.map((id) => {
@@ -259,25 +350,72 @@ export const assignmentService = {
     return summaryOf(assessment);
   },
 
-  async publishAssessment(assessmentId: number): Promise<AssessmentSummary> {
+  async addQuestionToAssessment(
+    assessmentId: ResourceId,
+    question: NewQuestion,
+  ): Promise<Question> {
     if (!MOCK_ENROLMENT) {
-      return (await apiClient.patch<AssessmentSummary>(`/assessments/${assessmentId}/publish`))
-        .data;
+      const { data } = await apiClient.post<ApiQuestion>(
+        `/assessments/${encodeURIComponent(String(assessmentId))}/questions`,
+        {
+          prompt: question.prompt,
+          options: [question.optionA, question.optionB, question.optionC, question.optionD],
+          correctAnswers: [['A', 'B', 'C', 'D'].indexOf(question.correctOption)],
+          type: 'SINGLE_CHOICE',
+        },
+      );
+      const assessment = await apiClient.get<ApiAssessment>(
+        `/assessments/${encodeURIComponent(String(assessmentId))}`,
+      );
+      return mapApiQuestion(data, assessment.data.courseId);
+    }
+    const state = readMockState();
+    const assessment = state.assessments.find((item) => item.id === assessmentId);
+    if (!assessment) return mockNotFound();
+    const created: Question = {
+      ...question,
+      id: nextId(state.questions.map((item) => item.id)),
+      courseId: assessment.courseId,
+      options: [question.optionA, question.optionB, question.optionC, question.optionD],
+    };
+    assessment.questions.push(created);
+    state.questions.push(created);
+    saveMockState(state);
+    return created;
+  },
+
+  async approveAssessmentQuestion(assessmentId: ResourceId, questionId: ResourceId): Promise<void> {
+    if (!MOCK_ENROLMENT) {
+      await apiClient.patch(
+        `/assessments/${encodeURIComponent(String(assessmentId))}/questions/${encodeURIComponent(String(questionId))}/approve`,
+      );
+      return;
+    }
+    const assessment = readMockState().assessments.find((item) => item.id === assessmentId);
+    if (!assessment?.questions.some((question) => question.id === questionId))
+      return mockNotFound();
+  },
+
+  async publishAssessment(assessmentId: ResourceId): Promise<AssessmentSummary> {
+    if (!MOCK_ENROLMENT) {
+      const { data } = await apiClient.patch<ApiAssessment>(
+        `/assessments/${encodeURIComponent(String(assessmentId))}/publish`,
+      );
+      return mapApiAssessment(data);
     }
     return changeMockAssessmentStatus(assessmentId, 'PUBLISHED');
   },
 
-  async archiveAssessment(assessmentId: number): Promise<AssessmentSummary> {
+  async archiveAssessment(assessmentId: ResourceId): Promise<AssessmentSummary> {
     if (!MOCK_ENROLMENT) {
-      return (await apiClient.post<AssessmentSummary>(`/assessments/${assessmentId}/archive`)).data;
+      return unsupportedApiOperation('Archiving an assessment');
     }
     return changeMockAssessmentStatus(assessmentId, 'ARCHIVED');
   },
 
-  async deleteDraft(assessmentId: number): Promise<void> {
+  async deleteDraft(assessmentId: ResourceId): Promise<void> {
     if (!MOCK_ENROLMENT) {
-      await apiClient.delete(`/assessments/${assessmentId}`);
-      return;
+      return unsupportedApiOperation('Deleting a draft assessment');
     }
     const state = readMockState();
     const assessment = state.assessments.find((item) => item.id === assessmentId);
@@ -288,14 +426,22 @@ export const assignmentService = {
   },
 
   async submitAttempt(
-    assessmentId: number,
+    assessmentId: ResourceId,
     answers: AttemptAnswer[],
     learnerId: string,
   ): Promise<AttemptResult> {
     if (!MOCK_ENROLMENT) {
-      return (
-        await apiClient.post<AttemptResult>(`/assessments/${assessmentId}/attempts`, { answers })
-      ).data;
+      const request = {
+        answers: answers.map((answer) => ({
+          questionId: String(answer.questionId),
+          selectedOptions: [['A', 'B', 'C', 'D'].indexOf(answer.selectedOption)],
+        })),
+      };
+      const { data } = await apiClient.post<ApiAttempt>(
+        `/assessments/${encodeURIComponent(String(assessmentId))}/attempts`,
+        request,
+      );
+      return mapApiAttempt(data);
     }
     const state = readMockState();
     const assessment = state.assessments.find((item) => item.id === assessmentId);
@@ -354,19 +500,21 @@ export const assignmentService = {
     return created;
   },
 
-  async listMyAttempts(assessmentId: number, learnerId: string): Promise<AttemptResult[]> {
+  async listMyAttempts(assessmentId: ResourceId, learnerId: string): Promise<AttemptResult[]> {
     if (!MOCK_ENROLMENT) {
-      return (await apiClient.get<AttemptResult[]>(`/assessments/${assessmentId}/attempts`)).data;
+      const { data } = await apiClient.get<ApiAttempt[]>(
+        `/assessments/${encodeURIComponent(String(assessmentId))}/attempts`,
+      );
+      return data.map(mapApiAttempt);
     }
     return readMockState().attempts.filter(
       (attempt) => attempt.assessmentId === assessmentId && attempt.learnerId === learnerId,
     );
   },
 
-  async listTrainerResults(assessmentId: number): Promise<TrainerAttemptResult[]> {
+  async listTrainerResults(assessmentId: ResourceId): Promise<TrainerAttemptResult[]> {
     if (!MOCK_ENROLMENT) {
-      return (await apiClient.get<TrainerAttemptResult[]>(`/assessments/${assessmentId}/results`))
-        .data;
+      return unsupportedApiOperation('Listing trainer assessment results');
     }
     return readMockState()
       .attempts.filter((attempt) => attempt.assessmentId === assessmentId)
@@ -390,7 +538,7 @@ function summaryOf(assessment: AssessmentPaper): AssessmentSummary {
 }
 
 function changeMockAssessmentStatus(
-  assessmentId: number,
+  assessmentId: ResourceId,
   status: AssessmentStatus,
 ): AssessmentSummary {
   const state = readMockState();

@@ -1,6 +1,7 @@
 package com.syskan.lms.enrolment.application;
 
 import com.syskan.lms.enrolment.api.dto.AssessmentRequest;
+import com.syskan.lms.enrolment.api.dto.AssessmentQuestionResponse;
 import com.syskan.lms.enrolment.api.dto.AssessmentResponse;
 import com.syskan.lms.enrolment.api.dto.AttemptRequest;
 import com.syskan.lms.enrolment.api.dto.AttemptResponse;
@@ -27,16 +28,20 @@ public class AssessmentService {
     private final JdbcTemplate jdbc;
     private final JsonMapper json;
     private final OutboxWriter outbox;
+    private final CourseOwnershipClient courseOwnership;
 
-    public AssessmentService(JdbcTemplate jdbc, JsonMapper json, OutboxWriter outbox) {
+    public AssessmentService(JdbcTemplate jdbc, JsonMapper json, OutboxWriter outbox,
+            CourseOwnershipClient courseOwnership) {
         this.jdbc = jdbc;
         this.json = json;
         this.outbox = outbox;
+        this.courseOwnership = courseOwnership;
     }
 
     @Transactional
     public AssessmentResponse create(UUID courseId, AssessmentRequest request,
             JwtAuthenticationToken caller) {
+        courseOwnership.requireOwner(courseId, caller);
         UUID assessmentId = UUID.randomUUID();
         int passMark = request.passMark() == null ? 75 : request.passMark();
         int attemptLimit = request.attemptLimit() == null ? 1 : request.attemptLimit();
@@ -53,22 +58,39 @@ public class AssessmentService {
                 if (linked == 0) throw new ConflictException("A selected question is not available");
             }
         }
-        return get(assessmentId);
+        return getRaw(assessmentId);
     }
 
     @Transactional(readOnly = true)
-    public List<AssessmentResponse> list(UUID courseId) {
+    public List<AssessmentResponse> list(UUID courseId, JwtAuthenticationToken caller) {
+        boolean learner = CourseOwnershipClient.hasRole(caller, "ROLE_LEARNER");
+        if (CourseOwnershipClient.hasRole(caller, "ROLE_TRAINER")) {
+            courseOwnership.requireOwner(courseId, caller);
+        }
+        String visibility = learner ? " AND status = 'PUBLISHED'" : "";
         return jdbc.query("""
-                SELECT id, course_id, title, status, pass_mark, created_at, published_at
-                FROM assessments WHERE course_id = ? ORDER BY created_at DESC
-                """, (row, index) -> assessment(row), courseId);
+                SELECT id, course_id, title, status, pass_mark, attempt_limit, created_at, published_at
+                FROM assessments WHERE course_id = ?
+                """ + visibility + " ORDER BY created_at DESC",
+                (row, index) -> assessment(row), courseId);
     }
 
     @Transactional(readOnly = true)
-    public AssessmentResponse get(UUID assessmentId) {
+    public AssessmentResponse get(UUID assessmentId, JwtAuthenticationToken caller) {
+        AssessmentResponse assessment = getRaw(assessmentId);
+        if (CourseOwnershipClient.hasRole(caller, "ROLE_TRAINER")) {
+            courseOwnership.requireOwner(assessment.courseId(), caller);
+        } else if (CourseOwnershipClient.hasRole(caller, "ROLE_LEARNER")
+                && !"PUBLISHED".equals(assessment.status())) {
+            throw new NotFoundException("Assessment not found");
+        }
+        return assessment;
+    }
+
+    private AssessmentResponse getRaw(UUID assessmentId) {
         try {
             return jdbc.queryForObject("""
-                    SELECT id, course_id, title, status, pass_mark, created_at, published_at
+                    SELECT id, course_id, title, status, pass_mark, attempt_limit, created_at, published_at
                     FROM assessments WHERE id = ?
                     """, (row, index) -> assessment(row), assessmentId);
         } catch (EmptyResultDataAccessException ex) {
@@ -77,70 +99,86 @@ public class AssessmentService {
     }
 
     @Transactional
-    public QuestionResponse addQuestion(UUID assessmentId, QuestionRequest request) {
-            AssessmentResponse assessment = get(assessmentId);
-            if (!"DRAFT".equals(assessment.status())) {
-                throw new ConflictException("Questions can only be added to a draft assessment");
-            }
-            if (request.correctAnswers().isEmpty()) {
-                throw new BadRequestException("A question needs at least one correct answer");
-            }
-            for (Integer answer : request.correctAnswers()) {
-                if (answer == null || answer < 0 || answer >= request.options().size()) {
-                    throw new BadRequestException("Correct answers must refer to available options");
-                }
-            }
-            if (request.correctAnswers().stream().distinct().count() != request.correctAnswers().size()) {
-                throw new BadRequestException("Correct answers must not contain duplicates");
-            }
-            int position = jdbc.queryForObject(
-                    "SELECT coalesce(max(position), 0) + 1 FROM questions WHERE assessment_id = ?",
-                    Integer.class, assessmentId);
-            UUID questionId = UUID.randomUUID();
-            String type = request.type() == null ? "SINGLE_CHOICE" : request.type();
-            jdbc.update("""
-                    INSERT INTO questions
-                    (id, assessment_id, position, prompt, type, options, correct_answers, source, status)
-                    VALUES (?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, 'MANUAL', 'APPROVED')
-                    """, questionId, assessmentId, position, request.prompt().trim(), type,
-                    json.writeValueAsString(request.options()),
-                    json.writeValueAsString(request.correctAnswers()));
-            return new QuestionResponse(questionId, assessmentId, position, request.prompt().trim(), type,
-                    List.copyOf(request.options()), List.copyOf(request.correctAnswers()), "MANUAL", "APPROVED");
+    public QuestionResponse addQuestion(UUID assessmentId, QuestionRequest request,
+            JwtAuthenticationToken caller) {
+        AssessmentResponse assessment = getRaw(assessmentId);
+        courseOwnership.requireOwner(assessment.courseId(), caller);
+        if (!"DRAFT".equals(assessment.status())) {
+            throw new ConflictException("Questions can only be added to a draft assessment");
+        }
+        validateQuestion(request);
+        int position = jdbc.queryForObject(
+                "SELECT coalesce(max(position), 0) + 1 FROM questions WHERE assessment_id = ?",
+                Integer.class, assessmentId);
+        UUID questionId = UUID.randomUUID();
+        String type = request.type() == null ? "SINGLE_CHOICE" : request.type();
+        jdbc.update("""
+                INSERT INTO questions
+                (id, assessment_id, position, prompt, type, options, correct_answers, source, status)
+                VALUES (?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, 'MANUAL', 'APPROVED')
+                """, questionId, assessmentId, position, request.prompt().trim(), type,
+                json.writeValueAsString(request.options()),
+                json.writeValueAsString(request.correctAnswers()));
+        return new QuestionResponse(questionId, assessmentId, position, request.prompt().trim(), type,
+                List.copyOf(request.options()), List.copyOf(request.correctAnswers()), "MANUAL", "APPROVED");
     }
 
     @Transactional
-    public QuestionResponse approveQuestion(UUID assessmentId, UUID questionId) {
-            AssessmentResponse assessment = get(assessmentId);
-            if (!"DRAFT".equals(assessment.status())) {
-                throw new ConflictException("Questions can only be approved on a draft assessment");
-            }
-            int updated = jdbc.update("""
-                    UPDATE questions SET status = 'APPROVED'
-                    WHERE id = ? AND assessment_id = ? AND status = 'DRAFT'
-                    """, questionId, assessmentId);
-            if (updated == 0) {
-                throw new ConflictException("The question is not an unapproved draft");
-            }
-            return jdbc.queryForObject("""
-                    SELECT id, assessment_id, position, prompt, type, options::text, correct_answers::text,
-                           source, status
-                    FROM questions WHERE id = ? AND assessment_id = ?
-                    """, (row, index) -> new QuestionResponse(
-                            row.getObject("id", UUID.class),
-                            row.getObject("assessment_id", UUID.class),
-                            row.getInt("position"),
-                            row.getString("prompt"),
-                            row.getString("type"),
-                            json.readValue(row.getString("options"), new tools.jackson.core.type.TypeReference<List<String>>() {}),
-                            json.readValue(row.getString("correct_answers"), new tools.jackson.core.type.TypeReference<List<Integer>>() {}),
-                            row.getString("source"),
-                            row.getString("status")),
-                    questionId, assessmentId);
+    public QuestionResponse approveQuestion(UUID assessmentId, UUID questionId,
+            JwtAuthenticationToken caller) {
+        AssessmentResponse assessment = getRaw(assessmentId);
+        courseOwnership.requireOwner(assessment.courseId(), caller);
+        if (!"DRAFT".equals(assessment.status())) {
+            throw new ConflictException("Questions can only be approved on a draft assessment");
+        }
+        int updated = jdbc.update("""
+                UPDATE questions SET status = 'APPROVED'
+                WHERE id = ? AND assessment_id = ? AND status = 'DRAFT'
+                """, questionId, assessmentId);
+        if (updated == 0) {
+            throw new ConflictException("The question is not an unapproved draft");
+        }
+        return jdbc.queryForObject("""
+                SELECT id, assessment_id, position, prompt, type, options::text, correct_answers::text,
+                       source, status
+                FROM questions WHERE id = ? AND assessment_id = ?
+                """, (row, index) -> new QuestionResponse(
+                        row.getObject("id", UUID.class),
+                        row.getObject("assessment_id", UUID.class),
+                        row.getInt("position"),
+                        row.getString("prompt"),
+                        row.getString("type"),
+                        json.readValue(row.getString("options"),
+                                new tools.jackson.core.type.TypeReference<List<String>>() {}),
+                        json.readValue(row.getString("correct_answers"),
+                                new tools.jackson.core.type.TypeReference<List<Integer>>() {}),
+                        row.getString("source"),
+                        row.getString("status")),
+                questionId, assessmentId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AssessmentQuestionResponse> questions(UUID assessmentId, JwtAuthenticationToken caller) {
+        AssessmentResponse assessment = get(assessmentId, caller);
+        String visibility = "PUBLISHED".equals(assessment.status()) ? " AND status = 'APPROVED'" : "";
+        return jdbc.query("""
+                SELECT id, position, prompt, type, options::text
+                FROM questions WHERE assessment_id = ?
+                """ + visibility + " ORDER BY position",
+                (row, index) -> new AssessmentQuestionResponse(
+                        row.getObject("id", UUID.class),
+                        row.getInt("position"),
+                        row.getString("prompt"),
+                        row.getString("type"),
+                        json.readValue(row.getString("options"),
+                                new tools.jackson.core.type.TypeReference<List<String>>() {})),
+                assessmentId);
     }
 
     @Transactional
-    public AssessmentResponse publish(UUID assessmentId) {
+    public AssessmentResponse publish(UUID assessmentId, JwtAuthenticationToken caller) {
+        AssessmentResponse assessment = getRaw(assessmentId);
+        courseOwnership.requireOwner(assessment.courseId(), caller);
         int count = jdbc.queryForObject("""
                 SELECT count(*) FROM questions
                 WHERE assessment_id = ? AND status = 'APPROVED'
@@ -152,23 +190,25 @@ public class AssessmentService {
                 WHERE id = ? AND status = 'DRAFT'
                 """, assessmentId);
         if (updated == 0) throw new ConflictException("Only a draft assessment can be published");
-        return get(assessmentId);
+        return getRaw(assessmentId);
     }
 
     @Transactional
     public AttemptResponse submit(UUID assessmentId, AttemptRequest request,
             JwtAuthenticationToken caller) {
         UUID learnerId = subject(caller);
-        AssessmentResponse assessment = get(assessmentId);
+        AssessmentResponse assessment = getRaw(assessmentId);
         if (!"PUBLISHED".equals(assessment.status())) {
             throw new BadRequestException("Only published assessments accept attempts");
         }
-        if (!hasConfirmedEnrolment(learnerId, assessment.courseId())) {
+        Integer attemptLimit = jdbc.queryForObject("""
+                SELECT attempt_limit FROM assessments WHERE id = ? AND status = 'PUBLISHED' FOR UPDATE
+                """, Integer.class, assessmentId);
+        if (attemptLimit == null) throw new NotFoundException("Assessment not found");
+        UUID enrolmentId = confirmedEnrolmentId(learnerId, assessment.courseId());
+        if (enrolmentId == null) {
             throw new ForbiddenException("A confirmed enrolment is required");
         }
-        Integer attemptLimit = jdbc.queryForObject("""
-                SELECT attempt_limit FROM assessments WHERE id = ?
-                """, Integer.class, assessmentId);
         Integer prior = jdbc.queryForObject("""
                 SELECT count(*) FROM assessment_attempts
                 WHERE assessment_id = ? AND learner_id = ?
@@ -176,10 +216,15 @@ public class AssessmentService {
         if (prior >= attemptLimit) throw new ConflictException("The attempt limit has been reached");
 
         List<QuestionRow> questions = jdbc.query("""
-                SELECT id, correct_answers FROM questions
+                SELECT id, correct_answers::text, type, options::text FROM questions
                 WHERE assessment_id = ? ORDER BY position
-                """, (row, index) -> new QuestionRow(row.getObject("id", UUID.class),
-                        row.getString("correct_answers")), assessmentId);
+                """, (row, index) -> new QuestionRow(
+                        row.getObject("id", UUID.class),
+                        row.getString("correct_answers"),
+                        row.getString("type"),
+                        json.readValue(row.getString("options"),
+                                new tools.jackson.core.type.TypeReference<List<String>>() {})),
+                assessmentId);
         if (questions.isEmpty()) throw new BadRequestException("The assessment has no questions");
         if (request.answers().size() != questions.size()) {
             throw new BadRequestException("Submit exactly one answer for every question");
@@ -187,7 +232,9 @@ public class AssessmentService {
 
         Map<UUID, List<Integer>> answers = new java.util.HashMap<>();
         for (AttemptRequest.AnswerRequest answer : request.answers()) {
-            if (answer.questionId() == null || answers.put(answer.questionId(), answer.selectedOptions()) != null) {
+            if (answer.questionId() == null || answer.selectedOptions() == null
+                    || answer.selectedOptions().isEmpty()
+                    || answers.put(answer.questionId(), answer.selectedOptions()) != null) {
                 throw new BadRequestException("Submit each assessment question once");
             }
         }
@@ -197,6 +244,11 @@ public class AssessmentService {
         for (QuestionRow question : questions) {
             List<Integer> submitted = answers.remove(question.id());
             if (submitted == null) throw new BadRequestException("Submit exactly one answer for every question");
+            if (submitted.stream().anyMatch(option -> option == null || option < 0 || option >= question.options().size())
+                    || submitted.stream().distinct().count() != submitted.size()
+                    || (!"MULTI_CHOICE".equals(question.type()) && submitted.size() != 1)) {
+                throw new BadRequestException("Submitted options do not match the question");
+            }
             List<Integer> correct = json.readValue(question.correctAnswers(), new tools.jackson.core.type.TypeReference<List<Integer>>() {});
             boolean passedQuestion = submitted.size() == correct.size()
                     && new java.util.HashSet<>(submitted).equals(new java.util.HashSet<>(correct));
@@ -212,9 +264,9 @@ public class AssessmentService {
         boolean passed = maximum > 0 && score * 100 / maximum >= passMark;
         jdbc.update("""
                 INSERT INTO assessment_attempts
-                (id, assessment_id, learner_id, attempt_number, score, maximum_score, passed, answers)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb)
-                """, attemptId, assessmentId, learnerId, prior + 1, score, maximum, passed,
+                (id, assessment_id, enrolment_id, learner_id, attempt_number, score, maximum_score, passed, answers)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb)
+                """, attemptId, assessmentId, enrolmentId, learnerId, prior + 1, score, maximum, passed,
                 json.writeValueAsString(storedAnswers));
         outbox.append("AssessmentAttempt", attemptId, "AssessmentGraded", 1, learnerId.toString(),
                 Map.of("attemptId", attemptId, "assessmentId", assessmentId, "learnerId", learnerId,
@@ -226,6 +278,7 @@ public class AssessmentService {
     @Transactional(readOnly = true)
     public List<AttemptResponse> attempts(UUID assessmentId, JwtAuthenticationToken caller) {
         UUID learnerId = subject(caller);
+        get(assessmentId, caller);
         return jdbc.query("""
                 SELECT id, assessment_id, learner_id, attempt_number, score, maximum_score, passed, submitted_at
                 FROM assessment_attempts
@@ -242,17 +295,46 @@ public class AssessmentService {
                 assessmentId, learnerId);
     }
 
-    private boolean hasConfirmedEnrolment(UUID learnerId, UUID courseId) {
-        return Boolean.TRUE.equals(jdbc.queryForObject("""
-                SELECT exists(SELECT 1 FROM enrolments
-                              WHERE learner_id = ? AND course_id = ? AND status = 'CONFIRMED')
-                """, Boolean.class, learnerId, courseId));
+    private UUID confirmedEnrolmentId(UUID learnerId, UUID courseId) {
+        List<UUID> enrolments = jdbc.query("""
+                SELECT id FROM enrolments
+                WHERE learner_id = ? AND course_id = ? AND status = 'CONFIRMED'
+                ORDER BY requested_at DESC LIMIT 1
+                """, (row, index) -> row.getObject("id", UUID.class), learnerId, courseId);
+        return enrolments.isEmpty() ? null : enrolments.getFirst();
+    }
+
+    private static void validateQuestion(QuestionRequest request) {
+        if (request.options() == null || request.options().isEmpty()
+                || request.correctAnswers() == null || request.correctAnswers().isEmpty()) {
+            throw new BadRequestException("A question needs options and at least one correct answer");
+        }
+        if (request.options().stream().anyMatch(option -> option == null || option.isBlank())
+                || request.options().stream().map(option -> option.strip().toLowerCase(java.util.Locale.ROOT))
+                        .distinct().count() != request.options().size()) {
+            throw new BadRequestException("Question options must be non-blank and distinct");
+        }
+        for (Integer answer : request.correctAnswers()) {
+            if (answer == null || answer < 0 || answer >= request.options().size()) {
+                throw new BadRequestException("Correct answers must refer to available options");
+            }
+        }
+        if (request.correctAnswers().stream().distinct().count() != request.correctAnswers().size()) {
+            throw new BadRequestException("Correct answers must not contain duplicates");
+        }
+        String type = request.type() == null ? "SINGLE_CHOICE" : request.type();
+        if (("SINGLE_CHOICE".equals(type) && request.correctAnswers().size() != 1)
+                || ("TRUE_FALSE".equals(type)
+                        && (request.options().size() != 2 || request.correctAnswers().size() != 1))) {
+            throw new BadRequestException("Question answer count does not match its type");
+        }
     }
 
     private AssessmentResponse assessment(java.sql.ResultSet row) throws java.sql.SQLException {
         return new AssessmentResponse(row.getObject("id", UUID.class),
                 row.getObject("course_id", UUID.class), row.getString("title"),
                 row.getString("status"), row.getInt("pass_mark"),
+                row.getInt("attempt_limit"),
                 instant(row.getTimestamp("created_at")),
                 instant(row.getTimestamp("published_at")));
     }
@@ -265,5 +347,5 @@ public class AssessmentService {
         return UUID.fromString(caller.getToken().getSubject());
     }
 
-    private record QuestionRow(UUID id, String correctAnswers) {}
+    private record QuestionRow(UUID id, String correctAnswers, String type, List<String> options) {}
 }

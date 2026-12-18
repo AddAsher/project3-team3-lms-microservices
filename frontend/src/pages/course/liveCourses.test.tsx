@@ -46,6 +46,17 @@ const adapter = apiClient.defaults.adapter;
 let categories: string[];
 let stored: typeof course | undefined;
 let enrollment: Enrollment | undefined;
+const enrolmentId = 'd8f81a38-6948-4cf5-b85f-188cb0b0c1a6';
+
+function currentApiEnrollment(row: Enrollment) {
+  return {
+    id: String(row.id),
+    learnerId: row.learnerId,
+    courseId: '42',
+    status: row.status === 'ENROLLED' ? 'CONFIRMED' : row.status,
+    requestedAt: row.lastEnrolledAt ?? '2026-12-05T00:00:00Z',
+  };
+}
 
 function signIn(role: Role, id: string) {
   jest.mocked(useAuth).mockReturnValue({
@@ -90,6 +101,7 @@ beforeEach(() => {
   apiClient.defaults.adapter = async (config) => {
     const path = `${config.method} ${config.url}`;
     let data: unknown;
+    let responseStatus = 200;
     switch (path) {
       case 'get /courses/categories':
         data = [...categories];
@@ -145,25 +157,31 @@ beforeEach(() => {
       case 'get /enrollments':
         data = enrollment ? [enrollment, { ...enrollment, id: 24, courseId: 99 }] : [];
         break;
-      case 'post /courses/42/enrollments':
-        enrollment = {
-          id: 23,
-          courseId: 42,
-          learnerId: '00000000-0000-4000-8000-000000000008',
-          lastEnrolledAt: '2026-12-05T00:00:00Z',
-          status: 'ENROLLED',
-        };
-        data = enrollment;
+      case 'get /courses/42/enrolments/me':
+        if (!enrollment) {
+          throw createApiError(
+            404,
+            'NOT_FOUND',
+            'Enrolment not found',
+            '/courses/42/enrolments/me',
+          );
+        }
+        data = currentApiEnrollment(enrollment);
         break;
-      case 'delete /enrollments/23':
+      case 'post /courses/42/enrolments':
         enrollment = {
-          id: 23,
+          id: enrolmentId,
           courseId: 42,
           learnerId: '00000000-0000-4000-8000-000000000008',
           lastEnrolledAt: '2026-12-05T00:00:00Z',
-          status: 'UNENROLLED',
+          status: 'PENDING',
         };
-        data = enrollment;
+        data = currentApiEnrollment(enrollment);
+        responseStatus = 202;
+        break;
+      case `get /enrolments/${enrolmentId}`:
+        enrollment = { ...enrollment!, status: 'CONFIRMED' };
+        data = currentApiEnrollment(enrollment);
         break;
       case 'get /courses/42/modules':
         if (!enrollment || enrollment.status === 'UNENROLLED') {
@@ -201,7 +219,16 @@ beforeEach(() => {
         };
         break;
       case 'get /courses/42/assessments':
-        data = [{ id: 11, title: 'Java basics quiz', description: 'One question' }];
+        data = [
+          {
+            id: 11,
+            courseId: '42',
+            title: 'Java basics quiz',
+            status: 'PUBLISHED',
+            passMark: 75,
+            attemptLimit: 1,
+          },
+        ];
         break;
       case 'get /assessments/11/attempts':
         data = [];
@@ -209,29 +236,43 @@ beforeEach(() => {
       case 'get /assessments/11':
         data = {
           id: 11,
+          courseId: '42',
           title: 'Java basics quiz',
-          questions: [
-            {
-              id: 12,
-              prompt: 'What is Java?',
-              optionA: 'A language',
-              optionB: 'A browser',
-              optionC: 'A folder',
-              optionD: 'An image',
-            },
-          ],
+          status: 'PUBLISHED',
+          passMark: 75,
+          attemptLimit: 1,
         };
+        break;
+      case 'get /assessments/11/questions':
+        data = [
+          {
+            id: 12,
+            position: 1,
+            prompt: 'What is Java?',
+            type: 'SINGLE_CHOICE',
+            options: ['A language', 'A browser', 'A folder', 'An image'],
+          },
+        ];
         break;
       case 'post /assessments/11/attempts':
         expect(JSON.parse(config.data)).toEqual({
-          answers: [{ questionId: 12, selectedOption: 'A' }],
+          answers: [{ questionId: '12', selectedOptions: [0] }],
         });
-        data = { scorePoints: 1, maximumPoints: 1 };
+        data = {
+          id: 'f8a71a38-6948-4cf5-b85f-188cb0b0c1a8',
+          assessmentId: '11',
+          learnerId: '00000000-0000-4000-8000-000000000008',
+          attemptNumber: 1,
+          score: 1,
+          maximumScore: 1,
+          passed: true,
+          submittedAt: '2026-12-05T00:00:00Z',
+        };
         break;
       default:
         throw new Error(`Unexpected request ${path}`);
     }
-    return { data, status: 200, statusText: 'OK', headers: {}, config };
+    return { data, status: responseStatus, statusText: 'OK', headers: {}, config };
   };
 });
 
@@ -248,7 +289,10 @@ test('learner enrolls from the catalogue details and can complete a lesson and a
   expect(await screen.findByText('Enrol in this course to see its lessons.')).toBeVisible();
   await userEvent.click(await screen.findByRole('button', { name: 'Enroll in course' }));
   await userEvent.click(screen.getByRole('button', { name: 'Confirm enrollment' }));
-  expect(enrollment).toMatchObject({ courseId: 42, status: 'ENROLLED' });
+  expect(
+    await screen.findByRole('link', { name: 'Access course' }, { timeout: 5000 }),
+  ).toBeVisible();
+  expect(enrollment).toMatchObject({ courseId: 42, status: 'CONFIRMED' });
   expect(await screen.findByText('First lesson')).toBeVisible();
   expect(screen.getByRole('link', { name: 'Start learning: Mobile Java' })).toBeVisible();
   await userEvent.click(await screen.findByRole('link', { name: 'Access course' }));
@@ -261,7 +305,7 @@ test('learner enrolls from the catalogue details and can complete a lesson and a
   expect(await screen.findByText('Score: 1 / 1')).toBeVisible();
 });
 
-test('learner can unenroll and is then blocked from the live learning page', async () => {
+test('learner sees confirmed status but no unsupported unenrolment action', async () => {
   signIn('LEARNER', '00000000-0000-4000-8000-000000000008');
   stored = { ...course, status: 'PUBLISHED' };
   enrollment = {
@@ -273,17 +317,15 @@ test('learner can unenroll and is then blocked from the live learning page', asy
   };
   const page = open('/courses/42');
   expect(await screen.findByText('First lesson')).toBeVisible();
-  await userEvent.click(await screen.findByRole('button', { name: 'Unenroll' }));
-  expect(await screen.findByRole('button', { name: 'Enroll again' })).toBeVisible();
-  expect(await screen.findByText('Enrol in this course to see its lessons.')).toBeVisible();
-  expect(screen.queryByText('First lesson')).not.toBeInTheDocument();
+  expect(await screen.findByRole('link', { name: 'Access course' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Unenroll' })).not.toBeInTheDocument();
   page.unmount();
 
   open('/courses/42/learn');
-  expect(await screen.findByRole('heading', { name: 'Enrolment required' })).toBeVisible();
+  expect(await screen.findByRole('heading', { name: 'First lesson' })).toBeVisible();
 });
 
-test('the enrollment page links to the actual enrolled course', async () => {
+test('the enrollment page explains that the backend has no personal list endpoint', async () => {
   signIn('LEARNER', '00000000-0000-4000-8000-000000000008');
   stored = { ...course, status: 'PUBLISHED' };
   enrollment = {
@@ -294,13 +336,13 @@ test('the enrollment page links to the actual enrolled course', async () => {
     status: 'ENROLLED',
   };
   open('/enrollments');
-  expect(await screen.findByRole('link', { name: 'Access Mobile Java' })).toHaveAttribute(
-    'href',
-    '/courses/42/learn',
+  expect(await screen.findByRole('note')).toHaveTextContent(
+    'does not yet provide a personal enrolment list',
   );
+  expect(screen.queryByRole('link', { name: 'Access Mobile Java' })).not.toBeInTheDocument();
 });
 
-test('an archived course enrollment does not block assessments for published courses', async () => {
+test('the assignments page explains that the backend has no personal enrolment list', async () => {
   signIn('LEARNER', '00000000-0000-4000-8000-000000000008');
   stored = { ...course, status: 'PUBLISHED' };
   enrollment = {
@@ -311,7 +353,10 @@ test('an archived course enrollment does not block assessments for published cou
     status: 'ENROLLED',
   };
   open('/assignments');
-  expect(await screen.findByText('Java basics quiz')).toBeVisible();
+  expect(
+    await screen.findByText(/backend does not yet provide a personal enrolment list/),
+  ).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Browse courses' })).toBeVisible();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 

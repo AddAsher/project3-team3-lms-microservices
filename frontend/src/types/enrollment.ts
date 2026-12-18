@@ -1,9 +1,11 @@
-export type EnrollmentStatus = 'ENROLLED' | 'UNENROLLED' | 'COMPLETED';
+export type EnrollmentStatus =
+  'PENDING' | 'CONFIRMED' | 'REJECTED' | 'COMPLETED' | 'ENROLLED' | 'UNENROLLED';
 
 export interface Enrollment {
-  id: number;
+  id: number | string;
   learnerId: string;
-  courseId: number;
+  courseId: number | string;
   status: EnrollmentStatus;
-  lastEnrolledAt: string;
+  lastEnrolledAt?: string;
+  rejectionReason?: string | null;
 }
