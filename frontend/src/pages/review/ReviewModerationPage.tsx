@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Alert, Badge, Button, Label } from '../../components/atoms';
-import { isApiError } from '../../services/apiError';
+import { isApiError } from '../../api/errors';
 import { reviewService } from '../../services/reviewService';
 import type { ReviewItem } from '../../services/reviewService';
 

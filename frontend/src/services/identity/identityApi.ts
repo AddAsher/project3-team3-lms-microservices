@@ -1,18 +1,15 @@
 /*
- * identityApi — the real identity backend, through the shared apiClient (base URL from
- * VITE_API_BASE_URL, Bearer token from tokenStorage). Used when VITE_USE_MOCK_API=false.
+ * identityApi — identity-service through the gateway (apiClient: base URL, Bearer token, errors as
+ * ApiError, 401 refresh/retry/logout). Used when VITE_MOCK_IDENTITY is not 'true'.
  *
  * - Inputs are normalised like the mock does (trimmed names, trimmed lower-case emails; passwords
- *   are sent exactly as typed) and only the fields the backend expects are sent.
- * - Responses are the backend's JSON as-is: UserResponse = User, PageResponse<UserResponse> =
- *   PageResponse<User> (field for field, checked against the running API).
- * - Errors are not handled here: apiClient's response interceptor rejects with an ApiError
- *   (toApiError) and handles a 401 on any non-auth request (logout, "session expired").
- * - Nothing here reads or depends on the token's format; storing it is AuthContext's job.
+ *   are sent exactly as typed) and only the fields identity-service expects are sent.
+ * - Responses are identity-service's JSON as-is (UserResponse = User, LoginResponse).
+ * - Errors are not handled here: apiClient rejects with an ApiError and the pages show it.
  */
+import { apiClient } from '../../api/client';
 import type { PageResponse } from '../../types/api';
-import type { Role, User } from '../../types/auth';
-import { apiClient } from '../apiClient';
+import type { Role, User, UserStatus } from '../../types/auth';
 import type {
   ChangePasswordRequest,
   IdentityImplementation,
@@ -24,15 +21,15 @@ import type {
 
 const normalizeEmail = (email: string) => email.trim().toLowerCase();
 
-/** Query parameters for GET /users: empty search and unset filters are left out. */
-function listParams({ page, size, search, role, active }: ListUsersParams) {
+/** Query parameters for GET /admin/users: empty search and unset filters are left out. */
+function listParams({ page, size, search, role, status }: ListUsersParams) {
   const term = search?.trim();
   return {
     page,
     size,
     ...(term && { search: term }),
     ...(role && { role }),
-    ...(active !== undefined && { active }),
+    ...(status && { status }),
   };
 }
 
@@ -45,6 +42,18 @@ export const identityApi: IdentityImplementation = {
     return data;
   },
 
+  /** Rotates the refresh token: the one sent stops working. */
+  async refresh(refreshToken: string): Promise<LoginResponse> {
+    const { data } = await apiClient.post<LoginResponse>('/auth/refresh', { refreshToken });
+    return data;
+  },
+
+  /** 204, also for an unknown token. */
+  async logout(refreshToken: string): Promise<void> {
+    await apiClient.post('/auth/logout', { refreshToken });
+  },
+
+  /** 201 with the new user (an active LEARNER). No tokens: the caller logs in next. */
   async register({ firstName, lastName, email, password }: RegisterRequest): Promise<User> {
     const { data } = await apiClient.post<User>('/auth/register', {
       firstName: firstName.trim(),
@@ -60,39 +69,38 @@ export const identityApi: IdentityImplementation = {
     return data;
   },
 
-  async updateProfile(id: number, { firstName, lastName }: UpdateProfileRequest): Promise<User> {
-    const { data } = await apiClient.put<User>(`/users/${id}`, {
+  async updateProfile({ firstName, lastName }: UpdateProfileRequest): Promise<User> {
+    const { data } = await apiClient.patch<User>('/users/me', {
       firstName: firstName.trim(),
       lastName: lastName.trim(),
     });
     return data;
   },
 
-  /** 204 No Content on success. */
-  async changePassword(
-    id: number,
-    { currentPassword, newPassword }: ChangePasswordRequest,
-  ): Promise<void> {
-    await apiClient.put(`/users/${id}/password`, { currentPassword, newPassword });
+  /** 204. identity-service signs out the caller's other sessions, not this one. */
+  async changePassword({ currentPassword, newPassword }: ChangePasswordRequest): Promise<void> {
+    await apiClient.put('/users/me/password', { currentPassword, newPassword });
   },
 
   async listUsers(params: ListUsersParams): Promise<PageResponse<User>> {
-    const { data } = await apiClient.get<PageResponse<User>>('/users', {
+    const { data } = await apiClient.get<PageResponse<User>>('/admin/users', {
       params: listParams(params),
     });
     return data;
   },
 
-  async updateUserRole(id: number, role: Role): Promise<User> {
-    const { data } = await apiClient.put<User>(`/users/${id}/role`, { role });
+  /** Replaces the whole role set (never empty). */
+  async updateUserRoles(id: string, roles: Role[]): Promise<User> {
+    const { data } = await apiClient.patch<User>(`/admin/users/${encodeURIComponent(id)}/roles`, {
+      roles,
+    });
     return data;
   },
 
-  /** Deactivate = DELETE (soft delete), activate = PUT .../activate; both return the updated user. */
-  async setUserActive(id: number, active: boolean): Promise<User> {
-    const { data } = active
-      ? await apiClient.put<User>(`/users/${id}/activate`)
-      : await apiClient.delete<User>(`/users/${id}`);
+  async setUserStatus(id: string, status: UserStatus): Promise<User> {
+    const { data } = await apiClient.patch<User>(`/admin/users/${encodeURIComponent(id)}/status`, {
+      status,
+    });
     return data;
   },
 };

@@ -4,7 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { getPublishedCourseById } from '../../services/courseCatalogue';
 import { enrollmentService } from '../../services/enrollmentService';
 import { liveCourseService } from '../../services/liveCourseService';
-import { USE_MOCK_API } from '../../services/env';
+import { MOCK_COURSE } from '../../services/env';
 import type { Course } from '../../mocks/mockCourses';
 import type { Enrollment } from '../../types/enrollment';
 import './EnrollmentsPage.css';
@@ -38,7 +38,7 @@ export default function EnrollmentsPage() {
         Promise.all(
           enrollments.map(async (enrollment) => {
             try {
-              const course = USE_MOCK_API
+              const course = MOCK_COURSE
                 ? (getPublishedCourseById(enrollment.courseId) ?? null)
                 : await liveCourseService.published(enrollment.courseId);
               return { ...enrollment, course };

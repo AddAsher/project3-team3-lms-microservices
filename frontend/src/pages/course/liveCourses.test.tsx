@@ -2,9 +2,10 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { createApiError } from '../../services/apiError';
-import { apiClient } from '../../services/apiClient';
+import { createApiError } from '../../api/errors';
+import { apiClient } from '../../api/client';
 import type { Role } from '../../types/auth';
+import { makeUser } from '../../test-utils/session';
 import {
   CourseDetailsRoute,
   CreateCourseRoute,
@@ -18,9 +19,14 @@ import AssignmentsPage from '../assignments/AssignmentsPage';
 import type { Enrollment } from '../../types/enrollment';
 
 jest.mock('../../services/env', () => ({
-  API_BASE_URL: 'http://localhost:8080/api/v1',
+  API_BASE_URL: 'http://localhost:8080',
   IS_DEV: false,
-  USE_MOCK_API: false,
+  MOCK_IDENTITY: false,
+  MOCK_COURSE: false,
+  MOCK_CONTENT: false,
+  MOCK_ENROLMENT: false,
+  MOCK_REVIEW: false,
+  MOCK_NOTIFICATION: false,
 }));
 jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
 
@@ -32,7 +38,7 @@ const course = {
   description: 'A practical course',
   objectives: 'Write Java',
   prerequisites: 'None',
-  trainerId: 3,
+  trainerId: '00000000-0000-4000-8000-000000000003',
   trainerName: 'Marcus Okafor',
   status: 'DRAFT',
 };
@@ -41,9 +47,15 @@ let categories: string[];
 let stored: typeof course | undefined;
 let enrollment: Enrollment | undefined;
 
-function signIn(role: Role, id: number) {
+function signIn(role: Role, id: string) {
   jest.mocked(useAuth).mockReturnValue({
-    user: { id, role, firstName: 'Demo', lastName: 'User', email: 'demo@lms.test', isActive: true },
+    user: makeUser({
+      id,
+      roles: [role],
+      firstName: 'Demo',
+      lastName: 'User',
+      email: 'demo@lms.test',
+    }),
     isAuthenticated: true,
     login: jest.fn(),
     logout: jest.fn(),
@@ -91,13 +103,25 @@ beforeEach(() => {
       case 'get /courses/managed':
         data = stored ? [stored] : [];
         break;
-      case 'get /users':
+      case 'get /admin/users':
         data = {
           totalPages: 2,
           content:
             config.params.page === 0
-              ? [{ id: 3, firstName: 'Marcus', lastName: 'Okafor' }]
-              : [{ id: 4, firstName: 'Sofia', lastName: 'Rossi' }],
+              ? [
+                  {
+                    id: '00000000-0000-4000-8000-000000000003',
+                    firstName: 'Marcus',
+                    lastName: 'Okafor',
+                  },
+                ]
+              : [
+                  {
+                    id: '00000000-0000-4000-8000-000000000004',
+                    firstName: 'Sofia',
+                    lastName: 'Rossi',
+                  },
+                ],
         };
         break;
       case 'post /courses':
@@ -125,7 +149,7 @@ beforeEach(() => {
         enrollment = {
           id: 23,
           courseId: 42,
-          learnerId: 8,
+          learnerId: '00000000-0000-4000-8000-000000000008',
           lastEnrolledAt: '2026-12-05T00:00:00Z',
           status: 'ENROLLED',
         };
@@ -135,7 +159,7 @@ beforeEach(() => {
         enrollment = {
           id: 23,
           courseId: 42,
-          learnerId: 8,
+          learnerId: '00000000-0000-4000-8000-000000000008',
           lastEnrolledAt: '2026-12-05T00:00:00Z',
           status: 'UNENROLLED',
         };
@@ -170,7 +194,11 @@ beforeEach(() => {
         break;
       case 'put /lessons/10/progress':
         expect(JSON.parse(config.data)).toEqual({ status: 'COMPLETED' });
-        data = { learnerId: 8, lessonId: 10, status: 'COMPLETED' };
+        data = {
+          learnerId: '00000000-0000-4000-8000-000000000008',
+          lessonId: 10,
+          status: 'COMPLETED',
+        };
         break;
       case 'get /courses/42/assessments':
         data = [{ id: 11, title: 'Java basics quiz', description: 'One question' }];
@@ -213,7 +241,7 @@ afterEach(() => {
 });
 
 test('learner enrolls from the catalogue details and can complete a lesson and an assessment', async () => {
-  signIn('LEARNER', 8);
+  signIn('LEARNER', '00000000-0000-4000-8000-000000000008');
   stored = { ...course, status: 'PUBLISHED' };
   open('/courses/42');
 
@@ -234,12 +262,12 @@ test('learner enrolls from the catalogue details and can complete a lesson and a
 });
 
 test('learner can unenroll and is then blocked from the live learning page', async () => {
-  signIn('LEARNER', 8);
+  signIn('LEARNER', '00000000-0000-4000-8000-000000000008');
   stored = { ...course, status: 'PUBLISHED' };
   enrollment = {
     id: 23,
     courseId: 42,
-    learnerId: 8,
+    learnerId: '00000000-0000-4000-8000-000000000008',
     lastEnrolledAt: '2026-12-05T00:00:00Z',
     status: 'ENROLLED',
   };
@@ -256,12 +284,12 @@ test('learner can unenroll and is then blocked from the live learning page', asy
 });
 
 test('the enrollment page links to the actual enrolled course', async () => {
-  signIn('LEARNER', 8);
+  signIn('LEARNER', '00000000-0000-4000-8000-000000000008');
   stored = { ...course, status: 'PUBLISHED' };
   enrollment = {
     id: 23,
     courseId: 42,
-    learnerId: 8,
+    learnerId: '00000000-0000-4000-8000-000000000008',
     lastEnrolledAt: '2026-12-05T00:00:00Z',
     status: 'ENROLLED',
   };
@@ -273,12 +301,12 @@ test('the enrollment page links to the actual enrolled course', async () => {
 });
 
 test('an archived course enrollment does not block assessments for published courses', async () => {
-  signIn('LEARNER', 8);
+  signIn('LEARNER', '00000000-0000-4000-8000-000000000008');
   stored = { ...course, status: 'PUBLISHED' };
   enrollment = {
     id: 23,
     courseId: 42,
-    learnerId: 8,
+    learnerId: '00000000-0000-4000-8000-000000000008',
     lastEnrolledAt: '2026-12-05T00:00:00Z',
     status: 'ENROLLED',
   };
@@ -288,14 +316,14 @@ test('an archived course enrollment does not block assessments for published cou
 });
 
 test('admin adds a category, trainer publishes a course in it, and learner can find it', async () => {
-  signIn('ADMIN', 1);
+  signIn('ADMIN', '00000000-0000-4000-8000-000000000001');
   const admin = open('/trainer/courses');
   await userEvent.type(screen.getByLabelText('Category name'), 'Mobile Development');
   await userEvent.click(screen.getByRole('button', { name: 'Add Category' }));
   expect(await screen.findByText('Category “Mobile Development” added.')).toBeVisible();
   admin.unmount();
 
-  signIn('TRAINER', 3);
+  signIn('TRAINER', '00000000-0000-4000-8000-000000000003');
   const trainer = open('/courses/create');
   await screen.findByRole('option', { name: 'Mobile Development' });
   await userEvent.type(screen.getByLabelText('Course Title *'), 'Mobile Java');
@@ -309,12 +337,12 @@ test('admin adds a category, trainer publishes a course in it, and learner can f
   expect(await screen.findByText('Course publish action completed.')).toBeVisible();
   expect(stored).toMatchObject({
     category: 'Mobile Development',
-    trainerId: 3,
+    trainerId: '00000000-0000-4000-8000-000000000003',
     status: 'PUBLISHED',
   });
   trainer.unmount();
 
-  signIn('LEARNER', 8);
+  signIn('LEARNER', '00000000-0000-4000-8000-000000000008');
   open('/courses');
   await screen.findByRole('option', { name: 'Mobile Development' });
   await userEvent.selectOptions(screen.getByLabelText('Category'), 'Mobile Development');
@@ -323,7 +351,7 @@ test('admin adds a category, trainer publishes a course in it, and learner can f
 });
 
 test('trainer loads a stored draft by URL, edits it, and returns to course management', async () => {
-  signIn('TRAINER', 3);
+  signIn('TRAINER', '00000000-0000-4000-8000-000000000003');
   stored = { ...course };
   open('/trainer/courses/42/edit');
   const title = await screen.findByLabelText('Course Title *');
@@ -336,26 +364,29 @@ test('trainer loads a stored draft by URL, edits it, and returns to course manag
 });
 
 test('admin can reassign a draft to a trainer from the next directory page', async () => {
-  signIn('ADMIN', 1);
+  signIn('ADMIN', '00000000-0000-4000-8000-000000000001');
   stored = { ...course };
   open('/trainer/courses/42/edit');
 
   const trainer = await screen.findByLabelText('Assigned Trainer');
-  expect(trainer).toHaveValue('3');
+  expect(trainer).toHaveValue('00000000-0000-4000-8000-000000000003');
   await screen.findByRole('option', { name: 'Sofia Rossi' });
-  await userEvent.selectOptions(trainer, '4');
+  await userEvent.selectOptions(trainer, '00000000-0000-4000-8000-000000000004');
   await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
 
   expect(await screen.findByRole('heading', { name: course.title })).toBeVisible();
-  expect(stored).toMatchObject({ trainerId: 4, status: 'DRAFT' });
+  expect(stored).toMatchObject({
+    trainerId: '00000000-0000-4000-8000-000000000004',
+    status: 'DRAFT',
+  });
 });
 
 test('admin sees that the active trainer directory failed to load', async () => {
-  signIn('ADMIN', 1);
+  signIn('ADMIN', '00000000-0000-4000-8000-000000000001');
   stored = { ...course };
   const respond = apiClient.defaults.adapter as import('axios').AxiosAdapter;
   apiClient.defaults.adapter = (config) =>
-    config.url === '/users' ? Promise.reject(new Error('offline')) : respond(config);
+    config.url === '/admin/users' ? Promise.reject(new Error('offline')) : respond(config);
 
   open('/trainer/courses/42/edit');
   expect(await screen.findByRole('alert')).toHaveTextContent('Active trainers could not be loaded');
@@ -363,7 +394,7 @@ test('admin sees that the active trainer directory failed to load', async () => 
 });
 
 test('trainer sees an error if the managed course list cannot load', async () => {
-  signIn('TRAINER', 3);
+  signIn('TRAINER', '00000000-0000-4000-8000-000000000003');
   apiClient.defaults.adapter = async () => {
     throw new Error('offline');
   };
@@ -372,7 +403,7 @@ test('trainer sees an error if the managed course list cannot load', async () =>
 });
 
 test('learner can return to the catalogue if the course was archived', async () => {
-  signIn('LEARNER', 8);
+  signIn('LEARNER', '00000000-0000-4000-8000-000000000008');
   const respond = apiClient.defaults.adapter as import('axios').AxiosAdapter;
   apiClient.defaults.adapter = (config) =>
     config.url === '/courses/42' ? Promise.reject(new Error('not found')) : respond(config);
@@ -384,7 +415,7 @@ test('learner can return to the catalogue if the course was archived', async () 
 });
 
 test('catalogue stays available if categories fail to load', async () => {
-  signIn('LEARNER', 8);
+  signIn('LEARNER', '00000000-0000-4000-8000-000000000008');
   stored = { ...course, status: 'PUBLISHED' };
   const respond = apiClient.defaults.adapter as import('axios').AxiosAdapter;
   apiClient.defaults.adapter = (config) =>
@@ -396,7 +427,7 @@ test('catalogue stays available if categories fail to load', async () => {
 });
 
 test('admin can retry a failed category submission without retyping the name', async () => {
-  signIn('ADMIN', 1);
+  signIn('ADMIN', '00000000-0000-4000-8000-000000000001');
   const respond = apiClient.defaults.adapter as import('axios').AxiosAdapter;
   apiClient.defaults.adapter = (config) =>
     config.method === 'post' ? Promise.reject(new Error('offline')) : respond(config);
@@ -415,7 +446,7 @@ test('admin can retry a failed category submission without retyping the name', a
 });
 
 test('course manager reports a failed list request', async () => {
-  signIn('TRAINER', 3);
+  signIn('TRAINER', '00000000-0000-4000-8000-000000000003');
   apiClient.defaults.adapter = async () => {
     throw new Error('offline');
   };

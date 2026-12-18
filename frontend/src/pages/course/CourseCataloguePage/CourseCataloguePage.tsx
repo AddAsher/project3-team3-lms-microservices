@@ -6,27 +6,26 @@ import '../../../styles/components.css';
 import { useCourseCategories } from '../useCourseCategories';
 import { getPublishedCourses } from '../../../services/courseCatalogue';
 import { liveCourseService } from '../../../services/liveCourseService';
-import { USE_MOCK_API } from '../../../services/env';
+import { MOCK_COURSE } from '../../../services/env';
 import { enrollmentService } from '../../../services/enrollmentService';
 import type { EnrollmentStatus } from '../../../types/enrollment';
 
 type CourseCatalogueProps = {
   onViewDetails: (course: Course) => void;
-  learnerId?: number;
+  learnerId?: string;
 };
 
-export default function CourseCataloguePage({
-  onViewDetails,
-  learnerId,
-}: CourseCatalogueProps) {
+export default function CourseCataloguePage({ onViewDetails, learnerId }: CourseCatalogueProps) {
   const { categories: courseCategories, categoriesFailed } = useCourseCategories();
   const [publishedCourses, setPublishedCourses] = useState<Course[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [enrollmentStatuses, setEnrollmentStatuses] = useState<Record<number, EnrollmentStatus>>({});
+  const [enrollmentStatuses, setEnrollmentStatuses] = useState<Record<number, EnrollmentStatus>>(
+    {},
+  );
   const [enrollmentLoadError, setEnrollmentLoadError] = useState('');
 
-  const loadEnrollmentStatuses = useCallback(async (id: number) => {
+  const loadEnrollmentStatuses = useCallback(async (id: string) => {
     const enrollments = await enrollmentService.listMyEnrollments(id);
     return Object.fromEntries(
       enrollments.map((enrollment) => [enrollment.courseId, enrollment.status]),
@@ -52,7 +51,7 @@ export default function CourseCataloguePage({
       if (!isActive) return;
 
       try {
-        const courses = !USE_MOCK_API ? await liveCourseService.catalogue() : getPublishedCourses();
+        const courses = !MOCK_COURSE ? await liveCourseService.catalogue() : getPublishedCourses();
         if (isActive) setPublishedCourses(courses);
       } catch {
         if (isActive) setLoadError('Courses could not be loaded. Please try again.');

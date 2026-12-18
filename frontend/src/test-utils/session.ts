@@ -1,7 +1,8 @@
 // Test helpers (not used by the app). Jest only.
+import { tokenStorage } from '../auth/tokenStorage';
 import { DEMO_ACCOUNTS, identityUsers } from '../mocks/identity';
-import { resetMockStore, SESSION_DURATION_MS } from '../services/identityService';
-import { tokenStorage } from '../services/tokenStorage';
+import { issueMockSession } from '../services/identity/identityMock';
+import { resetMockStore } from '../services/identityService';
 import type { Role, User } from '../types/auth';
 
 /** The demo user for a role (admin1 / trainer1 / learner1). */
@@ -11,13 +12,12 @@ export function demoUser(role: Role): User {
 }
 
 /**
- * Starts a test already signed in: stores a mock token exactly like a real login would, so
- * <AuthProvider> restores the session via identityService.getMe() (use findBy* queries).
+ * Starts a test already signed in, like a page reload: a mock token pair is stored exactly as a
+ * real login would, so <AuthProvider> restores the session (refresh, then getMe; use findBy*).
  */
 export function signInAs(role: Role): User {
   const user = demoUser(role);
-  const expiresAt = Date.now() + SESSION_DURATION_MS;
-  tokenStorage.set(`mock.${user.id}.${expiresAt}.${user.role}`, expiresAt);
+  tokenStorage.setSession(issueMockSession(user.id));
   return user;
 }
 
@@ -27,4 +27,19 @@ export function clearSession(): void {
   sessionStorage.clear();
   localStorage.clear();
   resetMockStore();
+}
+
+/** A P3 user for tests that mock useAuth: seed learner1 unless overridden. */
+export function makeUser(overrides: Partial<User> = {}): User {
+  return {
+    id: '00000000-0000-4000-8000-000000000008',
+    email: 'learner1@lms.test',
+    firstName: 'Elena',
+    lastName: 'Novak',
+    roles: ['LEARNER'],
+    status: 'ACTIVE',
+    createdAt: '2026-09-09T09:00:00Z',
+    lastLoginAt: null,
+    ...overrides,
+  };
 }

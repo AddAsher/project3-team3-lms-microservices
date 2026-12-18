@@ -67,7 +67,9 @@ describe('EnrollmentsPage', () => {
       'href',
       '/courses/1',
     );
-    expect(screen.queryByRole('link', { name: 'Access Java Fundamentals' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: 'Access Java Fundamentals' }),
+    ).not.toBeInTheDocument();
   });
 
   test('shows the loading state and then handles a learner with no active enrollments', async () => {
@@ -116,17 +118,33 @@ describe('EnrollmentsPage', () => {
         </MemoryRouter>
       </AuthProvider>,
     );
-    expect(await screen.findByText('Your enrolled courses could not be loaded. Please try again.'))
-      .toBeInTheDocument();
+    expect(
+      await screen.findByText('Your enrolled courses could not be loaded. Please try again.'),
+    ).toBeInTheDocument();
   });
 
   test('filters available and unavailable courses by search and enrollment status', async () => {
     const user = userEvent.setup();
     signInAs('LEARNER');
-    localStorage.setItem('lms-enrollments', JSON.stringify([
-      { id: 21, learnerId: 8, courseId: 999, status: 'UNENROLLED', lastEnrolledAt: '2026-11-24' },
-      { id: 22, learnerId: 8, courseId: 1, status: 'COMPLETED', lastEnrolledAt: '2026-11-24' },
-    ]));
+    localStorage.setItem(
+      'lms-enrollments',
+      JSON.stringify([
+        {
+          id: 21,
+          learnerId: '00000000-0000-4000-8000-000000000008',
+          courseId: 999,
+          status: 'UNENROLLED',
+          lastEnrolledAt: '2026-11-24',
+        },
+        {
+          id: 22,
+          learnerId: '00000000-0000-4000-8000-000000000008',
+          courseId: 1,
+          status: 'COMPLETED',
+          lastEnrolledAt: '2026-11-24',
+        },
+      ]),
+    );
     render(
       <AuthProvider>
         <MemoryRouter>
@@ -178,9 +196,18 @@ describe('EnrollmentsPage', () => {
 
   test('shows an unavailable course when course details fail to load', async () => {
     signInAs('LEARNER');
-    localStorage.setItem('lms-enrollments', JSON.stringify([
-      { id: 21, learnerId: 8, courseId: 1, status: 'ENROLLED', lastEnrolledAt: '2026-11-24' },
-    ]));
+    localStorage.setItem(
+      'lms-enrollments',
+      JSON.stringify([
+        {
+          id: 21,
+          learnerId: '00000000-0000-4000-8000-000000000008',
+          courseId: 1,
+          status: 'ENROLLED',
+          lastEnrolledAt: '2026-11-24',
+        },
+      ]),
+    );
     jest.spyOn(courseCatalogue, 'getPublishedCourseById').mockImplementation(() => {
       throw new Error('offline');
     });

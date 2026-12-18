@@ -7,20 +7,16 @@ import CourseEnrollmentAction from './CourseEnrollmentAction';
 
 const activeEnrollment: Enrollment = {
   id: 1,
-  learnerId: 8,
+  learnerId: '00000000-0000-4000-8000-000000000008',
   courseId: 2,
   status: 'ENROLLED',
   lastEnrolledAt: '2026-11-24T10:00:00.000Z',
 };
 
-function renderAction(learnerId?: number) {
+function renderAction(learnerId?: string) {
   return render(
     <MemoryRouter>
-      <CourseEnrollmentAction
-        courseId={2}
-        courseTitle="React Development"
-        learnerId={learnerId}
-      />
+      <CourseEnrollmentAction courseId={2} courseTitle="React Development" learnerId={learnerId} />
     </MemoryRouter>,
   );
 }
@@ -40,7 +36,7 @@ describe('CourseEnrollmentAction', () => {
         resolveEnrollments = resolve;
       }),
     );
-    renderAction(8);
+    renderAction('00000000-0000-4000-8000-000000000008');
 
     expect(screen.getByRole('status')).toHaveTextContent('Loading enrollment status');
     resolveEnrollments([activeEnrollment]);
@@ -54,44 +50,49 @@ describe('CourseEnrollmentAction', () => {
 
   test('shows completed and unavailable statuses, and allows cancelling enrollment confirmation', async () => {
     const user = userEvent.setup();
-    const list = jest.spyOn(enrollmentService, 'listMyEnrollments')
+    const list = jest
+      .spyOn(enrollmentService, 'listMyEnrollments')
       .mockResolvedValueOnce([{ ...activeEnrollment, status: 'COMPLETED' }])
       .mockResolvedValueOnce([]);
 
-    const completed = renderAction(8);
+    const completed = renderAction('00000000-0000-4000-8000-000000000008');
     expect(await screen.findByText('You have completed this course.')).toBeInTheDocument();
     completed.unmount();
 
-    renderAction(8);
-    expect(await screen.findByText('Enroll to add this course to your learning.')).toBeInTheDocument();
+    renderAction('00000000-0000-4000-8000-000000000008');
+    expect(
+      await screen.findByText('Enroll to add this course to your learning.'),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Enroll in course' }));
     expect(screen.getByText('Enroll in React Development?')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByText('Enroll in React Development?')).not.toBeInTheDocument();
 
     list.mockResolvedValueOnce([{ ...activeEnrollment, status: 'UNENROLLED' }]);
-    renderAction(8);
+    renderAction('00000000-0000-4000-8000-000000000008');
     expect(await screen.findByText('You may enroll in this course again.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Enroll again' })).toBeInTheDocument();
   });
 
   test('reports status loading failures and enrollment failures, then completes an enrollment', async () => {
     const user = userEvent.setup();
-    jest.spyOn(enrollmentService, 'listMyEnrollments')
+    jest
+      .spyOn(enrollmentService, 'listMyEnrollments')
       .mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValueOnce([]);
-    const enroll = jest.spyOn(enrollmentService, 'enroll')
+    const enroll = jest
+      .spyOn(enrollmentService, 'enroll')
       .mockRejectedValueOnce(new Error('Enrollment is unavailable.'))
       .mockRejectedValueOnce('unexpected')
       .mockResolvedValueOnce(activeEnrollment);
 
-    const failedLoad = renderAction(8);
+    const failedLoad = renderAction('00000000-0000-4000-8000-000000000008');
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Enrollment status could not be loaded. Please reload and try again.',
     );
     failedLoad.unmount();
 
-    renderAction(8);
+    renderAction('00000000-0000-4000-8000-000000000008');
     await screen.findByRole('button', { name: 'Enroll in course' });
     await user.click(screen.getByRole('button', { name: 'Enroll in course' }));
     await user.click(screen.getByRole('button', { name: 'Confirm enrollment' }));
@@ -122,7 +123,7 @@ describe('CourseEnrollmentAction', () => {
         resolveEnrollment = resolve;
       }),
     );
-    renderAction(8);
+    renderAction('00000000-0000-4000-8000-000000000008');
     await user.click(await screen.findByRole('button', { name: 'Enroll in course' }));
     await user.click(screen.getByRole('button', { name: 'Confirm enrollment' }));
 

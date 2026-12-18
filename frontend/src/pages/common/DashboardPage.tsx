@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
+import { primaryRole } from '../../auth/roles';
 import { GraduationCap, LayoutGrid, Presentation, UserCheck, Users } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Alert, Button, Card, Spinner } from '../../components/atoms';
 import { StatCard } from '../../components/molecules';
 import type { StatCardTone } from '../../components/molecules';
 import { useAuth } from '../../context/AuthContext';
-import { navItemsForRole, navItems } from '../../routes/routeRegistry';
+import { navItemsForRoles, navItems } from '../../routes/routeRegistry';
 import { identityService } from '../../services/identityService';
 import type { Role } from '../../types/auth';
 
@@ -47,11 +48,11 @@ function AdminStats() {
 
   useEffect(() => {
     let cancelled = false;
-    const count = (filter: { role?: Role; active?: boolean }) =>
+    const count = (filter: { role?: Role; status?: 'ACTIVE' }) =>
       identityService.listUsers({ page: 0, size: 1, ...filter }).then((page) => page.totalElements);
     Promise.all([
       count({}),
-      count({ active: true }),
+      count({ status: 'ACTIVE' }),
       count({ role: 'TRAINER' }),
       count({ role: 'LEARNER' }),
     ])
@@ -114,7 +115,7 @@ function AdminStats() {
 }
 
 function QuickLinks({ role }: { role: Exclude<Role, 'ADMIN'> }) {
-  const allowed = navItemsForRole(navItems, role);
+  const allowed = navItemsForRoles(navItems, [role]);
   const links = quickLinks[role].flatMap((link) => {
     const item = allowed.find((candidate) => candidate.path === link.path);
     return item ? [{ ...link, label: item.label, icon: item.icon ?? LayoutGrid }] : [];
@@ -145,13 +146,15 @@ function QuickLinks({ role }: { role: Exclude<Role, 'ADMIN'> }) {
 export default function DashboardPage() {
   const { user } = useAuth();
   if (!user) return null;
+  // A user can have several roles; the dashboard shows the highest one (ADMIN > TRAINER > LEARNER).
+  const role = primaryRole(user);
 
   return (
     <div className="space-y-6">
       <Card className="flex items-center justify-between gap-6">
         <div>
           <h1 className="text-2xl font-semibold text-gray-900">Welcome back, {user.firstName}</h1>
-          <p className="mt-2 text-gray-600">{roleIntro[user.role]}</p>
+          <p className="mt-2 text-gray-600">{roleIntro[role]}</p>
         </div>
         <span className="hidden h-20 w-20 shrink-0 items-center justify-center rounded-full bg-primary-100 text-primary-600 sm:flex">
           <GraduationCap aria-hidden="true" className="h-10 w-10" />
@@ -160,9 +163,9 @@ export default function DashboardPage() {
 
       <section aria-labelledby="dashboard-overview" className="space-y-4">
         <h2 id="dashboard-overview" className="text-lg font-semibold text-gray-900">
-          {user.role === 'ADMIN' ? 'Users at a glance' : 'Quick links'}
+          {role === 'ADMIN' ? 'Users at a glance' : 'Quick links'}
         </h2>
-        {user.role === 'ADMIN' ? <AdminStats /> : <QuickLinks role={user.role} />}
+        {role === 'ADMIN' ? <AdminStats /> : <QuickLinks role={role} />}
       </section>
     </div>
   );

@@ -4,7 +4,7 @@ import { Alert, Button, ErrorReference, Spinner } from '../../components/atoms';
 import { FormField, PasswordField } from '../../components/molecules';
 import { useAuth } from '../../context/AuthContext';
 import { useForm } from '../../hooks/useForm';
-import { isApiError } from '../../services/apiError';
+import { isApiError } from '../../api/errors';
 import { identityService } from '../../services/identityService';
 import type { ErrorNotice, LoginLocationState } from './authMessages';
 import { errorNotice, formFieldErrors } from './authMessages';
@@ -24,9 +24,12 @@ const emptyForm: RegistrationValues = {
 /** Fields the backend can report errors for (confirmPassword is checked here only). */
 const registrationFields = ['firstName', 'lastName', 'email', 'password'] as const;
 
-/** Public sign-up. New accounts are always LEARNERs; admins change roles in user management. */
+/**
+ * Public sign-up (POST /auth/register → 201), then sign-in with the same credentials. New accounts
+ * are always active LEARNERs; admins change roles in user management.
+ */
 export default function RegisterPage() {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, login } = useAuth();
   const navigate = useNavigate();
   const form = useForm(emptyForm, validateRegistration);
   const [serverError, setServerError] = useState<ErrorNotice | null>(null);
@@ -35,10 +38,10 @@ export default function RegisterPage() {
 
   const onSubmit = form.handleSubmit(async ({ firstName, lastName, email, password }) => {
     setServerError(null);
+    let user;
     try {
-      const user = await identityService.register({ firstName, lastName, email, password });
-      const state: LoginLocationState = { registered: true, email: user.email };
-      navigate('/login', { state });
+      // 201 with the new user, no tokens: sign in with the same credentials next.
+      user = await identityService.register({ firstName, lastName, email, password });
     } catch (error) {
       const fieldErrors = formFieldErrors(error, registrationFields);
       if (isApiError(error) && error.status === 409) {
@@ -49,6 +52,14 @@ export default function RegisterPage() {
         // e.g. NETWORK_ERROR: "Can't reach the server…"
         setServerError(errorNotice(error));
       }
+      return;
+    }
+    try {
+      await login(user.email, password); // then <Navigate to="/"> below
+    } catch {
+      // The account exists; signing in failed (e.g. rate limited): let the user sign in by hand.
+      const state: LoginLocationState = { registered: true, email: user.email };
+      navigate('/login', { state });
     }
   });
 

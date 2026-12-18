@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider } from '../../context/AuthContext';
-import { createApiError } from '../../services/apiError';
+import { createApiError } from '../../api/errors';
 import { identityService } from '../../services/identityService';
 import { clearSession, signInAs } from '../../test-utils/session';
 import RegisterPage from './RegisterPage';
@@ -93,20 +93,32 @@ describe('RegisterPage', () => {
     expect(confirmInput()).toHaveAccessibleDescription('Passwords do not match');
   });
 
-  test('registers a learner and goes to /login with the success state', async () => {
+  test('registers a learner, signs them in with the same password and goes home', async () => {
     const register = jest.spyOn(identityService, 'register');
+    const login = jest.spyOn(identityService, 'login');
     renderRegister();
     await fillForm();
     await submit();
-    expect(
-      await screen.findByRole('heading', { name: 'Login page registered robin.hale@lms.test' }),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Home' })).toBeInTheDocument();
     expect(register).toHaveBeenCalledWith({
       firstName: 'Robin',
       lastName: 'Hale',
       email: 'robin.hale@lms.test',
       password: 'Secret123',
     });
+    expect(login).toHaveBeenCalledWith('robin.hale@lms.test', 'Secret123');
+  });
+
+  test('if the automatic sign-in fails, goes to /login with the success state', async () => {
+    jest
+      .spyOn(identityService, 'login')
+      .mockRejectedValue(createApiError(503, 'SERVICE_UNAVAILABLE', 'Down', '/auth/login'));
+    renderRegister();
+    await fillForm();
+    await submit();
+    expect(
+      await screen.findByRole('heading', { name: 'Login page registered robin.hale@lms.test' }),
+    ).toBeInTheDocument();
   });
 
   test('shows 409 on the email field and clears it when the email changes', async () => {

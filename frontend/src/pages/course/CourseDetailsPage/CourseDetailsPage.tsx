@@ -8,7 +8,7 @@ import '../../../styles/components.css';
 type CourseDetailsProps = {
   course: Course;
   onBack: () => void;
-  learnerId?: number;
+  learnerId?: string;
 };
 
 export default function CourseDetailsPage({ course, onBack, learnerId }: CourseDetailsProps) {

@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createApiError } from '../../services/apiError';
+import { createApiError } from '../../api/errors';
 import { reviewService } from '../../services/reviewService';
 import ReviewModerationPage from './ReviewModerationPage';
 

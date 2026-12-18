@@ -1,12 +1,15 @@
 /*
- * M1 identity mock data. Fixed IDs match the planned backend seed so other modules can reference
- * the same users (e.g. trainer id 3 owns a course, learner id 8 is enrolled).
- *   1–2   ADMIN    admin1@lms.test,   admin2@lms.test
- *   3–7   TRAINER  trainer1@lms.test … trainer5@lms.test
- *   8–27  LEARNER  learner1@lms.test … learner20@lms.test (26–27 are inactive)
- * All names are fictional. Every account uses DEMO_PASSWORD (mock only — never a real password).
+ * M1 identity mock data: the 27 seed users of identity-service (docs/SEED_USERS.md), with the same
+ * fixed UUIDs, names, emails, roles and status, so mock and real data line up.
+ *   01–02 ADMIN    admin1@lms.test, admin2@lms.test
+ *   03–07 TRAINER  trainer1@lms.test … trainer5@lms.test
+ *   08–27 LEARNER  learner1@lms.test … learner20@lms.test (26–27 are inactive)
+ * All names are fictional. Every account uses DEMO_PASSWORD (demo data only, never a real password).
+ * Only the identity mock, the dev-only login panel and tests import this file, so a build with
+ * identity on the real API drops it (checked by the bundle check, docs/FRONTEND.md).
  */
 import type { Role, User } from '../types/auth';
+import { seedUserId } from './seedUsers';
 
 export const DEMO_PASSWORD = 'Password123!';
 
@@ -40,33 +43,35 @@ const names: [string, string][] = [
   ['Samuel', 'Ortiz'],
 ];
 
-const INACTIVE_IDS = new Set([26, 27]);
+const INACTIVE = new Set([26, 27]);
 
-function roleFor(id: number): { role: Role; email: string } {
-  if (id <= 2) return { role: 'ADMIN', email: `admin${id}@lms.test` };
-  if (id <= 7) return { role: 'TRAINER', email: `trainer${id - 2}@lms.test` };
-  return { role: 'LEARNER', email: `learner${id - 7}@lms.test` };
+function roleFor(n: number): { role: Role; email: string } {
+  if (n <= 2) return { role: 'ADMIN', email: `admin${n}@lms.test` };
+  if (n <= 7) return { role: 'TRAINER', email: `trainer${n - 2}@lms.test` };
+  return { role: 'LEARNER', email: `learner${n - 7}@lms.test` };
 }
 
 function seedUsers(): User[] {
   return names.map(([firstName, lastName], index) => {
-    const id = index + 1;
+    const n = index + 1;
+    const { role, email } = roleFor(n);
     return {
-      id,
+      id: seedUserId(n),
+      email,
       firstName,
       lastName,
-      ...roleFor(id),
-      isActive: !INACTIVE_IDS.has(id),
-      // Spread across autumn 2026 so "member since" differs per user.
-      createdAt: new Date(Date.UTC(2026, 8, 1 + id, 9, 0, 0)).toISOString(),
+      roles: [role],
+      status: INACTIVE.has(n) ? 'INACTIVE' : 'ACTIVE',
+      // Spread across autumn 2026 so "member since" differs per user (as in the real seed).
+      createdAt: new Date(Date.UTC(2026, 8, 1 + n, 9, 0, 0)).toISOString(),
+      lastLoginAt: null,
     };
   });
 }
 
 /**
- * The 27 seeded users (no passwords — those live only inside the mock identityService).
- * The #__PURE__ mark tells the bundler this call has no side effects, so when nothing in the
- * build uses this list (production with VITE_USE_MOCK_API=false) the whole file is dropped.
+ * The 27 seeded users (no passwords: those live only inside the identity mock). #__PURE__ tells the
+ * bundler this call has no side effects, so the list is dropped when nothing uses it.
  */
 export const identityUsers: readonly User[] = /* #__PURE__ */ seedUsers();
 

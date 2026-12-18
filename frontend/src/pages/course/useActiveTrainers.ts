@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { identityService } from '../../services/identityService';
 import type { User } from '../../types/auth';
 
-export function useActiveTrainers(adminId: number | undefined) {
+export function useActiveTrainers(adminId: string | undefined) {
   const [trainers, setTrainers] = useState<User[]>([]);
   const [trainerDirectoryStatus, setTrainerDirectoryStatus] = useState('loading');
 
@@ -20,7 +20,7 @@ export function useActiveTrainers(adminId: number | undefined) {
             page,
             size: 50,
             role: 'TRAINER',
-            active: true,
+            status: 'ACTIVE',
           });
           if (cancelled) return;
           activeTrainers.push(...result.content);

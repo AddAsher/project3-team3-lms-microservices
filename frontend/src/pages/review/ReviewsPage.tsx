@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { isApiError } from '../../services/apiError';
+import { isApiError } from '../../api/errors';
 import { reviewService } from '../../services/reviewService';
 import type { FormEvent } from 'react';
 import { Alert, Badge, Button, Label } from '../../components/atoms';

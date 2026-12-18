@@ -1,4 +1,4 @@
-/** Paginated list response, mirrors the backend's page DTO. */
+/** Paginated list response, mirrors the services' page DTO. */
 export interface PageResponse<T> {
   content: T[];
   page: number;
@@ -7,17 +7,26 @@ export interface PageResponse<T> {
   totalPages: number;
 }
 
-/** Error body returned by the backend's GlobalExceptionHandler (`ErrorResponse`). */
+/**
+ * Every failed request, in the shape of the services' and gateway's `ErrorResponse`
+ * (HLD §4.8: timestamp, status, code, message, path, traceId, fieldErrors), as apiClient hands
+ * it to callers (api/errors.ts toApiError). Mocks throw the same shape.
+ */
 export interface ApiError {
   timestamp: string;
   status: number;
   code: string;
   message: string;
   path: string;
+  /** Invalid fields as `{field: message}` (the wire format is a `[{field, message}]` list). */
   fieldErrors?: Record<string, string> | null;
   /**
-   * The request's correlation ID (body `traceId` or the `X-Correlation-Id` header). Quote it to
-   * find the request in the backend log. Absent for mock errors and when the server sent none.
+   * The request's trace id (body `traceId`, else the `X-Request-Id` header). Quote it to find the
+   * request in the logs. Absent for mock errors and when the server sent none.
    */
   traceId?: string;
+  /** Seconds from `Retry-After` (429 RATE_LIMITED, 423 ACCOUNT_LOCKED, 503). */
+  retryAfterSeconds?: number;
+  /** `X-Rejected-By` header: 'api-gateway' when the gateway itself refused the request. */
+  rejectedBy?: string;
 }

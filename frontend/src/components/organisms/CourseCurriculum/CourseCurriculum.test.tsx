@@ -1,7 +1,7 @@
 import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { AuthProvider } from '../../../context/AuthContext';
-import { createApiError } from '../../../services/apiError';
+import { createApiError } from '../../../api/errors';
 import * as contentService from '../../../services/contentService';
 import { clearSession, signInAs } from '../../../test-utils/session';
 import type { Role } from '../../../types/auth';

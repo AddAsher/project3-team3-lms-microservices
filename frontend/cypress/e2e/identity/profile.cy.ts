@@ -1,6 +1,7 @@
 /// <reference types="cypress" />
 // P2-FE-012: profile errors. A wrong current password is a 400 shown on the field, not a 401
-// logout. Changes nothing, so it is re-runnable against the real backend.
+// logout. Changes nothing (and the wrong password is a different check from a failed login, so
+// it never counts towards a lockout), so it is re-runnable against the real stack.
 
 describe('Profile', () => {
   it('a wrong current password is shown on that field and the user stays logged in', () => {
@@ -19,6 +20,6 @@ describe('Profile', () => {
 
     cy.location('pathname').should('eq', '/profile');
     cy.contains('Your session expired').should('not.exist');
-    cy.window().its('sessionStorage').invoke('getItem', 'lms.session').should('not.be.null');
+    cy.window().its('sessionStorage').invoke('getItem', 'lms.refresh').should('not.be.null');
   });
 });

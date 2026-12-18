@@ -1,9 +1,10 @@
 /// <reference types="cypress" />
-// P2-FE-001: registration → login. Re-runnable against the real backend: a new email every run.
+// P2-FE-001: registration signs the new learner in. Re-runnable against the real stack: a new
+// email every run.
 import { runId } from '../../support/commands';
 
 describe('Registration', () => {
-  it('registers a new learner, shows the success message and can log in', () => {
+  it('registers a new learner and signs them in', () => {
     const email = `robin.hale.${runId()}@lms.test`;
     cy.visit('/register');
     cy.get('input[name="firstName"]').type('Robin');
@@ -13,12 +14,7 @@ describe('Registration', () => {
     cy.get('input[name="confirmPassword"]').type('Secret123');
     cy.contains('button', 'Create account').click();
 
-    cy.location('pathname').should('eq', '/login');
-    cy.contains('Account created — please log in.').should('be.visible');
-    cy.get('input[name="email"]').should('have.value', email);
-
-    cy.get('input[name="password"]').type('Secret123');
-    cy.contains('button', 'Sign in').click();
+    cy.location('pathname').should('eq', '/');
     cy.contains('h1', 'Welcome back, Robin').should('be.visible');
   });
 

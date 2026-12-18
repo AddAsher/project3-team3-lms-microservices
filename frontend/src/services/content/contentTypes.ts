@@ -16,11 +16,11 @@ export type TrainerCourse = {
 /** What both content implementations (mock and real API) provide. Same signatures for both. */
 export type ContentImplementation = {
   getCourseContent: (courseId: number) => Promise<CourseModule[]>;
-  getLearnerProgress: (learnerId: number, courseId: number) => Promise<LessonProgress[]>;
-  isEnrolled: (learnerId: number, courseId: number) => Promise<boolean>;
-  markLessonComplete: (learnerId: number, lessonId: number) => Promise<LessonProgress>;
-  markLessonStarted: (learnerId: number, lessonId: number) => Promise<LessonProgress>;
+  getLearnerProgress: (learnerId: string, courseId: number) => Promise<LessonProgress[]>;
+  isEnrolled: (learnerId: string, courseId: number) => Promise<boolean>;
+  markLessonComplete: (learnerId: string, lessonId: number) => Promise<LessonProgress>;
+  markLessonStarted: (learnerId: string, lessonId: number) => Promise<LessonProgress>;
   saveCourseContent: (courseId: number, modules: CourseModule[]) => Promise<CourseModule[]>;
-  getLearnerCourses: (learnerId: number) => Promise<LearnerCourse[]>;
+  getLearnerCourses: (learnerId: string) => Promise<LearnerCourse[]>;
   getTrainerCourses: () => Promise<TrainerCourse[]>;
 };

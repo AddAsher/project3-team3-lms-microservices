@@ -78,13 +78,13 @@ export const mockModules: CourseModule[] = [
 export const mockProgress: LessonProgress[] = [
   {
     lessonId: 101,
-    learnerId: 8,
+    learnerId: '00000000-0000-4000-8000-000000000008',
     status: 'COMPLETED',
     completedAt: '2026-11-24T10:00:00Z',
   },
   {
     lessonId: 102,
-    learnerId: 8,
+    learnerId: '00000000-0000-4000-8000-000000000008',
     status: 'IN_PROGRESS',
     completedAt: null,
   },
@@ -92,4 +92,4 @@ export const mockProgress: LessonProgress[] = [
 
 // Who is enrolled in which course. A stand-in until M4 (Enrolment) provides the real check.
 // Learner 8 is learner1@lms.test, the demo LEARNER account (src/mocks/identity.ts).
-export const mockEnrolments = [{ learnerId: 8, courseId: 1 }];
+export const mockEnrolments = [{ learnerId: '00000000-0000-4000-8000-000000000008', courseId: 1 }];

@@ -2,7 +2,7 @@
 // shared ApiError shape, without ever copying the request's Authorization header or body.
 import { AxiosError, AxiosHeaders } from 'axios';
 import type { AxiosResponse, InternalAxiosRequestConfig } from 'axios';
-import { createApiError, toApiError } from './apiError';
+import { createApiError, toApiError } from './errors';
 
 const NETWORK_MESSAGE = "Can't reach the server. Check that the backend is running and try again.";
 const GENERIC_MESSAGE = 'Something went wrong. Please try again.';
@@ -40,18 +40,19 @@ function responseError(
   );
 }
 
+/** P3's ErrorResponse: fieldErrors is a list of {field, message}. */
 const backendBody = {
   timestamp: '2026-12-04T05:13:50.597Z',
   status: 400,
   code: 'INVALID_CURRENT_PASSWORD',
   message: 'Current password is incorrect',
   path: '/api/v1/users/8/password',
-  fieldErrors: { currentPassword: 'Current password is incorrect' },
   traceId: 'trace-from-body',
+  fieldErrors: [{ field: 'currentPassword', message: 'Current password is incorrect' }],
 };
 
 describe('toApiError', () => {
-  test('a backend error body becomes an ApiError with its fieldErrors and traceId', () => {
+  test('a P3 error body becomes an ApiError with its fieldErrors (as a map) and traceId', () => {
     expect(toApiError(responseError(400, backendBody))).toEqual({
       timestamp: '2026-12-04T05:13:50.597Z',
       status: 400,
@@ -92,8 +93,67 @@ describe('toApiError', () => {
     expect(toApiError(responseError(409, { ...backendBody, status: 400 })).status).toBe(409);
   });
 
-  test('traceId comes from the body first, then from the X-Correlation-Id header', () => {
-    const header = { 'X-Correlation-Id': 'trace-from-header' };
+  test('several messages for one field: the first one is kept; malformed entries are skipped', () => {
+    const body = {
+      ...backendBody,
+      code: 'VALIDATION_FAILED',
+      fieldErrors: [
+        { field: 'password', message: 'Password must be at least 8 characters' },
+        { field: 'password', message: 'Password must contain at least one letter and one number' },
+        { field: 3, message: 'broken' },
+      ],
+    };
+    expect(toApiError(responseError(400, body)).fieldErrors).toEqual({
+      password: 'Password must be at least 8 characters',
+    });
+  });
+
+  test('a map of field errors (P2 and the mocks) is kept as it is', () => {
+    const body = { ...backendBody, fieldErrors: { email: 'Email is required' } };
+    expect(toApiError(responseError(400, body)).fieldErrors).toEqual({
+      email: 'Email is required',
+    });
+  });
+
+  test('Retry-After and X-Rejected-By are passed on', () => {
+    const body = { ...backendBody, status: 423, code: 'ACCOUNT_LOCKED', fieldErrors: [] };
+    expect(toApiError(responseError(423, body, { 'Retry-After': '840' }))).toMatchObject({
+      code: 'ACCOUNT_LOCKED',
+      retryAfterSeconds: 840,
+    });
+    const forbidden = { ...backendBody, status: 403, code: 'FORBIDDEN', fieldErrors: [] };
+    expect(
+      toApiError(responseError(403, forbidden, { 'X-Rejected-By': 'api-gateway' })).rejectedBy,
+    ).toBe('api-gateway');
+    expect(toApiError(responseError(403, forbidden, { 'Retry-After': 'soon' }))).not.toHaveProperty(
+      'retryAfterSeconds',
+    );
+  });
+
+  test.each([
+    ['30', 'Too many requests. Please wait 30 seconds and try again.'],
+    ['1', 'Too many requests. Please wait 1 second and try again.'],
+    [undefined, 'Too many requests. Please wait a moment and try again.'],
+  ])('429 RATE_LIMITED with Retry-After %s: %s', (retryAfter, message) => {
+    const body = {
+      ...backendBody,
+      status: 429,
+      code: 'RATE_LIMITED',
+      message: 'Too many requests',
+    };
+    const headers: Record<string, string> = retryAfter ? { 'Retry-After': retryAfter } : {};
+    expect(toApiError(responseError(429, body, headers)).message).toBe(message);
+  });
+
+  test('503 SERVICE_UNAVAILABLE gets the friendly message', () => {
+    const body = { ...backendBody, status: 503, code: 'SERVICE_UNAVAILABLE', message: 'x' };
+    expect(toApiError(responseError(503, body)).message).toBe(
+      'This service is temporarily unavailable. Please try again in a moment.',
+    );
+  });
+
+  test('traceId comes from the body first, then from the X-Request-Id header', () => {
+    const header = { 'X-Request-Id': 'trace-from-header' };
     expect(toApiError(responseError(400, backendBody, header)).traceId).toBe('trace-from-body');
 
     const noTrace = { ...backendBody, traceId: undefined };
@@ -118,16 +178,24 @@ describe('toApiError', () => {
     }
   });
 
-  test('a response without our error body keeps the status and is an UNKNOWN_ERROR', () => {
+  test('a 502/503/504 without our body (a proxy page) is SERVICE_UNAVAILABLE', () => {
     const html = '<html><body><h1>502 Bad Gateway</h1></body></html>';
-    expect(toApiError(responseError(502, html, { 'X-Correlation-Id': 'proxy-trace' }))).toEqual({
+    expect(toApiError(responseError(502, html, { 'X-Request-Id': 'proxy-trace' }))).toEqual({
       timestamp: expect.any(String),
       status: 502,
-      code: 'UNKNOWN_ERROR',
-      message: GENERIC_MESSAGE,
+      code: 'SERVICE_UNAVAILABLE',
+      message: 'This service is temporarily unavailable. Please try again in a moment.',
       path: '/api/v1/users/8/password',
       fieldErrors: {},
       traceId: 'proxy-trace',
+    });
+  });
+
+  test('any other response without our error body keeps the status and is an UNKNOWN_ERROR', () => {
+    expect(toApiError(responseError(500, '<html>oops</html>'))).toMatchObject({
+      status: 500,
+      code: 'UNKNOWN_ERROR',
+      message: GENERIC_MESSAGE,
     });
     expect(toApiError(responseError(500, null)).code).toBe('UNKNOWN_ERROR');
     expect(toApiError(responseError(500, { code: 'X' })).code).toBe('UNKNOWN_ERROR');
@@ -136,7 +204,7 @@ describe('toApiError', () => {
   test('never copies the Authorization header, the request body or the config', () => {
     const results = [
       toApiError(responseError(400, backendBody)),
-      toApiError(responseError(502, 'oops')),
+      toApiError(responseError(500, 'oops')),
       toApiError(new AxiosError('Network Error', 'ERR_NETWORK', requestConfig(), {})),
     ];
     for (const result of results) {

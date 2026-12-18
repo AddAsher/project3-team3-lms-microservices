@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { toApiError } from '../../services/apiError';
+import { toApiError } from '../../api/errors';
 import {
   assignmentService,
   type AnswerOption,
@@ -15,7 +15,7 @@ export function CourseAssessments({
   learnerId,
 }: {
   courseId: number;
-  learnerId: number;
+  learnerId: string;
 }) {
   const [assessments, setAssessments] = useState<AssessmentSummary[]>();
   const [paper, setPaper] = useState<AssessmentPaper>();

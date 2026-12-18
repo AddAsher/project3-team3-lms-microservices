@@ -9,9 +9,9 @@ let mockIsDev = true;
 let mockUseMockApi = true;
 jest.mock('../../../services/env', () => ({
   __esModule: true,
-  API_BASE_URL: 'http://localhost:8080/api/v1',
+  API_BASE_URL: 'http://localhost:8080',
   MOCK_LATENCY_MS: 0,
-  get USE_MOCK_API() {
+  get MOCK_IDENTITY() {
     return mockUseMockApi;
   },
   get IS_DEV() {
@@ -21,7 +21,7 @@ jest.mock('../../../services/env', () => ({
 
 function CurrentUser() {
   const { user } = useAuth();
-  return <p>Current: {user ? `${user.email} (${user.role})` : 'none'}</p>;
+  return <p>Current: {user ? `${user.email} (${user.roles.join(',')})` : 'none'}</p>;
 }
 
 const renderSwitcher = () =>

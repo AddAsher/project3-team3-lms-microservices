@@ -4,18 +4,18 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from '../../context/AuthContext';
 import { DEMO_PASSWORD } from '../../mocks/identity';
 import { ProtectedRoute } from '../../routes/ProtectedRoute';
-import { notifyUnauthorized } from '../../services/apiClient';
-import { createApiError } from '../../services/apiError';
-import { identityService, SESSION_DURATION_MS } from '../../services/identityService';
+import { endSession } from '../../api/client';
+import { createApiError } from '../../api/errors';
+import { ACCESS_TOKEN_TTL_MS, identityService } from '../../services/identityService';
 import { clearSession, signInAs } from '../../test-utils/session';
 import LoginPage from './LoginPage';
 
 let mockIsDev = true;
 jest.mock('../../services/env', () => ({
   __esModule: true,
-  API_BASE_URL: 'http://localhost:8080/api/v1',
+  API_BASE_URL: 'http://localhost:8080',
   MOCK_LATENCY_MS: 0,
-  USE_MOCK_API: true,
+  MOCK_IDENTITY: true,
   get IS_DEV() {
     return mockIsDev;
   },
@@ -27,7 +27,7 @@ function Landing() {
   return (
     <h1>
       {location.pathname}
-      {location.search} as {user?.role}
+      {location.search} as {user?.roles.join(',')}
     </h1>
   );
 }
@@ -174,28 +174,28 @@ describe('LoginPage', () => {
     expect(screen.getByText('b398aa1f')).toBeInTheDocument();
   });
 
-  test('a 401 on a later request (global handler) returns to /login with "session expired"', async () => {
+  test('a session that ends on a later request returns to /login with "session expired"', async () => {
     renderLogin();
     await fillAndSubmit('learner1@lms.test', DEMO_PASSWORD);
     await screen.findByRole('heading', { name: '/ as LEARNER' });
-    act(() => notifyUnauthorized());
-    expect(await screen.findByText('Your session expired. Please log in again.')).toBeVisible();
+    act(() => endSession('expired'));
+    expect(await screen.findByText('Your session expired. Please sign in again.')).toBeVisible();
     expect(screen.getByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
   });
 
-  test('a 401 ROLE_CHANGED returns to /login with the role-changed message instead', async () => {
+  test('401 TOKEN_REVOKED returns to /login with "Your access was changed" instead', async () => {
     renderLogin();
     await fillAndSubmit('learner1@lms.test', DEMO_PASSWORD);
     await screen.findByRole('heading', { name: '/ as LEARNER' });
-    act(() => notifyUnauthorized('ROLE_CHANGED'));
+    act(() => endSession('revoked'));
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent(/^Your role was changed\. Please log in again\.$/);
+    expect(alert).toHaveTextContent(/^Your access was changed\. Please sign in again\.$/);
     expect(alert).toHaveClass('bg-sky-50'); // info, not the amber "expired" warning
     expect(
-      screen.queryByText('Your session expired. Please log in again.'),
+      screen.queryByText('Your session expired. Please sign in again.'),
     ).not.toBeInTheDocument();
 
-    // Logging in again (the new token carries the new role) clears the message.
+    // Logging in again (the new token carries the new roles) clears the message.
     await fillAndSubmit('learner1@lms.test', DEMO_PASSWORD);
     expect(await screen.findByRole('heading', { name: '/ as LEARNER' })).toBeInTheDocument();
   });
@@ -204,7 +204,7 @@ describe('LoginPage', () => {
     function LogoutButton() {
       const { logout } = useAuth();
       return (
-        <button type="button" onClick={logout}>
+        <button type="button" onClick={() => void logout()}>
           Log out
         </button>
       );
@@ -262,19 +262,21 @@ describe('LoginPage', () => {
       await screen.findByRole('heading', { name: '/trainer/courses as TRAINER' });
 
       await userEvent.click(screen.getByRole('button', { name: 'Log out' }));
-      expect(screen.getByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
+      expect(await screen.findByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
 
       await fillAndSubmit('trainer1@lms.test', DEMO_PASSWORD);
       expect(await screen.findByRole('heading', { name: '/ as TRAINER' })).toBeInTheDocument();
     });
 
-    test('after ROLE_CHANGED the page is kept only if the new role may open it', async () => {
+    test('after TOKEN_REVOKED the page is kept only if the new roles may open it', async () => {
       renderApp('/trainer/courses');
       await fillAndSubmit('trainer1@lms.test', DEMO_PASSWORD);
       await screen.findByRole('heading', { name: '/trainer/courses as TRAINER' });
 
-      act(() => notifyUnauthorized('ROLE_CHANGED'));
-      expect(await screen.findByText('Your role was changed. Please log in again.')).toBeVisible();
+      act(() => endSession('revoked'));
+      expect(
+        await screen.findByText('Your access was changed. Please sign in again.'),
+      ).toBeVisible();
 
       await fillAndSubmit('learner1@lms.test', DEMO_PASSWORD);
       expect(await screen.findByRole('heading', { name: '/ as LEARNER' })).toBeInTheDocument();
@@ -285,8 +287,8 @@ describe('LoginPage', () => {
       await fillAndSubmit('trainer1@lms.test', DEMO_PASSWORD);
       await screen.findByRole('heading', { name: '/trainer/courses as TRAINER' });
 
-      act(() => notifyUnauthorized('TOKEN_EXPIRED'));
-      expect(await screen.findByText('Your session expired. Please log in again.')).toBeVisible();
+      act(() => endSession('expired'));
+      expect(await screen.findByText('Your session expired. Please sign in again.')).toBeVisible();
 
       await fillAndSubmit('trainer1@lms.test', DEMO_PASSWORD);
       expect(
@@ -301,7 +303,18 @@ describe('LoginPage', () => {
     expect(email()).toHaveValue('robin@lms.test');
   });
 
-  test('says the session expired after an automatic logout', async () => {
+  test('423 ACCOUNT_LOCKED: "Too many attempts" with the minutes from Retry-After', async () => {
+    renderLogin();
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await identityService.login('learner2@lms.test', 'WrongPass1').catch(() => undefined);
+    }
+    await fillAndSubmit('learner2@lms.test', DEMO_PASSWORD);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Too many attempts, try again in 15 minutes.',
+    );
+  });
+
+  test('says the session expired when the background refresh is refused', async () => {
     jest.useFakeTimers();
     const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
     renderLogin();
@@ -309,9 +322,13 @@ describe('LoginPage', () => {
     await user.type(password(), DEMO_PASSWORD);
     await user.click(submit());
     await screen.findByRole('heading', { name: '/ as LEARNER' });
-    // The session times out: ProtectedRoute sends the user back to /login with the message.
-    act(() => jest.advanceTimersByTime(SESSION_DURATION_MS));
-    expect(await screen.findByText('Your session expired. Please log in again.')).toBeVisible();
+    // The refresh token was revoked elsewhere: the timed refresh fails, ProtectedRoute sends the
+    // user back to /login with the message.
+    jest
+      .spyOn(identityService, 'refresh')
+      .mockRejectedValueOnce(createApiError(401, 'INVALID_REFRESH_TOKEN', 'x', '/auth/refresh'));
+    await act(async () => jest.advanceTimersByTime(ACCESS_TOKEN_TTL_MS));
+    expect(await screen.findByText('Your session expired. Please sign in again.')).toBeVisible();
     expect(screen.getByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
     // Logging in again returns to where they were and clears the message.
     await user.type(email(), 'learner1@lms.test');

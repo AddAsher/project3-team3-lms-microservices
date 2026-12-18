@@ -7,7 +7,7 @@ import EditCoursePage from './EditCoursePage/EditCoursePage';
 import TrainerCoursesPage from './TrainerCoursesPage/TrainerCoursesPage';
 import { getPublishedCourseById } from '../../services/courseCatalogue';
 import { liveCourseService } from '../../services/liveCourseService';
-import { USE_MOCK_API } from '../../services/env';
+import { MOCK_COURSE } from '../../services/env';
 import type { Course } from '../../mocks/mockCourses';
 import type { CourseDraft } from '../../services/courseStorage';
 
@@ -24,7 +24,7 @@ export function CourseDetailsRoute() {
   if (!Number.isSafeInteger(parsedCourseId) || parsedCourseId <= 0) {
     return <Navigate to="/courses" replace />;
   }
-  if (!USE_MOCK_API) {
+  if (!MOCK_COURSE) {
     return (
       <LiveCourseDetails
         key={parsedCourseId}
@@ -56,7 +56,7 @@ function LiveCourseDetails({
 }: {
   id: number;
   onBack: () => void;
-  learnerId?: number;
+  learnerId?: string;
 }) {
   const [course, setCourse] = useState<Course>();
   const [failed, setFailed] = useState(false);
@@ -106,7 +106,7 @@ export function EditCourseRoute() {
   }
 
   const onBack = () => navigate('/trainer/courses');
-  if (!USE_MOCK_API)
+  if (!MOCK_COURSE)
     return <LiveCourseEditor key={parsedCourseId} id={parsedCourseId} onBack={onBack} />;
   return <EditCoursePage key={parsedCourseId} courseId={parsedCourseId} onBack={onBack} />;
 }

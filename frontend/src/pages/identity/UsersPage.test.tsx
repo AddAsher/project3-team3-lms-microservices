@@ -1,7 +1,7 @@
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AuthProvider } from '../../context/AuthContext';
-import { createApiError } from '../../services/apiError';
+import { createApiError } from '../../api/errors';
 import { identityService } from '../../services/identityService';
 import { clearSession, signInAs } from '../../test-utils/session';
 import type { PageResponse } from '../../types/api';
@@ -95,10 +95,10 @@ describe('UsersPage', () => {
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Role' }), 'TRAINER');
     expect(await showing('1–5 of 5')).toBeVisible();
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Role' }), '');
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'inactive');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'INACTIVE');
     expect(await showing('1–2 of 2')).toBeVisible();
     expect(within(rowFor('Ivy Turner')).getByText('Inactive')).toBeVisible();
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'active');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'ACTIVE');
     expect(await showing('1–10 of 25')).toBeVisible();
   });
 
@@ -126,7 +126,7 @@ describe('UsersPage', () => {
   test('shows "Can\'t reach the server" (with its reference, if any) and Retry', async () => {
     const message = "Can't reach the server. Check that the backend is running and try again.";
     jest.spyOn(identityService, 'listUsers').mockRejectedValueOnce({
-      ...createApiError(0, 'NETWORK_ERROR', message, '/api/v1/users'),
+      ...createApiError(0, 'NETWORK_ERROR', message, '/api/v1/admin/users'),
       fieldErrors: {},
     });
     renderUsers();
@@ -138,7 +138,7 @@ describe('UsersPage', () => {
 
   test('shows the reference of a failed load', async () => {
     jest.spyOn(identityService, 'listUsers').mockRejectedValueOnce({
-      ...createApiError(500, 'INTERNAL_ERROR', 'Unexpected error', '/api/v1/users'),
+      ...createApiError(500, 'INTERNAL_ERROR', 'Unexpected error', '/api/v1/admin/users'),
       traceId: 'list-trace',
     });
     renderUsers();
@@ -165,49 +165,88 @@ describe('UsersPage', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  test('changes a role and updates the row', async () => {
+  const editRoles = async (name: string) => {
+    await userEvent.click(screen.getByRole('button', { name: `Edit roles for ${name}` }));
+    return screen.getByRole('group', { name: `Roles for ${name}` });
+  };
+  const saveRoles = (group: HTMLElement) =>
+    userEvent.click(within(group).getByRole('button', { name: 'Save roles' }));
+
+  test('shows every role of a user as a badge', async () => {
     renderUsers();
     await showing('1–10 of 27');
-    const select = within(rowFor('Elena Novak')).getByRole('combobox', {
-      name: 'Role for Elena Novak',
-    });
-    await userEvent.selectOptions(select, 'TRAINER');
-    expect(await screen.findByRole('alert')).toHaveTextContent('Elena Novak is now TRAINER.');
-    expect(select).toHaveValue('TRAINER');
-    expect(select).toBeEnabled();
+    expect(within(rowFor('Elena Novak')).getByText('LEARNER')).toBeVisible();
+    expect(within(rowFor('Priya Sharma')).getByText('ADMIN')).toBeVisible();
   });
 
-  test('shows a failed role change', async () => {
+  test('gives a user several roles and updates the row', async () => {
+    const updateUserRoles = jest.spyOn(identityService, 'updateUserRoles');
+    renderUsers();
+    await showing('1–10 of 27');
+    const group = await editRoles('Elena Novak');
+    expect(within(group).getByRole('checkbox', { name: 'LEARNER' })).toBeChecked();
+    await userEvent.click(within(group).getByRole('checkbox', { name: 'TRAINER' }));
+    await saveRoles(group);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Elena Novak's roles are now TRAINER, LEARNER. They will be asked to sign in again.",
+    );
+    expect(updateUserRoles).toHaveBeenCalledWith(expect.any(String), ['TRAINER', 'LEARNER']);
+    const row = rowFor('Elena Novak');
+    expect(within(row).getByText('TRAINER')).toBeVisible();
+    expect(within(row).getByText('LEARNER')).toBeVisible();
+    expect(within(row).queryByRole('group')).not.toBeInTheDocument();
+  });
+
+  test('Save stays disabled until the roles change, and never allows an empty set', async () => {
+    const updateUserRoles = jest.spyOn(identityService, 'updateUserRoles');
+    renderUsers();
+    await showing('1–10 of 27');
+    const group = await editRoles('Elena Novak');
+    const save = within(group).getByRole('button', { name: 'Save roles' });
+    expect(save).toBeDisabled();
+
+    await userEvent.click(within(group).getByRole('checkbox', { name: 'LEARNER' }));
+    expect(within(group).getByText('Select at least one role.')).toBeVisible();
+    expect(save).toBeDisabled();
+
+    await userEvent.click(within(group).getByRole('checkbox', { name: 'ADMIN' }));
+    expect(save).toBeEnabled();
+    await userEvent.click(within(group).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('group', { name: 'Roles for Elena Novak' })).not.toBeInTheDocument();
+    expect(within(rowFor('Elena Novak')).getByText('LEARNER')).toBeVisible();
+    expect(updateUserRoles).not.toHaveBeenCalled();
+  });
+
+  test('a failed role change keeps the editor open and shows the error', async () => {
     jest
-      .spyOn(identityService, 'updateUserRole')
+      .spyOn(identityService, 'updateUserRoles')
       .mockRejectedValue(createApiError(403, 'FORBIDDEN', 'You do not have permission', '/x'));
     renderUsers();
     await showing('1–10 of 27');
-    await userEvent.selectOptions(
-      screen.getByRole('combobox', { name: 'Role for Noah Kim' }),
-      'ADMIN',
-    );
-    expect(await screen.findByRole('alert')).toHaveTextContent('You do not have permission');
+    const group = await editRoles('Noah Kim');
+    await userEvent.click(within(group).getByRole('checkbox', { name: 'ADMIN' }));
+    await saveRoles(group);
+    expect(await screen.findByText('You do not have permission')).toBeVisible();
+    expect(screen.getByRole('group', { name: 'Roles for Noah Kim' })).toBeVisible();
   });
 
-  test('explains CANNOT_MODIFY_SELF from the server (role), with its reference', async () => {
-    jest.spyOn(identityService, 'updateUserRole').mockRejectedValue({
-      ...createApiError(400, 'CANNOT_MODIFY_SELF', 'You cannot change your own role', '/x', {
-        role: 'You cannot change your own role',
+  test('explains CANNOT_MODIFY_SELF from the server (roles), with its reference', async () => {
+    jest.spyOn(identityService, 'updateUserRoles').mockRejectedValue({
+      ...createApiError(400, 'CANNOT_MODIFY_SELF', 'You cannot change your own roles', '/x', {
+        roles: 'You cannot change your own roles',
       }),
       traceId: 'self-trace',
     });
     renderUsers();
     await showing('1–10 of 27');
-    await userEvent.selectOptions(
-      screen.getByRole('combobox', { name: 'Role for Noah Kim' }),
-      'ADMIN',
-    );
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      "You can't change your own role. Ask another admin to do it.",
-    );
+    const group = await editRoles('Noah Kim');
+    await userEvent.click(within(group).getByRole('checkbox', { name: 'ADMIN' }));
+    await saveRoles(group);
+    expect(
+      await screen.findByText("You can't change your own roles. Ask another admin to do it."),
+    ).toBeVisible();
     expect(screen.getByText('self-trace')).toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: 'Role for Noah Kim' })).toHaveValue('LEARNER');
   });
 
   test('explains LAST_ADMIN for a role change and for a deactivation', async () => {
@@ -217,18 +256,21 @@ describe('UsersPage', () => {
       "The last active admin can't be demoted or deactivated",
       '/x',
     );
-    jest.spyOn(identityService, 'updateUserRole').mockRejectedValue(lastAdmin);
-    jest.spyOn(identityService, 'setUserActive').mockRejectedValue(lastAdmin);
+    jest.spyOn(identityService, 'updateUserRoles').mockRejectedValue(lastAdmin);
+    jest.spyOn(identityService, 'setUserStatus').mockRejectedValue(lastAdmin);
     renderUsers();
     await showing('1–10 of 27');
 
-    await userEvent.selectOptions(
-      screen.getByRole('combobox', { name: 'Role for Daniel Brooks' }),
-      'TRAINER',
-    );
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      "Daniel Brooks is the last active admin, so they can't be demoted or deactivated.",
-    );
+    const group = await editRoles('Daniel Brooks');
+    await userEvent.click(within(group).getByRole('checkbox', { name: 'ADMIN' }));
+    await userEvent.click(within(group).getByRole('checkbox', { name: 'TRAINER' }));
+    await saveRoles(group);
+    expect(
+      await screen.findByText(
+        "Daniel Brooks is the last active admin, so they can't be demoted or deactivated. Make another user an admin first.",
+      ),
+    ).toBeVisible();
+    await userEvent.click(within(group).getByRole('button', { name: 'Cancel' }));
 
     await userEvent.click(screen.getByRole('button', { name: 'Deactivate Daniel Brooks' }));
     await userEvent.click(
@@ -239,9 +281,9 @@ describe('UsersPage', () => {
   });
 
   test('explains CANNOT_MODIFY_SELF from the server (status)', async () => {
-    jest.spyOn(identityService, 'setUserActive').mockRejectedValue(
-      createApiError(400, 'CANNOT_MODIFY_SELF', 'You cannot deactivate yourself', '/x', {
-        active: 'You cannot deactivate yourself',
+    jest.spyOn(identityService, 'setUserStatus').mockRejectedValue(
+      createApiError(400, 'CANNOT_MODIFY_SELF', 'You cannot change your own status', '/x', {
+        status: 'You cannot change your own status',
       }),
     );
     renderUsers();
@@ -255,19 +297,19 @@ describe('UsersPage', () => {
     );
   });
 
-  test('an admin cannot change their own role or deactivate themselves', async () => {
+  test('an admin cannot change their own roles or deactivate themselves', async () => {
     renderUsers();
     await showing('1–10 of 27');
     const me = rowFor('Priya Sharma');
     expect(within(me).getByText('You')).toBeVisible();
-    const role = within(me).getByRole('combobox', { name: 'Role for Priya Sharma' });
-    expect(role).toBeDisabled();
-    expect(role).toHaveAttribute('title', "You can't change your own role");
+    const edit = within(me).getByRole('button', { name: 'Edit roles for Priya Sharma' });
+    expect(edit).toBeDisabled();
+    expect(edit).toHaveAttribute('title', "You can't change your own roles");
     const deactivate = within(me).getByRole('button', { name: 'Deactivate Priya Sharma' });
     expect(deactivate).toBeDisabled();
     expect(deactivate).toHaveAttribute('title', "You can't deactivate yourself");
     expect(
-      within(rowFor('Daniel Brooks')).getByRole('combobox', { name: 'Role for Daniel Brooks' }),
+      within(rowFor('Daniel Brooks')).getByRole('button', { name: 'Edit roles for Daniel Brooks' }),
     ).not.toHaveAttribute('title');
   });
 
@@ -276,7 +318,7 @@ describe('UsersPage', () => {
     await showing('1–10 of 27');
     await userEvent.click(screen.getByRole('button', { name: 'Deactivate Elena Novak' }));
     const dialog = screen.getByRole('dialog', { name: 'Deactivate Elena Novak?' });
-    expect(dialog).toHaveTextContent('soft delete');
+    expect(dialog).toHaveTextContent('Their data is kept.');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Deactivate' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Elena Novak was deactivated.');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -285,19 +327,19 @@ describe('UsersPage', () => {
   });
 
   test('cancelling the confirmation changes nothing', async () => {
-    const setUserActive = jest.spyOn(identityService, 'setUserActive');
+    const setUserStatus = jest.spyOn(identityService, 'setUserStatus');
     renderUsers();
     await showing('1–10 of 27');
     await userEvent.click(screen.getByRole('button', { name: 'Deactivate Noah Kim' }));
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(setUserActive).not.toHaveBeenCalled();
+    expect(setUserStatus).not.toHaveBeenCalled();
   });
 
   test('activates an inactive user after confirming', async () => {
     renderUsers();
     await showing('1–10 of 27');
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'inactive');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'INACTIVE');
     await showing('1–2 of 2');
     await userEvent.click(screen.getByRole('button', { name: 'Activate Ivy Turner' }));
     const dialog = screen.getByRole('dialog', { name: 'Activate Ivy Turner?' });
@@ -307,7 +349,7 @@ describe('UsersPage', () => {
   });
 
   test('shows a failed status change and closes the dialog', async () => {
-    jest.spyOn(identityService, 'setUserActive').mockRejectedValue(new Error('offline'));
+    jest.spyOn(identityService, 'setUserStatus').mockRejectedValue(new Error('offline'));
     renderUsers();
     await showing('1–10 of 27');
     await userEvent.click(screen.getByRole('button', { name: 'Deactivate Noah Kim' }));

@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { reviewService } from '../../services/reviewService';
-import { createApiError } from '../../services/apiError';
+import { createApiError } from '../../api/errors';
 import ReviewsPage from './ReviewsPage';
 
 jest.mock('../../services/reviewService', () => ({

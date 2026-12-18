@@ -1,20 +1,22 @@
 import { AxiosHeaders } from 'axios';
 import type { AxiosResponse } from 'axios';
-import { apiClient } from './apiClient';
-import { notificationApi, reportApi } from './api';
+import { apiClient } from '../api/client';
+import { notificationHttpApi as notificationApi, reportHttpApi as reportApi } from './api';
 import type { DashboardSummary, LmsNotification } from './api';
 
-jest.mock('./apiClient', () => ({
+jest.mock('../api/client', () => ({
   apiClient: { get: jest.fn(), patch: jest.fn() },
 }));
 
-const response = <T,>(data: T): AxiosResponse<T> => ({
-  data,
-  status: 200,
-  statusText: 'OK',
-  headers: {},
-  config: { headers: new AxiosHeaders() },
-});
+function response<T>(data: T): AxiosResponse<T> {
+  return {
+    data,
+    status: 200,
+    statusText: 'OK',
+    headers: {},
+    config: { headers: new AxiosHeaders() },
+  };
+}
 
 test('uses the shared API client to list and mark the signed-in user notifications', async () => {
   const notification: LmsNotification = {
@@ -35,11 +37,9 @@ test('uses the shared API client to list and mark the signed-in user notificatio
   });
 
   expect(apiClient.get).toHaveBeenCalledWith('/notifications', { params: { recipientId: '42' } });
-  expect(apiClient.patch).toHaveBeenCalledWith(
-    '/notifications/notice-1/read',
-    null,
-    { params: { recipientId: '42' } },
-  );
+  expect(apiClient.patch).toHaveBeenCalledWith('/notifications/notice-1/read', null, {
+    params: { recipientId: '42' },
+  });
 });
 
 test('uses the shared API client to retrieve the reports summary', async () => {

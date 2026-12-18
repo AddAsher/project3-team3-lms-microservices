@@ -1,4 +1,6 @@
-import { apiClient } from './apiClient';
+import { apiClient } from '../api/client';
+import { MOCK_NOTIFICATION } from './env';
+import { notificationMock, reportMock } from './notification/notificationMock';
 
 export type NotificationType = 'ENROLLMENT' | 'ASSESSMENT' | 'COURSE_COMPLETION';
 
@@ -20,7 +22,8 @@ export interface DashboardSummary {
   courseCompletionRate: number | null;
 }
 
-export const notificationApi = {
+/** notification-reporting-service through the gateway (VITE_MOCK_NOTIFICATION=false). */
+export const notificationHttpApi = {
   async list(recipientId: string): Promise<LmsNotification[]> {
     const { data } = await apiClient.get<LmsNotification[]>('/notifications', {
       params: { recipientId },
@@ -38,9 +41,24 @@ export const notificationApi = {
   },
 };
 
-export const reportApi = {
+export const reportHttpApi = {
   async summary(): Promise<DashboardSummary> {
     const { data } = await apiClient.get<DashboardSummary>('/admin/reports/summary');
     return data;
   },
+};
+
+/** VITE_MOCK_NOTIFICATION (default on) picks the in-memory mock; read on every call. */
+export const notificationApi: typeof notificationHttpApi = {
+  list: (recipientId) =>
+    (MOCK_NOTIFICATION ? notificationMock : notificationHttpApi).list(recipientId),
+  markRead: (notificationId, recipientId) =>
+    (MOCK_NOTIFICATION ? notificationMock : notificationHttpApi).markRead(
+      notificationId,
+      recipientId,
+    ),
+};
+
+export const reportApi: typeof reportHttpApi = {
+  summary: () => (MOCK_NOTIFICATION ? reportMock : reportHttpApi).summary(),
 };

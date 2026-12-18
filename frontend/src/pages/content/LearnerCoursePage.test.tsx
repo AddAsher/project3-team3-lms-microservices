@@ -55,7 +55,9 @@ describe('LearnerCoursePage', () => {
     const started = jest.spyOn(contentService, 'markLessonStarted');
     renderPage();
     expect(await screen.findByRole('heading', { name: 'Variables' })).toBeInTheDocument();
-    await waitFor(() => expect(started).toHaveBeenCalledWith(8, 101));
+    await waitFor(() =>
+      expect(started).toHaveBeenCalledWith('00000000-0000-4000-8000-000000000008', 101),
+    );
     expect(started).toHaveBeenCalledTimes(1);
   });
 
@@ -65,7 +67,9 @@ describe('LearnerCoursePage', () => {
     await userEvent.click(await screen.findByRole('button', { name: /Variables/ }));
     expect(started).not.toHaveBeenCalled(); // already completed
     await userEvent.click(screen.getByRole('button', { name: /Classes/ }));
-    await waitFor(() => expect(started).toHaveBeenCalledWith(8, 201));
+    await waitFor(() =>
+      expect(started).toHaveBeenCalledWith('00000000-0000-4000-8000-000000000008', 201),
+    );
   });
 
   test('still shows the lesson when saving "started" fails', async () => {
@@ -88,9 +92,16 @@ describe('LearnerCoursePage', () => {
     renderPage();
     await userEvent.click(await screen.findByRole('button', { name: /Classes/ }));
     await userEvent.click(screen.getByRole('button', { name: /Inheritance/ }));
-    await waitFor(() => expect(started).toHaveBeenCalledWith(8, 202));
+    await waitFor(() =>
+      expect(started).toHaveBeenCalledWith('00000000-0000-4000-8000-000000000008', 202),
+    );
     await act(async () =>
-      finishFirst({ lessonId: 201, learnerId: 8, status: 'IN_PROGRESS', completedAt: null }),
+      finishFirst({
+        lessonId: 201,
+        learnerId: '00000000-0000-4000-8000-000000000008',
+        status: 'IN_PROGRESS',
+        completedAt: null,
+      }),
     );
     expect(screen.getByRole('heading', { name: 'Inheritance' })).toBeInTheDocument();
   });
@@ -98,7 +109,7 @@ describe('LearnerCoursePage', () => {
   test('hides the time left once every required lesson is done', async () => {
     const done = [101, 102, 201, 202].map((lessonId) => ({
       lessonId,
-      learnerId: 8,
+      learnerId: '00000000-0000-4000-8000-000000000008',
       status: 'COMPLETED' as const,
       completedAt: '2026-12-01T10:00:00Z',
     }));

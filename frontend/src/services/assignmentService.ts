@@ -1,5 +1,5 @@
-import { apiClient } from './apiClient';
-import { USE_MOCK_API } from './env';
+import { apiClient } from '../api/client';
+import { MOCK_ENROLMENT } from './env';
 
 export type AnswerOption = 'A' | 'B' | 'C' | 'D';
 export type AssessmentStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
@@ -53,7 +53,7 @@ export interface AttemptResult {
 }
 
 export interface TrainerAttemptResult extends AttemptResult {
-  learnerId: number;
+  learnerId: string;
   learnerName: string;
 }
 
@@ -77,7 +77,7 @@ export interface NewAssessment {
 interface MockState {
   questions: Question[];
   assessments: AssessmentPaper[];
-  attempts: Array<AttemptResult & { learnerId: number }>;
+  attempts: Array<AttemptResult & { learnerId: string }>;
 }
 
 const MOCK_STORAGE_KEY = 'lms-assignment-data';
@@ -156,17 +156,15 @@ function mockNotFound(): never {
 
 export const assignmentService = {
   async listQuestionBank(courseId: number): Promise<Question[]> {
-    if (!USE_MOCK_API) {
+    if (!MOCK_ENROLMENT) {
       return (await apiClient.get<Question[]>(`/courses/${courseId}/question-bank`)).data;
     }
     return readMockState().questions.filter((question) => question.courseId === courseId);
   },
 
   async createQuestion(courseId: number, question: NewQuestion): Promise<Question> {
-    if (!USE_MOCK_API) {
-      return (
-        await apiClient.post<Question>(`/courses/${courseId}/question-bank`, question)
-      ).data;
+    if (!MOCK_ENROLMENT) {
+      return (await apiClient.post<Question>(`/courses/${courseId}/question-bank`, question)).data;
     }
     const state = readMockState();
     const created = { ...question, id: nextId(state.questions.map((item) => item.id)), courseId };
@@ -176,7 +174,7 @@ export const assignmentService = {
   },
 
   async createQuestions(courseId: number, questions: NewQuestion[]): Promise<Question[]> {
-    if (!USE_MOCK_API) {
+    if (!MOCK_ENROLMENT) {
       return (
         await apiClient.post<Question[]>(`/courses/${courseId}/question-bank/batch`, questions)
       ).data;
@@ -195,13 +193,16 @@ export const assignmentService = {
   },
 
   async deleteQuestion(questionId: number): Promise<void> {
-    if (!USE_MOCK_API) {
+    if (!MOCK_ENROLMENT) {
       await apiClient.delete(`/question-bank/${questionId}`);
       return;
     }
     const state = readMockState();
-    if (state.assessments.some((assessment) =>
-      assessment.questions.some((question) => question.id === questionId))) {
+    if (
+      state.assessments.some((assessment) =>
+        assessment.questions.some((question) => question.id === questionId),
+      )
+    ) {
       throw new Error('A question used by an assessment cannot be deleted.');
     }
     state.questions = state.questions.filter((question) => question.id !== questionId);
@@ -209,16 +210,16 @@ export const assignmentService = {
   },
 
   async listAssessments(courseId: number): Promise<AssessmentSummary[]> {
-    if (!USE_MOCK_API) {
+    if (!MOCK_ENROLMENT) {
       return (await apiClient.get<AssessmentSummary[]>(`/courses/${courseId}/assessments`)).data;
     }
-    return readMockState().assessments
-      .filter((assessment) => assessment.courseId === courseId)
+    return readMockState()
+      .assessments.filter((assessment) => assessment.courseId === courseId)
       .map(summaryOf);
   },
 
   async getAssessment(assessmentId: number): Promise<AssessmentPaper> {
-    if (!USE_MOCK_API) {
+    if (!MOCK_ENROLMENT) {
       return (await apiClient.get<AssessmentPaper>(`/assessments/${assessmentId}`)).data;
     }
     const assessment = readMockState().assessments.find((item) => item.id === assessmentId);
@@ -234,10 +235,9 @@ export const assignmentService = {
   },
 
   async createAssessment(courseId: number, request: NewAssessment): Promise<AssessmentSummary> {
-    if (!USE_MOCK_API) {
-      return (
-        await apiClient.post<AssessmentSummary>(`/courses/${courseId}/assessments`, request)
-      ).data;
+    if (!MOCK_ENROLMENT) {
+      return (await apiClient.post<AssessmentSummary>(`/courses/${courseId}/assessments`, request))
+        .data;
     }
     const state = readMockState();
     const questions = request.questionIds.map((id) => {
@@ -260,25 +260,22 @@ export const assignmentService = {
   },
 
   async publishAssessment(assessmentId: number): Promise<AssessmentSummary> {
-    if (!USE_MOCK_API) {
-      return (
-        await apiClient.patch<AssessmentSummary>(`/assessments/${assessmentId}/publish`)
-      ).data;
+    if (!MOCK_ENROLMENT) {
+      return (await apiClient.patch<AssessmentSummary>(`/assessments/${assessmentId}/publish`))
+        .data;
     }
     return changeMockAssessmentStatus(assessmentId, 'PUBLISHED');
   },
 
   async archiveAssessment(assessmentId: number): Promise<AssessmentSummary> {
-    if (!USE_MOCK_API) {
-      return (
-        await apiClient.post<AssessmentSummary>(`/assessments/${assessmentId}/archive`)
-      ).data;
+    if (!MOCK_ENROLMENT) {
+      return (await apiClient.post<AssessmentSummary>(`/assessments/${assessmentId}/archive`)).data;
     }
     return changeMockAssessmentStatus(assessmentId, 'ARCHIVED');
   },
 
   async deleteDraft(assessmentId: number): Promise<void> {
-    if (!USE_MOCK_API) {
+    if (!MOCK_ENROLMENT) {
       await apiClient.delete(`/assessments/${assessmentId}`);
       return;
     }
@@ -293,9 +290,9 @@ export const assignmentService = {
   async submitAttempt(
     assessmentId: number,
     answers: AttemptAnswer[],
-    learnerId: number,
+    learnerId: string,
   ): Promise<AttemptResult> {
-    if (!USE_MOCK_API) {
+    if (!MOCK_ENROLMENT) {
       return (
         await apiClient.post<AttemptResult>(`/assessments/${assessmentId}/attempts`, { answers })
       ).data;
@@ -328,18 +325,26 @@ export const assignmentService = {
         pointsAwarded: correct ? question.points : 0,
       };
     });
-    if (answers.some((answer) => !assessment.questions.some((question) => question.id === answer.questionId))) {
+    if (
+      answers.some(
+        (answer) => !assessment.questions.some((question) => question.id === answer.questionId),
+      )
+    ) {
       throw new Error('An answer refers to a question outside this assessment.');
     }
     const scorePoints = results.reduce((score, answer) => score + answer.pointsAwarded, 0);
-    const maximumPoints = assessment.questions.reduce((score, question) => score + question.points, 0);
-    const created: AttemptResult & { learnerId: number } = {
+    const maximumPoints = assessment.questions.reduce(
+      (score, question) => score + question.points,
+      0,
+    );
+    const created: AttemptResult & { learnerId: string } = {
       id: nextId(state.attempts.map((attempt) => attempt.id)),
       assessmentId,
       attemptNumber: previousAttempts.length + 1,
       scorePoints,
       maximumPoints,
-      scorePercent: maximumPoints === 0 ? 0 : Math.round((scorePoints / maximumPoints) * 10000) / 100,
+      scorePercent:
+        maximumPoints === 0 ? 0 : Math.round((scorePoints / maximumPoints) * 10000) / 100,
       submittedAt: new Date().toISOString(),
       answers: results,
       learnerId,
@@ -349,8 +354,8 @@ export const assignmentService = {
     return created;
   },
 
-  async listMyAttempts(assessmentId: number, learnerId: number): Promise<AttemptResult[]> {
-    if (!USE_MOCK_API) {
+  async listMyAttempts(assessmentId: number, learnerId: string): Promise<AttemptResult[]> {
+    if (!MOCK_ENROLMENT) {
       return (await apiClient.get<AttemptResult[]>(`/assessments/${assessmentId}/attempts`)).data;
     }
     return readMockState().attempts.filter(
@@ -359,11 +364,12 @@ export const assignmentService = {
   },
 
   async listTrainerResults(assessmentId: number): Promise<TrainerAttemptResult[]> {
-    if (!USE_MOCK_API) {
-      return (await apiClient.get<TrainerAttemptResult[]>(`/assessments/${assessmentId}/results`)).data;
+    if (!MOCK_ENROLMENT) {
+      return (await apiClient.get<TrainerAttemptResult[]>(`/assessments/${assessmentId}/results`))
+        .data;
     }
-    return readMockState().attempts
-      .filter((attempt) => attempt.assessmentId === assessmentId)
+    return readMockState()
+      .attempts.filter((attempt) => attempt.assessmentId === assessmentId)
       .map((attempt) => ({
         ...attempt,
         learnerName: `Learner ${attempt.learnerId}`,

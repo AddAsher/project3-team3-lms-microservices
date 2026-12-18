@@ -19,7 +19,7 @@ const modules: CourseModule[] = [
 
 const row = (lessonId: number, status: ProgressStatus): LessonProgress => ({
   lessonId,
-  learnerId: 8,
+  learnerId: '00000000-0000-4000-8000-000000000008',
   status,
   completedAt: null,
 });

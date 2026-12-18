@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { userHasRole } from '../../auth/roles';
 import type { FormEvent } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { assignmentService } from '../../services/assignmentService';
@@ -13,7 +14,7 @@ import type {
 } from '../../services/assignmentService';
 import { enrollmentService } from '../../services/enrollmentService';
 import { liveCourseService } from '../../services/liveCourseService';
-import { USE_MOCK_API } from '../../services/env';
+import { MOCK_COURSE } from '../../services/env';
 import { mockCourses } from '../../mocks/mockCourses';
 import './AssignmentsPage.css';
 
@@ -50,9 +51,9 @@ function summarizeLearnerResults(
   results: Awaited<ReturnType<typeof assignmentService.listTrainerResults>>,
 ) {
   const learners = new Map<
-    number,
+    string,
     {
-      learnerId: number;
+      learnerId: string;
       learnerName: string;
       attemptCount: number;
       highestScorePoints: number;
@@ -89,8 +90,8 @@ function summarizeLearnerResults(
 export default function AssignmentsPage() {
   const { user } = useAuth();
 
-  if (user?.role === 'TRAINER') return <TrainerAssessments />;
-  if (user?.role === 'LEARNER') return <LearnerAssessments learnerId={user.id} />;
+  if (userHasRole(user, 'TRAINER')) return <TrainerAssessments />;
+  if (user && userHasRole(user, 'LEARNER')) return <LearnerAssessments learnerId={user.id} />;
   return (
     <div className="assignments-page">
       <h1>Assessments</h1>
@@ -99,7 +100,7 @@ export default function AssignmentsPage() {
   );
 }
 
-function LearnerAssessments({ learnerId }: { learnerId: number }) {
+function LearnerAssessments({ learnerId }: { learnerId: string }) {
   const [courses, setCourses] = useState<LearnerCourse[]>([]);
   const [selectedCourseId, setSelectedCourseId] = useState<number | null>(null);
   const [assessmentView, setAssessmentView] = useState<AssessmentView | null>(null);
@@ -115,7 +116,7 @@ function LearnerAssessments({ learnerId }: { learnerId: number }) {
       try {
         const [enrollments, catalogue] = await Promise.all([
           enrollmentService.listMyEnrollments(learnerId),
-          USE_MOCK_API ? Promise.resolve(mockCourses) : liveCourseService.catalogue(),
+          MOCK_COURSE ? Promise.resolve(mockCourses) : liveCourseService.catalogue(),
         ]);
         const coursesById = new Map(catalogue.map((course) => [course.id, course]));
         const activeEnrollments = enrollments.filter((item) => item.status === 'ENROLLED');
@@ -459,7 +460,7 @@ function TrainerAssessments() {
     let active = true;
     async function loadCourses() {
       try {
-        const managed = USE_MOCK_API
+        const managed = MOCK_COURSE
           ? mockCourses.map((course) => ({ id: course.id, title: course.title }))
           : (await liveCourseService.managed()).map((course) => ({
               id: course.id,

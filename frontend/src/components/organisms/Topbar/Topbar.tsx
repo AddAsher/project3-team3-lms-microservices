@@ -2,7 +2,29 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Bell, LogOut, Menu, UserRound } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext';
-import { IS_DEV, USE_MOCK_API } from '../../../services/env';
+import { sortRoles } from '../../../auth/roles';
+import {
+  IS_DEV,
+  MOCK_CONTENT,
+  MOCK_COURSE,
+  MOCK_ENROLMENT,
+  MOCK_IDENTITY,
+  MOCK_NOTIFICATION,
+  MOCK_REVIEW,
+} from '../../../services/env';
+
+/** Modules running on mock data (VITE_MOCK_<MODULE>), shown in dev so nobody demos a mock by accident. */
+const mockedModules = () =>
+  [
+    ['identity', MOCK_IDENTITY],
+    ['course', MOCK_COURSE],
+    ['content', MOCK_CONTENT],
+    ['enrolment', MOCK_ENROLMENT],
+    ['review', MOCK_REVIEW],
+    ['notification', MOCK_NOTIFICATION],
+  ]
+    .filter(([, mocked]) => mocked)
+    .map(([name]) => name as string);
 import { Avatar, Badge, RoleBadge } from '../../atoms';
 import { DevRoleSwitcher } from '../DevRoleSwitcher/DevRoleSwitcher';
 
@@ -65,11 +87,12 @@ export const Topbar = ({
 
   const handleLogout = () => {
     setUserMenuOpen(false);
-    logout();
+    void logout();
     navigate('/login', { replace: true });
   };
 
   const fullName = user ? `${user.firstName} ${user.lastName}` : '';
+  const mocked = mockedModules();
 
   return (
     <header className="mx-4 mt-4 flex h-16 items-center gap-2 rounded-card bg-surface px-4 shadow-card sm:mx-6">
@@ -86,16 +109,16 @@ export const Topbar = ({
 
       <div className="flex-1" />
 
-      {IS_DEV && USE_MOCK_API && (
+      {IS_DEV && mocked.length > 0 && (
         <Badge
           variant="amber"
-          title="VITE_USE_MOCK_API=true: identity data is in memory, not from the backend"
+          title={`Mock data (VITE_MOCK_<MODULE>, docs/FRONTEND.md): ${mocked.join(', ')}`}
         >
-          Mock API
+          Mock: {mocked.length === 6 ? 'all' : mocked.join(', ')}
         </Badge>
       )}
-      {/* Mock mode only: with the real API, changing role = log out and log in (new JWT). */}
-      {IS_DEV && USE_MOCK_API && !presentationMode && <DevRoleSwitcher />}
+      {/* Identity mock only: with the real API a role changes when an admin changes it. */}
+      {IS_DEV && MOCK_IDENTITY && !presentationMode && <DevRoleSwitcher />}
 
       {user ? (
         <>
@@ -105,7 +128,11 @@ export const Topbar = ({
 
           <div className="hidden flex-col items-end sm:flex">
             <span className="text-sm font-medium text-gray-900">{fullName}</span>
-            <RoleBadge role={user.role} />
+            <span className="flex gap-1">
+              {sortRoles(user.roles).map((role) => (
+                <RoleBadge key={role} role={role} />
+              ))}
+            </span>
           </div>
 
           <div ref={menuRef} className="relative">

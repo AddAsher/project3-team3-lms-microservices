@@ -78,7 +78,7 @@ describe('CourseCataloguePage', () => {
     render(
       <CourseCataloguePage
         onViewDetails={jest.fn()}
-        learnerId={8}
+        learnerId={'00000000-0000-4000-8000-000000000008'}
       />,
     );
 

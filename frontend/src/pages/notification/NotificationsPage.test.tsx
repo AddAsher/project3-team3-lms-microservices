@@ -1,3 +1,4 @@
+import { makeUser } from '../../test-utils/session';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import NotificationsPage from './NotificationsPage';
 import { useAuth } from '../../context/AuthContext';
@@ -11,20 +12,18 @@ jest.mock('../../services/api', () => ({
   reportApi: { summary: jest.fn() },
 }));
 
-const user = {
-  id: 42,
+const user = makeUser({
+  id: '00000000-0000-4000-8000-000000000042',
   firstName: 'Sam',
   lastName: 'Learner',
   email: 'sam@example.test',
-  role: 'LEARNER' as const,
-  isActive: true,
-};
+});
 
 const authValue: AuthContextValue = {
   user,
   isAuthenticated: true,
   login: async () => {},
-  logout: () => {},
+  logout: async () => {},
   hasRole: () => true,
   updateUser: () => {},
   isInitializing: false,
@@ -33,7 +32,7 @@ const authValue: AuthContextValue = {
 
 const unreadNotification: LmsNotification = {
   id: 'notice-1',
-  recipientId: '42',
+  recipientId: '00000000-0000-4000-8000-000000000042',
   type: 'ENROLLMENT',
   message: 'Enrollment confirmed',
   createdAt: '2026-01-02T10:00:00Z',
@@ -55,14 +54,17 @@ test('loads notifications for the signed-in user and marks one as read', async (
   render(<NotificationsPage />);
 
   expect(await screen.findByText('Enrollment confirmed')).toBeInTheDocument();
-  expect(notificationApi.list).toHaveBeenCalledWith('42');
+  expect(notificationApi.list).toHaveBeenCalledWith('00000000-0000-4000-8000-000000000042');
   expect(screen.getByText('ENROLLMENT')).toBeInTheDocument();
   expect(screen.getByText('Unread notifications')).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole('button', { name: 'Mark as read' }));
 
   await waitFor(() => {
-    expect(notificationApi.markRead).toHaveBeenCalledWith('notice-1', '42');
+    expect(notificationApi.markRead).toHaveBeenCalledWith(
+      'notice-1',
+      '00000000-0000-4000-8000-000000000042',
+    );
     expect(screen.getByText('Read')).toBeInTheDocument();
   });
 });
@@ -76,7 +78,8 @@ test('shows an empty state when the user has no notifications', async () => {
 });
 
 test('allows retrying after notifications fail to load', async () => {
-  jest.mocked(notificationApi.list)
+  jest
+    .mocked(notificationApi.list)
     .mockRejectedValueOnce(new Error('offline'))
     .mockResolvedValueOnce([]);
 

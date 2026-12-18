@@ -1,9 +1,10 @@
-import { createApiError } from '../../services/apiError';
+import { createApiError } from '../../api/errors';
 import type { ApiError } from '../../types/api';
 import {
   errorNotice,
   errorTraceId,
   formFieldErrors,
+  lockedMessage,
   loginErrorMessage,
   requestErrorMessage,
   userAdminErrorMessage,
@@ -17,6 +18,13 @@ describe('authMessages', () => {
     [createApiError(401, 'INVALID_CREDENTIALS', 'whatever', '/p'), 'Invalid email or password'],
     [createApiError(403, 'ACCOUNT_INACTIVE', 'whatever', '/p'), 'This account is inactive'],
     [createApiError(0, 'NETWORK_ERROR', NETWORK, '/p'), NETWORK],
+    [createApiError(429, 'RATE_LIMITED', 'Wait 5 s', '/p'), 'Wait 5 s'],
+    [createApiError(503, 'SERVICE_UNAVAILABLE', 'Down', '/p'), 'Down'],
+    [
+      { ...createApiError(423, 'ACCOUNT_LOCKED', 'x', '/p'), retryAfterSeconds: 840 },
+      'Too many attempts, try again in 14 minutes.',
+    ],
+    [createApiError(423, 'ACCOUNT_LOCKED', 'x', '/p'), 'Too many attempts, try again later.'],
     [createApiError(500, 'SERVER', 'boom', '/p'), 'Something went wrong. Please try again.'],
     [new Error('offline'), 'Something went wrong. Please try again.'],
   ])('loginErrorMessage(%p)', (error, expected) => {
@@ -43,6 +51,17 @@ describe('authMessages', () => {
     });
   });
 
+  test.each([
+    [900, 'Too many attempts, try again in 15 minutes.'],
+    [61, 'Too many attempts, try again in 2 minutes.'],
+    [60, 'Too many attempts, try again in 1 minute.'],
+    [5, 'Too many attempts, try again in 1 minute.'],
+    [0, 'Too many attempts, try again later.'],
+    [undefined, 'Too many attempts, try again later.'],
+  ])('lockedMessage(%p)', (seconds, expected) => {
+    expect(lockedMessage(seconds)).toBe(expected);
+  });
+
   describe('formFieldErrors', () => {
     const fields = ['currentPassword', 'newPassword'] as const;
 
@@ -59,7 +78,7 @@ describe('authMessages', () => {
     test.each([
       [
         'a 401 (never a field error)',
-        createApiError(401, 'TOKEN_EXPIRED', 'x', '/p', { newPassword: 'x' }),
+        createApiError(401, 'INVALID_TOKEN', 'x', '/p', { newPassword: 'x' }),
       ],
       ['a 400 without fieldErrors', createApiError(400, 'MALFORMED_REQUEST', 'x', '/p')],
       ['a 400 with empty fieldErrors', { ...createApiError(400, 'X', 'x', '/p'), fieldErrors: {} }],
@@ -71,11 +90,11 @@ describe('authMessages', () => {
   });
 
   describe('userAdminErrorMessage', () => {
-    test('explains CANNOT_MODIFY_SELF for the role and for the status', () => {
-      const role = createApiError(400, 'CANNOT_MODIFY_SELF', 'x', '/p', { role: 'x' });
-      const active = createApiError(400, 'CANNOT_MODIFY_SELF', 'x', '/p', { active: 'x' });
+    test('explains CANNOT_MODIFY_SELF for the roles and for the status', () => {
+      const role = createApiError(400, 'CANNOT_MODIFY_SELF', 'x', '/p', { roles: 'x' });
+      const active = createApiError(400, 'CANNOT_MODIFY_SELF', 'x', '/p', { status: 'x' });
       expect(userAdminErrorMessage(role, 'Priya Sharma')).toBe(
-        "You can't change your own role. Ask another admin to do it.",
+        "You can't change your own roles. Ask another admin to do it.",
       );
       expect(userAdminErrorMessage(active, 'Priya Sharma')).toBe(
         "You can't deactivate or reactivate your own account. Ask another admin to do it.",

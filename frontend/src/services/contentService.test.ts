@@ -24,24 +24,24 @@ describe('getCourseContent', () => {
 
 describe('getLearnerProgress', () => {
   test("returns the learner's progress rows", async () => {
-    const progress = await getLearnerProgress(8, 1);
+    const progress = await getLearnerProgress('00000000-0000-4000-8000-000000000008', 1);
     expect(progress).toHaveLength(2);
     expect(progress[0].lessonId).toBe(101);
   });
 
   test('returns an empty array for an unknown learner', async () => {
-    expect(await getLearnerProgress(999, 1)).toEqual([]);
+    expect(await getLearnerProgress('00000000-0000-4000-8000-000000000999', 1)).toEqual([]);
   });
 });
 
 describe('isEnrolled', () => {
   test('returns true when the learner is enrolled in the course', async () => {
-    expect(await isEnrolled(8, 1)).toBe(true);
+    expect(await isEnrolled('00000000-0000-4000-8000-000000000008', 1)).toBe(true);
   });
 
   test('returns false when the learner is not enrolled', async () => {
-    expect(await isEnrolled(2, 1)).toBe(false);
-    expect(await isEnrolled(8, 2)).toBe(false);
+    expect(await isEnrolled('00000000-0000-4000-8000-000000000002', 1)).toBe(false);
+    expect(await isEnrolled('00000000-0000-4000-8000-000000000008', 2)).toBe(false);
   });
 });
 
@@ -55,17 +55,21 @@ describe('saveCourseContent', () => {
 
 describe('markLessonComplete', () => {
   test('returns a COMPLETED progress row with a completion time', async () => {
-    const row = await markLessonComplete(8, 102);
-    expect(row).toMatchObject({ lessonId: 102, learnerId: 8, status: 'COMPLETED' });
+    const row = await markLessonComplete('00000000-0000-4000-8000-000000000008', 102);
+    expect(row).toMatchObject({
+      lessonId: 102,
+      learnerId: '00000000-0000-4000-8000-000000000008',
+      status: 'COMPLETED',
+    });
     expect(row.completedAt).not.toBeNull();
   });
 });
 
 describe('markLessonStarted', () => {
   test('returns an IN_PROGRESS progress row with no completion time', async () => {
-    expect(await markLessonStarted(8, 201)).toEqual({
+    expect(await markLessonStarted('00000000-0000-4000-8000-000000000008', 201)).toEqual({
       lessonId: 201,
-      learnerId: 8,
+      learnerId: '00000000-0000-4000-8000-000000000008',
       status: 'IN_PROGRESS',
       completedAt: null,
     });
@@ -74,13 +78,13 @@ describe('markLessonStarted', () => {
 
 describe('getLearnerCourses', () => {
   test("returns the learner's enrolled courses with title and percentage", async () => {
-    expect(await getLearnerCourses(8)).toEqual([
+    expect(await getLearnerCourses('00000000-0000-4000-8000-000000000008')).toEqual([
       { courseId: 1, title: 'Java Fundamentals', completionPercent: 25 },
     ]);
   });
 
   test('returns an empty array for a learner with no enrolments', async () => {
-    expect(await getLearnerCourses(999)).toEqual([]);
+    expect(await getLearnerCourses('00000000-0000-4000-8000-000000000999')).toEqual([]);
   });
 });
 

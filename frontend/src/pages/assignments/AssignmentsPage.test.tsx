@@ -13,7 +13,11 @@ describe('AssignmentsPage', () => {
   test('learners see remaining attempts and score after submission, without past attempts', async () => {
     const user = userEvent.setup();
     signInAs('LEARNER');
-    render(<AuthProvider><AssignmentsPage /></AuthProvider>);
+    render(
+      <AuthProvider>
+        <AssignmentsPage />
+      </AuthProvider>,
+    );
 
     expect(await screen.findByText('Highest score: 0%')).toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: 'Start assessment' }));
@@ -46,7 +50,11 @@ describe('AssignmentsPage', () => {
 
     const user = userEvent.setup();
     signInAs('LEARNER');
-    render(<AuthProvider><AssignmentsPage /></AuthProvider>);
+    render(
+      <AuthProvider>
+        <AssignmentsPage />
+      </AuthProvider>,
+    );
 
     const assessmentHeading = await screen.findByRole('heading', { name: 'Two-attempt quiz' });
     const assessmentCard = assessmentHeading.closest('article');
@@ -63,16 +71,33 @@ describe('AssignmentsPage', () => {
     expect(await screen.findByText(/Your answer: B — String/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start another attempt' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Start another attempt' }));
-    expect(screen.getByText('Your previous attempts are hidden while you are taking this assessment.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Your previous attempts are hidden while you are taking this assessment.'),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/Your answer: B — String/)).not.toBeInTheDocument();
   });
 
   test('learners can switch course tabs to see assessments grouped by course', async () => {
     localStorage.clear();
-    localStorage.setItem('lms-enrollments', JSON.stringify([
-      { id: 1, learnerId: 8, courseId: 1, status: 'ENROLLED', lastEnrolledAt: '2026-11-24T10:00:00.000Z' },
-      { id: 2, learnerId: 8, courseId: 2, status: 'ENROLLED', lastEnrolledAt: '2026-11-24T10:00:00.000Z' },
-    ]));
+    localStorage.setItem(
+      'lms-enrollments',
+      JSON.stringify([
+        {
+          id: 1,
+          learnerId: '00000000-0000-4000-8000-000000000008',
+          courseId: 1,
+          status: 'ENROLLED',
+          lastEnrolledAt: '2026-11-24T10:00:00.000Z',
+        },
+        {
+          id: 2,
+          learnerId: '00000000-0000-4000-8000-000000000008',
+          courseId: 2,
+          status: 'ENROLLED',
+          lastEnrolledAt: '2026-11-24T10:00:00.000Z',
+        },
+      ]),
+    );
     const question = await assignmentService.createQuestion(2, {
       prompt: 'What is a component?',
       optionA: 'UI building block',
@@ -90,9 +115,16 @@ describe('AssignmentsPage', () => {
     await assignmentService.publishAssessment(draft.id);
 
     signInAs('LEARNER');
-    render(<AuthProvider><AssignmentsPage /></AuthProvider>);
+    render(
+      <AuthProvider>
+        <AssignmentsPage />
+      </AuthProvider>,
+    );
 
-    expect(await screen.findByRole('tab', { name: 'Java Fundamentals' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('tab', { name: 'Java Fundamentals' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
     await userEvent.click(screen.getByRole('tab', { name: 'React Development' }));
     expect(await screen.findByRole('heading', { name: 'React course check' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Java basics quiz' })).not.toBeInTheDocument();
@@ -101,7 +133,11 @@ describe('AssignmentsPage', () => {
   test('trainers can add multiple questions and create a draft assessment', async () => {
     const user = userEvent.setup();
     signInAs('TRAINER');
-    render(<AuthProvider><AssignmentsPage /></AuthProvider>);
+    render(
+      <AuthProvider>
+        <AssignmentsPage />
+      </AuthProvider>,
+    );
 
     await screen.findByRole('heading', { name: 'Manage assessments' });
     await user.type(await screen.findByLabelText('Question text'), 'What is a class?');
@@ -153,22 +189,26 @@ describe('AssignmentsPage', () => {
     await assignmentService.submitAttempt(
       assessment.id,
       [{ questionId: 101, selectedOption: 'B' }],
-      8,
+      '00000000-0000-4000-8000-000000000008',
     );
     await assignmentService.submitAttempt(
       assessment.id,
       [{ questionId: 101, selectedOption: 'A' }],
-      8,
+      '00000000-0000-4000-8000-000000000008',
     );
     await assignmentService.submitAttempt(
       assessment.id,
       [{ questionId: 101, selectedOption: 'B' }],
-      8,
+      '00000000-0000-4000-8000-000000000008',
     );
 
     const user = userEvent.setup();
     signInAs('TRAINER');
-    render(<AuthProvider><AssignmentsPage /></AuthProvider>);
+    render(
+      <AuthProvider>
+        <AssignmentsPage />
+      </AuthProvider>,
+    );
 
     const assessmentHeading = await screen.findByRole('heading', { name: 'Results quiz' });
     const assessmentCard = assessmentHeading.closest('article');
@@ -178,7 +218,11 @@ describe('AssignmentsPage', () => {
 
     expect(await screen.findByText('Attempts made: 3')).toBeInTheDocument();
     expect(screen.getByText('Highest score: 2/2 points (100%)')).toBeInTheDocument();
-    expect(screen.getByText('Learner 8 (ID: 8)')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Learner 00000000-0000-4000-8000-000000000008 (ID: 00000000-0000-4000-8000-000000000008)',
+      ),
+    ).toBeInTheDocument();
   });
 
   test('learners see loading and empty states when they have no active courses or assessments', async () => {
@@ -191,7 +235,11 @@ describe('AssignmentsPage', () => {
       }),
     );
     signInAs('LEARNER');
-    const loading = render(<AuthProvider><AssignmentsPage /></AuthProvider>);
+    const loading = render(
+      <AuthProvider>
+        <AssignmentsPage />
+      </AuthProvider>,
+    );
     await waitFor(() => expect(enrollmentService.listMyEnrollments).toHaveBeenCalled());
     expect(screen.getByRole('status')).toHaveTextContent('Loading assessments');
     resolveEnrollments([]);
@@ -199,40 +247,73 @@ describe('AssignmentsPage', () => {
     loading.unmount();
 
     jest.restoreAllMocks();
-    localStorage.setItem('lms-enrollments', JSON.stringify([
-      { id: 1, learnerId: 8, courseId: 1, status: 'ENROLLED', lastEnrolledAt: '2026-11-24' },
-    ]));
-    localStorage.setItem('lms-assignment-data', JSON.stringify({
-      questions: [],
-      assessments: [],
-      attempts: [],
-    }));
-    render(<AuthProvider><AssignmentsPage /></AuthProvider>);
-    expect(await screen.findByText('No assessments are available in this course.')).toBeInTheDocument();
+    localStorage.setItem(
+      'lms-enrollments',
+      JSON.stringify([
+        {
+          id: 1,
+          learnerId: '00000000-0000-4000-8000-000000000008',
+          courseId: 1,
+          status: 'ENROLLED',
+          lastEnrolledAt: '2026-11-24',
+        },
+      ]),
+    );
+    localStorage.setItem(
+      'lms-assignment-data',
+      JSON.stringify({
+        questions: [],
+        assessments: [],
+        attempts: [],
+      }),
+    );
+    render(
+      <AuthProvider>
+        <AssignmentsPage />
+      </AuthProvider>,
+    );
+    expect(
+      await screen.findByText('No assessments are available in this course.'),
+    ).toBeInTheDocument();
   });
 
   test('learners receive load, open, incomplete, and submission errors', async () => {
     const user = userEvent.setup();
     signInAs('LEARNER');
     jest.spyOn(enrollmentService, 'listMyEnrollments').mockRejectedValueOnce(new Error('offline'));
-    const failedLoad = render(<AuthProvider><AssignmentsPage /></AuthProvider>);
+    const failedLoad = render(
+      <AuthProvider>
+        <AssignmentsPage />
+      </AuthProvider>,
+    );
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Assessments could not be loaded. Please try again.',
     );
     failedLoad.unmount();
 
     jest.spyOn(assignmentService, 'getAssessment').mockRejectedValueOnce(new Error('offline'));
-    render(<AuthProvider><AssignmentsPage /></AuthProvider>);
+    render(
+      <AuthProvider>
+        <AssignmentsPage />
+      </AuthProvider>,
+    );
     await user.click(await screen.findByRole('button', { name: 'Start assessment' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('This assessment could not be opened.');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This assessment could not be opened.',
+    );
     jest.restoreAllMocks();
 
-    render(<AuthProvider><AssignmentsPage /></AuthProvider>);
+    render(
+      <AuthProvider>
+        <AssignmentsPage />
+      </AuthProvider>,
+    );
     await user.click(await screen.findByRole('button', { name: 'Start assessment' }));
     await user.click(screen.getByRole('button', { name: 'Submit assessment' }));
     expect(screen.getByRole('alert')).toHaveTextContent('Answer every question before submitting.');
 
-    jest.spyOn(assignmentService, 'submitAttempt')
+    jest
+      .spyOn(assignmentService, 'submitAttempt')
       .mockRejectedValueOnce('unexpected')
       .mockRejectedValueOnce(new Error('The attempt limit for this assessment has been reached.'));
     await user.click(screen.getByRole('radio', { name: /int/ }));
@@ -248,17 +329,39 @@ describe('AssignmentsPage', () => {
 
   test('learners see unavailable course handling and assessments exhausted after all attempts', async () => {
     const user = userEvent.setup();
-    localStorage.setItem('lms-enrollments', JSON.stringify([
-      { id: 1, learnerId: 8, courseId: 999, status: 'ENROLLED', lastEnrolledAt: '2026-11-24' },
-    ]));
+    localStorage.setItem(
+      'lms-enrollments',
+      JSON.stringify([
+        {
+          id: 1,
+          learnerId: '00000000-0000-4000-8000-000000000008',
+          courseId: 999,
+          status: 'ENROLLED',
+          lastEnrolledAt: '2026-11-24',
+        },
+      ]),
+    );
     signInAs('LEARNER');
-    const unavailableCourse = render(<AuthProvider><AssignmentsPage /></AuthProvider>);
+    const unavailableCourse = render(
+      <AuthProvider>
+        <AssignmentsPage />
+      </AuthProvider>,
+    );
     expect(await screen.findByText('No active course enrollments were found.')).toBeInTheDocument();
     unavailableCourse.unmount();
 
-    localStorage.setItem('lms-enrollments', JSON.stringify([
-      { id: 1, learnerId: 8, courseId: 1, status: 'ENROLLED', lastEnrolledAt: '2026-11-24' },
-    ]));
+    localStorage.setItem(
+      'lms-enrollments',
+      JSON.stringify([
+        {
+          id: 1,
+          learnerId: '00000000-0000-4000-8000-000000000008',
+          courseId: 1,
+          status: 'ENROLLED',
+          lastEnrolledAt: '2026-11-24',
+        },
+      ]),
+    );
     const draft = await assignmentService.createAssessment(1, {
       title: 'One-shot quiz',
       attemptLimit: 1,
@@ -268,10 +371,14 @@ describe('AssignmentsPage', () => {
     await assignmentService.submitAttempt(
       published.id,
       [{ questionId: 101, selectedOption: 'A' }],
-      8,
+      '00000000-0000-4000-8000-000000000008',
     );
 
-    render(<AuthProvider><AssignmentsPage /></AuthProvider>);
+    render(
+      <AuthProvider>
+        <AssignmentsPage />
+      </AuthProvider>,
+    );
     const card = (await screen.findByRole('heading', { name: 'One-shot quiz' })).closest('article');
     expect(card).not.toBeNull();
     if (!card) return;
@@ -291,7 +398,7 @@ describe('AssignmentsPage', () => {
     await assignmentService.submitAttempt(
       assessment.id,
       [{ questionId: 101, selectedOption: 'A' }],
-      8,
+      '00000000-0000-4000-8000-000000000008',
     );
     const saved = JSON.parse(localStorage.getItem('lms-assignment-data') ?? '{}');
     saved.attempts[0].answers[0].questionId = 999;
@@ -299,7 +406,11 @@ describe('AssignmentsPage', () => {
 
     const user = userEvent.setup();
     signInAs('LEARNER');
-    render(<AuthProvider><AssignmentsPage /></AuthProvider>);
+    render(
+      <AuthProvider>
+        <AssignmentsPage />
+      </AuthProvider>,
+    );
     await user.click(await screen.findByRole('button', { name: 'Review past attempts' }));
 
     expect(await screen.findByRole('heading', { name: 'Attempt 1: 100%' })).toBeInTheDocument();
@@ -316,7 +427,11 @@ describe('AssignmentsPage', () => {
       }),
     );
     signInAs('LEARNER');
-    const page = render(<AuthProvider><AssignmentsPage /></AuthProvider>);
+    const page = render(
+      <AuthProvider>
+        <AssignmentsPage />
+      </AuthProvider>,
+    );
     await waitFor(() => expect(enrollmentService.listMyEnrollments).toHaveBeenCalled());
     page.unmount();
     await act(async () => {
@@ -333,7 +448,11 @@ describe('AssignmentsPage', () => {
       }),
     );
     signInAs('LEARNER');
-    const page = render(<AuthProvider><AssignmentsPage /></AuthProvider>);
+    const page = render(
+      <AuthProvider>
+        <AssignmentsPage />
+      </AuthProvider>,
+    );
     await waitFor(() => expect(enrollmentService.listMyEnrollments).toHaveBeenCalled());
     page.unmount();
     await act(async () => {
@@ -345,20 +464,30 @@ describe('AssignmentsPage', () => {
   test('trainers can handle empty banks and recover from question, draft, status, and results failures', async () => {
     const user = userEvent.setup();
     signInAs('TRAINER');
-    localStorage.setItem('lms-assignment-data', JSON.stringify({
-      questions: [],
-      assessments: [],
-      attempts: [],
-    }));
-    render(<AuthProvider><AssignmentsPage /></AuthProvider>);
-    expect(await screen.findByText(
-      'Add at least one question to the question bank before creating an assessment.',
-    )).toBeInTheDocument();
+    localStorage.setItem(
+      'lms-assignment-data',
+      JSON.stringify({
+        questions: [],
+        assessments: [],
+        attempts: [],
+      }),
+    );
+    render(
+      <AuthProvider>
+        <AssignmentsPage />
+      </AuthProvider>,
+    );
+    expect(
+      await screen.findByText(
+        'Add at least one question to the question bank before creating an assessment.',
+      ),
+    ).toBeInTheDocument();
     expect(screen.getByText('No draft assessments.')).toBeInTheDocument();
     expect(screen.getByText('No published assessments.')).toBeInTheDocument();
     expect(screen.getByText('No archived assessments.')).toBeInTheDocument();
 
-    const createQuestions = jest.spyOn(assignmentService, 'createQuestions')
+    const createQuestions = jest
+      .spyOn(assignmentService, 'createQuestions')
       .mockRejectedValueOnce(new Error('offline'));
     await user.type(screen.getByLabelText('Question text'), 'Question?');
     await user.type(screen.getByLabelText('Option A for question 1'), 'A');
@@ -377,17 +506,21 @@ describe('AssignmentsPage', () => {
       title: 'Manage quiz',
       questionIds: [101],
     });
-    const deleteQuestion = jest.spyOn(assignmentService, 'deleteQuestion')
+    const deleteQuestion = jest
+      .spyOn(assignmentService, 'deleteQuestion')
       .mockRejectedValueOnce('unexpected');
-    const publish = jest.spyOn(assignmentService, 'publishAssessment')
+    const publish = jest
+      .spyOn(assignmentService, 'publishAssessment')
       .mockRejectedValueOnce(new Error('offline'));
     jest.spyOn(assignmentService, 'listTrainerResults').mockRejectedValueOnce(new Error('offline'));
-    render(<AuthProvider><AssignmentsPage /></AuthProvider>);
+    render(
+      <AuthProvider>
+        <AssignmentsPage />
+      </AuthProvider>,
+    );
 
     await user.click(await screen.findByRole('button', { name: 'Delete question' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Question could not be deleted.',
-    );
+    expect(await screen.findByRole('alert')).toHaveTextContent('Question could not be deleted.');
     expect(deleteQuestion).toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: `Publish ${draft.title}` }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -406,7 +539,11 @@ describe('AssignmentsPage', () => {
   test('trainers can manage the question bank, validate drafts, inspect empty results, and archive quizzes', async () => {
     const user = userEvent.setup();
     signInAs('TRAINER');
-    render(<AuthProvider><AssignmentsPage /></AuthProvider>);
+    render(
+      <AuthProvider>
+        <AssignmentsPage />
+      </AuthProvider>,
+    );
 
     await screen.findByRole('heading', { name: 'Manage assessments' });
     await user.type(await screen.findByLabelText('Assessment title'), 'Trainer quiz');
@@ -446,15 +583,21 @@ describe('AssignmentsPage', () => {
     await user.click(within(addedQuestionRow).getByRole('button', { name: 'Delete question' }));
     expect(await screen.findByText('Question deleted from the course bank.')).toBeInTheDocument();
 
-    const publishedCard = screen.getByRole('heading', { name: 'Java basics quiz' }).closest('article');
+    const publishedCard = screen
+      .getByRole('heading', { name: 'Java basics quiz' })
+      .closest('article');
     expect(publishedCard).not.toBeNull();
     if (!publishedCard) return;
     await user.click(within(publishedCard).getByRole('button', { name: 'View results' }));
     expect(await screen.findByText('No attempts have been submitted.')).toBeInTheDocument();
-    await user.click(within(publishedCard).getByRole('button', { name: 'Archive Java basics quiz' }));
+    await user.click(
+      within(publishedCard).getByRole('button', { name: 'Archive Java basics quiz' }),
+    );
     expect(await screen.findByText('Assessment archived.')).toBeInTheDocument();
     expect(screen.getByText('Status: ARCHIVED; attempts allowed: 1')).toBeInTheDocument();
-    const archivedCard = screen.getByRole('heading', { name: 'Java basics quiz' }).closest('article');
+    const archivedCard = screen
+      .getByRole('heading', { name: 'Java basics quiz' })
+      .closest('article');
     expect(archivedCard).not.toBeNull();
     if (!archivedCard) return;
     await user.click(within(archivedCard).getByRole('button', { name: 'View results' }));
@@ -468,15 +611,22 @@ describe('AssignmentsPage', () => {
       title: 'Failure quiz',
       questionIds: [101],
     });
-    const createAssessment = jest.spyOn(assignmentService, 'createAssessment')
+    const createAssessment = jest
+      .spyOn(assignmentService, 'createAssessment')
       .mockRejectedValueOnce(new Error('offline'));
-    const deleteDraft = jest.spyOn(assignmentService, 'deleteDraft')
+    const deleteDraft = jest
+      .spyOn(assignmentService, 'deleteDraft')
       .mockRejectedValueOnce('unexpected');
     jest.spyOn(assignmentService, 'archiveAssessment').mockRejectedValueOnce(new Error('offline'));
-    jest.spyOn(assignmentService, 'listQuestionBank')
+    jest
+      .spyOn(assignmentService, 'listQuestionBank')
       .mockResolvedValueOnce(await assignmentService.listQuestionBank(1))
       .mockRejectedValueOnce(new Error('offline'));
-    render(<AuthProvider><AssignmentsPage /></AuthProvider>);
+    render(
+      <AuthProvider>
+        <AssignmentsPage />
+      </AuthProvider>,
+    );
 
     await user.click(await screen.findByRole('checkbox', { name: /Which Java type/ }));
     await user.type(screen.getByLabelText('Assessment title'), 'Cannot save');
@@ -493,9 +643,7 @@ describe('AssignmentsPage', () => {
     expect(deleteDraft).toHaveBeenCalled();
 
     await user.click(screen.getByRole('button', { name: 'Archive Java basics quiz' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Assessment could not be archived.',
-    );
+    expect(await screen.findByRole('alert')).toHaveTextContent('Assessment could not be archived.');
 
     await user.selectOptions(screen.getByLabelText('Course'), '2');
     expect(await screen.findByRole('alert')).toHaveTextContent(

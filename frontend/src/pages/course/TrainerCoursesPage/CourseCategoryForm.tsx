@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { toApiError } from '../../../services/apiError';
+import { toApiError } from '../../../api/errors';
 import { liveCourseService } from '../../../services/liveCourseService';
 
 export function CourseCategoryForm() {
@@ -45,8 +45,16 @@ export function CourseCategoryForm() {
           Add Category
         </button>
       </form>
-      {message && <p className="course-category-result" role="status">{message}</p>}
-      {error && <p className="course-category-result" role="alert">{error}</p>}
+      {message && (
+        <p className="course-category-result" role="status">
+          {message}
+        </p>
+      )}
+      {error && (
+        <p className="course-category-result" role="alert">
+          {error}
+        </p>
+      )}
     </section>
   );
 }

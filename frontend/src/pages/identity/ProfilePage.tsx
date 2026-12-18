@@ -10,6 +10,7 @@ import {
   Spinner,
 } from '../../components/atoms';
 import { FormField, PasswordField } from '../../components/molecules';
+import { sortRoles } from '../../auth/roles';
 import { useAuth } from '../../context/AuthContext';
 import { useForm } from '../../hooks/useForm';
 import { identityService } from '../../services/identityService';
@@ -35,6 +36,11 @@ function StatusAlert({ status }: { status: FormStatus | null }) {
 
 const memberSince = (iso: string) =>
   new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(iso));
+
+const lastSignIn = (iso: string) =>
+  new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' }).format(
+    new Date(iso),
+  );
 
 function SubmitButton({
   busy,
@@ -66,7 +72,7 @@ function EditNameForm({ user, onSaved }: { user: User; onSaved: (user: User) => 
   const onSubmit = form.handleSubmit(async (values) => {
     setStatus(null);
     try {
-      const updated = await identityService.updateProfile(user.id, values);
+      const updated = await identityService.updateProfile(values);
       onSaved(updated);
       form.reset({ firstName: updated.firstName, lastName: updated.lastName });
       setStatus({ ok: true, message: 'Your name was updated.' });
@@ -103,16 +109,19 @@ function EditNameForm({ user, onSaved }: { user: User; onSaved: (user: User) => 
 
 const emptyPasswords = { currentPassword: '', newPassword: '', confirmPassword: '' };
 
-function ChangePasswordForm({ userId }: { userId: number }) {
+function ChangePasswordForm() {
   const form = useForm(emptyPasswords, validatePasswordChange);
   const [status, setStatus] = useState<FormStatus | null>(null);
 
   const onSubmit = form.handleSubmit(async ({ currentPassword, newPassword }) => {
     setStatus(null);
     try {
-      await identityService.changePassword(userId, { currentPassword, newPassword });
+      await identityService.changePassword({ currentPassword, newPassword });
       form.reset();
-      setStatus({ ok: true, message: 'Your password was changed.' });
+      setStatus({
+        ok: true,
+        message: 'Your password was changed. Your other sessions were signed out.',
+      });
     } catch (error) {
       // 400 INVALID_CURRENT_PASSWORD → currentPassword; unchanged/weak password → newPassword.
       // A 401 is not a field error: the session is gone and the app logs out by itself.
@@ -167,18 +176,23 @@ export default function ProfilePage() {
           <p className="mt-3 text-lg font-semibold text-gray-900">{fullName}</p>
           <p className="text-sm break-all text-gray-600">{user.email}</p>
           <div className="mt-3 flex justify-center gap-2">
-            <RoleBadge role={user.role} />
-            <Badge variant={user.isActive ? 'green' : 'red'}>
-              {user.isActive ? 'Active' : 'Inactive'}
+            {sortRoles(user.roles).map((role) => (
+              <RoleBadge key={role} role={role} />
+            ))}
+            <Badge variant={user.status === 'ACTIVE' ? 'green' : 'red'}>
+              {user.status === 'ACTIVE' ? 'Active' : 'Inactive'}
             </Badge>
           </div>
-          {user.createdAt && (
-            <p className="mt-4 text-xs text-gray-400">Member since {memberSince(user.createdAt)}</p>
+          <p className="mt-4 text-xs text-gray-400">Member since {memberSince(user.createdAt)}</p>
+          {user.lastLoginAt && (
+            <p className="mt-1 text-xs text-gray-400">
+              Last sign-in {lastSignIn(user.lastLoginAt)}
+            </p>
           )}
         </Card>
         <div className="space-y-6 lg:col-span-2">
           <EditNameForm key={user.id} user={user} onSaved={updateUser} />
-          <ChangePasswordForm userId={user.id} />
+          <ChangePasswordForm />
         </div>
       </div>
     </div>

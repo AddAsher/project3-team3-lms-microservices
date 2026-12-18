@@ -1,4 +1,4 @@
-// contentService delegates every call to contentMock or contentApi, picked by USE_MOCK_API.
+// contentService delegates every call to contentMock or contentApi, picked by MOCK_CONTENT.
 import { contentApi } from './content/contentApi';
 import { contentMock } from './content/contentMock';
 import * as contentService from './contentService';
@@ -6,29 +6,29 @@ import * as contentService from './contentService';
 let mockUseMockApi = true;
 jest.mock('./env', () => ({
   __esModule: true,
-  API_BASE_URL: 'http://localhost:8080/api/v1',
+  API_BASE_URL: 'http://localhost:8080',
   IS_DEV: true,
   MOCK_LATENCY_MS: 0,
-  get USE_MOCK_API() {
+  get MOCK_CONTENT() {
     return mockUseMockApi;
   },
 }));
 
 const calls: [keyof typeof contentMock, unknown[]][] = [
   ['getCourseContent', [1]],
-  ['getLearnerProgress', [8, 1]],
-  ['isEnrolled', [8, 1]],
-  ['markLessonComplete', [8, 102]],
-  ['markLessonStarted', [8, 102]],
+  ['getLearnerProgress', ['00000000-0000-4000-8000-000000000008', 1]],
+  ['isEnrolled', ['00000000-0000-4000-8000-000000000008', 1]],
+  ['markLessonComplete', ['00000000-0000-4000-8000-000000000008', 102]],
+  ['markLessonStarted', ['00000000-0000-4000-8000-000000000008', 102]],
   ['saveCourseContent', [1, []]],
-  ['getLearnerCourses', [8]],
+  ['getLearnerCourses', ['00000000-0000-4000-8000-000000000008']],
   ['getTrainerCourses', []],
 ];
 
 describe('contentService switch', () => {
   afterEach(() => jest.restoreAllMocks());
 
-  test.each(calls)('%s uses the mock when USE_MOCK_API is true', async (method, args) => {
+  test.each(calls)('%s uses the mock when MOCK_CONTENT is true', async (method, args) => {
     mockUseMockApi = true;
     const mock = jest.spyOn(contentMock, method).mockResolvedValue(undefined as never);
     const api = jest.spyOn(contentApi, method).mockResolvedValue(undefined as never);
@@ -37,7 +37,7 @@ describe('contentService switch', () => {
     expect(api).not.toHaveBeenCalled();
   });
 
-  test.each(calls)('%s uses the real API when USE_MOCK_API is false', async (method, args) => {
+  test.each(calls)('%s uses the real API when MOCK_CONTENT is false', async (method, args) => {
     mockUseMockApi = false;
     const mock = jest.spyOn(contentMock, method).mockResolvedValue(undefined as never);
     const api = jest.spyOn(contentApi, method).mockResolvedValue(undefined as never);

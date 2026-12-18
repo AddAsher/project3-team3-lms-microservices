@@ -1,4 +1,4 @@
-import { createApiError, isApiError } from './apiError';
+import { createApiError, isApiError } from './errors';
 
 describe('apiError', () => {
   test('createApiError builds the backend ErrorResponse shape', () => {

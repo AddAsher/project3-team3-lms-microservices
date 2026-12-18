@@ -1,7 +1,7 @@
-import { apiClient } from './apiClient';
-import { reviewService } from './reviewService';
+import { apiClient } from '../api/client';
+import { reviewApi as reviewService } from './reviewService';
 
-jest.mock('./apiClient', () => ({
+jest.mock('../api/client', () => ({
   apiClient: {
     get: jest.fn(),
     post: jest.fn(),

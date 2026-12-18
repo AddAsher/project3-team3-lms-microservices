@@ -1,28 +1,27 @@
 /*
- * identityService — the ONLY way M1 pages get identity data. Callers never know which
- * implementation answers; both keep the same signatures and throw the same ApiError shape.
+ * identityService — the ONLY way pages get identity data. Callers never know which implementation
+ * answers; both keep the same signatures and throw the same ApiError shape.
  *
- *   VITE_USE_MOCK_API=true  → identity/identityMock.ts: in-memory, seeded with the 27 demo users,
- *                             no backend needed (Jest, offline demos).
- *   VITE_USE_MOCK_API=false → identity/identityApi.ts: real calls through apiClient (base URL,
- *                             Bearer token, errors mapped by toApiError, global 401 → logout).
+ *   VITE_MOCK_IDENTITY=true  → identity/identityMock.ts: in-memory, the 27 seed users (Jest,
+ *                              offline demos). Also on with VITE_USE_MOCK_API=true.
+ *   otherwise (default)      → identity/identityApi.ts: identity-service through the gateway.
  *
- *   login           POST   /auth/login
- *   register        POST   /auth/register
- *   getMe           GET    /users/me
- *   updateProfile   PUT    /users/{id}
- *   changePassword  PUT    /users/{id}/password          (204)
- *   listUsers       GET    /users?page&size&search&role&active
- *   updateUserRole  PUT    /users/{id}/role
- *   setUserActive   DELETE /users/{id} (deactivate, soft delete) / PUT /users/{id}/activate
+ *   login            POST  /auth/login                  401 INVALID_CREDENTIALS, 403 ACCOUNT_INACTIVE,
+ *                                                       423 ACCOUNT_LOCKED (+ retryAfterSeconds)
+ *   refresh          POST  /auth/refresh                401 INVALID_REFRESH_TOKEN
+ *   logout           POST  /auth/logout                 (204, also for an unknown token)
+ *   register         POST  /auth/register               201; 409 EMAIL_EXISTS
+ *   getMe            GET   /users/me
+ *   updateProfile    PATCH /users/me
+ *   changePassword   PUT   /users/me/password           204; 400 INVALID_CURRENT_PASSWORD
+ *   listUsers        GET   /admin/users?page&size&search&role&status
+ *   updateUserRoles  PATCH /admin/users/{id}/roles      400 CANNOT_MODIFY_SELF, 409 LAST_ADMIN
+ *   setUserStatus    PATCH /admin/users/{id}/status     400 CANNOT_MODIFY_SELF, 409 LAST_ADMIN
  *
- * Failures reject with an ApiError: 401 INVALID_CREDENTIALS (login), 401 UNAUTHORIZED /
- * TOKEN_EXPIRED / INVALID_TOKEN (session gone: the app logs out by itself), 403 ACCOUNT_INACTIVE,
- * 403 FORBIDDEN, 400 VALIDATION_FAILED / INVALID_CURRENT_PASSWORD / CANNOT_MODIFY_SELF,
- * 404 NOT_FOUND, 409 EMAIL_EXISTS / LAST_ADMIN, 0 NETWORK_ERROR (backend unreachable).
+ * Also everywhere: 400 VALIDATION_FAILED (fieldErrors), 429 RATE_LIMITED, 503 SERVICE_UNAVAILABLE,
+ * 0 NETWORK_ERROR. 401 INVALID_TOKEN / TOKEN_REVOKED are handled by apiClient, not the pages.
  */
-import type { Role } from '../types/auth';
-import { USE_MOCK_API } from './env';
+import { MOCK_IDENTITY } from './env';
 import { identityApi } from './identity/identityApi';
 import { identityMock } from './identity/identityMock';
 import type { IdentityImplementation } from './identity/identityTypes';
@@ -34,20 +33,22 @@ export type {
   RegisterRequest,
   UpdateProfileRequest,
 } from './identity/identityTypes';
-export { resetMockStore, SESSION_DURATION_MS } from './identity/identityMock';
+export { ACCESS_TOKEN_TTL_MS, resetMockStore } from './identity/identityMock';
 
-/** The implementation in use. Read on every call, so a test can flip USE_MOCK_API. */
+/** The implementation in use. Read on every call, so a test can flip MOCK_IDENTITY. */
 function implementation(): IdentityImplementation {
-  return USE_MOCK_API ? identityMock : identityApi;
+  return MOCK_IDENTITY ? identityMock : identityApi;
 }
 
 export const identityService: IdentityImplementation = {
-  login: (email: string, password: string) => implementation().login(email, password),
+  login: (email, password) => implementation().login(email, password),
+  refresh: (refreshToken) => implementation().refresh(refreshToken),
+  logout: (refreshToken) => implementation().logout(refreshToken),
   register: (request) => implementation().register(request),
   getMe: () => implementation().getMe(),
-  updateProfile: (id, request) => implementation().updateProfile(id, request),
-  changePassword: (id, request) => implementation().changePassword(id, request),
+  updateProfile: (request) => implementation().updateProfile(request),
+  changePassword: (request) => implementation().changePassword(request),
   listUsers: (params) => implementation().listUsers(params),
-  updateUserRole: (id: number, role: Role) => implementation().updateUserRole(id, role),
-  setUserActive: (id: number, active: boolean) => implementation().setUserActive(id, active),
+  updateUserRoles: (id, roles) => implementation().updateUserRoles(id, roles),
+  setUserStatus: (id, status) => implementation().setUserStatus(id, status),
 };

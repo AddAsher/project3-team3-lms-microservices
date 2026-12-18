@@ -1,12 +1,13 @@
 import { useId, useState } from 'react';
 import { useAuth } from '../../../context/AuthContext';
-import { isApiError } from '../../../services/apiError';
+import { isApiError } from '../../../api/errors';
+import { primaryRole } from '../../../auth/roles';
 import { ROLES } from '../../../types/auth';
 import type { Role } from '../../../types/auth';
 
 /**
  * Dev + mock API only: log in as the demo account of another role in one click (uses the login
- * flow). Rendered by Topbar when IS_DEV && USE_MOCK_API; renders nothing when devLoginAs is
+ * flow). Rendered by Topbar when IS_DEV && MOCK_IDENTITY; renders nothing when devLoginAs is
  * unavailable. With the real API a role only changes through log out → log in (new JWT).
  */
 export const DevRoleSwitcher = () => {
@@ -33,7 +34,7 @@ export const DevRoleSwitcher = () => {
       <select
         id={id}
         className="rounded border border-amber-300 bg-surface px-1 py-0.5 text-xs text-gray-800"
-        value={user?.role ?? ''}
+        value={user ? primaryRole(user) : ''}
         onChange={(event) => handleChange(event.target.value as Role)}
       >
         {!user && (

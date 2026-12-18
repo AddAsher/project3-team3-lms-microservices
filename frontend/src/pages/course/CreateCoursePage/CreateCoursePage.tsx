@@ -1,9 +1,10 @@
 import { useState } from 'react';
+import { userHasRole } from '../../../auth/roles';
 import './CreateCoursePage.css';
 import '../../../styles/components.css';
 import { saveDraftCourse } from '../../../services/courseStorage';
 import { liveCourseService } from '../../../services/liveCourseService';
-import { USE_MOCK_API } from '../../../services/env';
+import { MOCK_COURSE } from '../../../services/env';
 import { useCourseCategories } from '../useCourseCategories';
 import { useAuth } from '../../../context/AuthContext';
 import { useActiveTrainers } from '../useActiveTrainers';
@@ -17,7 +18,7 @@ type FieldErrors = Partial<Record<RequiredCourseField, string>>;
 
 export default function CreateCoursePage({ onSaved }: CreateCoursePageProps) {
   const { user } = useAuth();
-  const isAdmin = user?.role === 'ADMIN';
+  const isAdmin = userHasRole(user, 'ADMIN');
   const currentUserName = user ? `${user.firstName} ${user.lastName}` : 'Not assigned';
 
   // Form values
@@ -37,7 +38,7 @@ export default function CreateCoursePage({ onSaved }: CreateCoursePageProps) {
 
   // The trainer responsible for the course
   const [trainerId, setTrainerId] = useState('');
-  const { trainers, trainerDirectoryStatus } = useActiveTrainers(isAdmin ? user.id : undefined);
+  const { trainers, trainerDirectoryStatus } = useActiveTrainers(isAdmin ? user?.id : undefined);
 
   const selectedTrainer = trainers.find((trainer) => String(trainer.id) === trainerId);
   const trainerPlaceholder =
@@ -53,7 +54,7 @@ export default function CreateCoursePage({ onSaved }: CreateCoursePageProps) {
         id: selectedTrainer.id,
         name: `${selectedTrainer.firstName} ${selectedTrainer.lastName}`,
       }
-    : user?.role === 'TRAINER' && user.isActive
+    : user && userHasRole(user, 'TRAINER') && user.status === 'ACTIVE'
       ? { id: user.id, name: currentUserName }
       : undefined;
 
@@ -89,17 +90,17 @@ export default function CreateCoursePage({ onSaved }: CreateCoursePageProps) {
       objectives: objectives.trim(),
       prerequisites: prerequisites.trim(),
       status: 'DRAFT' as const,
-      trainerId: assignedTrainer?.id ?? 0,
+      trainerId: assignedTrainer?.id ?? '',
       trainerName: assignedTrainer?.name ?? 'Not assigned',
     };
 
     setSaving(true);
     try {
-      if (!USE_MOCK_API) await liveCourseService.create(newCourse);
+      if (!MOCK_COURSE) await liveCourseService.create(newCourse);
       else saveDraftCourse(newCourse);
     } catch {
       setError(
-        !USE_MOCK_API ? 'Unable to save the draft.' : 'Unable to save the draft in this browser.',
+        !MOCK_COURSE ? 'Unable to save the draft.' : 'Unable to save the draft in this browser.',
       );
       setMessage('');
       return;

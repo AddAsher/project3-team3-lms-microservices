@@ -1,11 +1,11 @@
 import type { CourseModule, Lesson, LessonProgress } from '../../types/content';
-import { apiClient } from '../apiClient';
+import { apiClient } from '../../api/client';
 import type { ContentImplementation } from './contentTypes';
 
 /** GET /courses/{id}/progress: the learner's rows plus the backend's own percentage. */
 type CourseProgressResponse = {
   courseId: number;
-  learnerId: number;
+  learnerId: string;
   completionPercent: number;
   lessons: LessonProgress[];
 };
@@ -120,7 +120,7 @@ const getTrainerCourses = async () =>
     title: course.title,
   }));
 
-// Real backend calls (VITE_USE_MOCK_API=false). apiClient adds the login token, and the backend
+// Real backend calls (VITE_MOCK_CONTENT=false). apiClient adds the login token, and the backend
 // works out the learner from it, so learnerId is not sent.
 export const contentApi: ContentImplementation = {
   getCourseContent,

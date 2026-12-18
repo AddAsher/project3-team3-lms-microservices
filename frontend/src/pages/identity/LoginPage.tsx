@@ -34,7 +34,7 @@ export default function LoginPage() {
   if (isAuthenticated) {
     const { from } = state;
     const target =
-      from && isRoleAllowed(user?.role, state.roles)
+      from && isRoleAllowed(user?.roles, state.roles)
         ? `${from.pathname}${from.search ?? ''}${from.hash ?? ''}`
         : '/';
     return <Navigate to={target} replace />;
@@ -57,11 +57,11 @@ export default function LoginPage() {
       </div>
 
       {state.registered && <Alert variant="success">Account created — please log in.</Alert>}
-      {sessionEndReason === 'role_changed' ? (
-        <Alert variant="info">Your role was changed. Please log in again.</Alert>
+      {sessionEndReason === 'revoked' ? (
+        <Alert variant="info">Your access was changed. Please sign in again.</Alert>
       ) : (
         sessionExpired && (
-          <Alert variant="warning">Your session expired. Please log in again.</Alert>
+          <Alert variant="warning">Your session expired. Please sign in again.</Alert>
         )
       )}
       {serverError && (
@@ -104,6 +104,7 @@ export default function LoginPage() {
         </Link>
       </p>
 
+      {/* Dev server only (never in a build): the seed users of docs/SEED_USERS.md. */}
       {IS_DEV && (
         <section
           aria-labelledby="demo-accounts-heading"

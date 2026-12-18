@@ -2,10 +2,10 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AuthProvider, useAuth } from '../../context/AuthContext';
 import { DEMO_PASSWORD } from '../../mocks/identity';
-import { notifyUnauthorized } from '../../services/apiClient';
-import { createApiError } from '../../services/apiError';
+import { endSession } from '../../api/client';
+import { createApiError } from '../../api/errors';
 import { identityService } from '../../services/identityService';
-import { clearSession, signInAs } from '../../test-utils/session';
+import { clearSession, makeUser, signInAs } from '../../test-utils/session';
 import ProfilePage from './ProfilePage';
 
 function TopbarName() {
@@ -42,19 +42,29 @@ describe('ProfilePage', () => {
     expect(screen.getByText('Member since September 4, 2026')).toBeInTheDocument();
   });
 
-  test('hides member-since when the user has no createdAt, and shows inactive status', async () => {
+  test('shows every role (in a fixed order), the inactive status and the last sign-in', async () => {
     signInAs('LEARNER');
-    jest.spyOn(identityService, 'getMe').mockResolvedValue({
-      id: 8,
-      firstName: 'Elena',
-      lastName: 'Novak',
-      email: 'learner1@lms.test',
-      role: 'LEARNER',
-      isActive: false,
-    });
+    jest.spyOn(identityService, 'getMe').mockResolvedValue(
+      makeUser({
+        roles: ['TRAINER', 'LEARNER', 'ADMIN'],
+        status: 'INACTIVE',
+        lastLoginAt: '2026-12-01T09:30:00Z',
+      }),
+    );
     renderProfile();
     expect(await screen.findByText('Inactive')).toBeInTheDocument();
-    expect(screen.queryByText(/Member since/)).not.toBeInTheDocument();
+    expect(
+      screen.getAllByText(/^(ADMIN|TRAINER|LEARNER)$/).map((badge) => badge.textContent),
+    ).toEqual(['ADMIN', 'TRAINER', 'LEARNER']);
+    expect(screen.getByText(/^Last sign-in /)).toBeInTheDocument();
+  });
+
+  test('hides the last sign-in when there is none', async () => {
+    signInAs('LEARNER');
+    jest.spyOn(identityService, 'getMe').mockResolvedValue(makeUser({ lastLoginAt: null }));
+    renderProfile();
+    expect(await screen.findByText('Active')).toBeInTheDocument();
+    expect(screen.queryByText(/Last sign-in/)).not.toBeInTheDocument();
   });
 
   test('renders nothing without a user', () => {
@@ -120,12 +130,10 @@ describe('ProfilePage', () => {
     test('shows "Can\'t reach the server" when the backend is down', async () => {
       signInAs('LEARNER');
       const message = "Can't reach the server. Check that the backend is running and try again.";
-      jest
-        .spyOn(identityService, 'updateProfile')
-        .mockRejectedValue({
-          ...createApiError(0, 'NETWORK_ERROR', message, '/p'),
-          fieldErrors: {},
-        });
+      jest.spyOn(identityService, 'updateProfile').mockRejectedValue({
+        ...createApiError(0, 'NETWORK_ERROR', message, '/p'),
+        fieldErrors: {},
+      });
       renderProfile();
       await screen.findByRole('textbox', { name: 'First name' });
       await userEvent.click(within(nameForm()).getByRole('button', { name: 'Save name' }));
@@ -228,8 +236,8 @@ describe('ProfilePage', () => {
     test('a 401 is not a field error: the session ends and the page goes away', async () => {
       signInAs('LEARNER');
       jest.spyOn(identityService, 'changePassword').mockImplementation(async () => {
-        notifyUnauthorized(); // what apiClient does for a real 401
-        throw createApiError(401, 'TOKEN_EXPIRED', 'Your session has expired', '/p');
+        endSession('expired'); // what apiClient does when a 401 can't be recovered
+        throw createApiError(401, 'INVALID_TOKEN', 'The access token is invalid', '/p');
       });
       renderProfile();
       await submitPasswords();

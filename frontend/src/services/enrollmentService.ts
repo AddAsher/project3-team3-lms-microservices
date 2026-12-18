@@ -1,13 +1,13 @@
 import { getPublishedCourseById } from './courseCatalogue';
-import { apiClient } from './apiClient';
-import { USE_MOCK_API } from './env';
+import { apiClient } from '../api/client';
+import { MOCK_ENROLMENT } from './env';
 import type { Enrollment } from '../types/enrollment';
 
 const STORAGE_KEY = 'lms-enrollments';
 const DEMO_ENROLLMENTS: Enrollment[] = [
   {
     id: 1,
-    learnerId: 8,
+    learnerId: '00000000-0000-4000-8000-000000000008',
     courseId: 1,
     status: 'ENROLLED',
     lastEnrolledAt: '2026-11-24T10:00:00.000Z',
@@ -18,11 +18,7 @@ export class EnrollmentServiceError extends Error {
   readonly status: number;
   readonly code: string;
 
-  constructor(
-    message: string,
-    status: number,
-    code: string,
-  ) {
+  constructor(message: string, status: number, code: string) {
     super(message);
     this.name = 'EnrollmentServiceError';
     this.status = status;
@@ -49,7 +45,7 @@ function isEnrollment(value: unknown): value is Enrollment {
   const enrollment = value as Partial<Enrollment>;
   return (
     typeof enrollment.id === 'number' &&
-    typeof enrollment.learnerId === 'number' &&
+    typeof enrollment.learnerId === 'string' &&
     typeof enrollment.courseId === 'number' &&
     typeof enrollment.lastEnrolledAt === 'string' &&
     ['ENROLLED', 'UNENROLLED', 'COMPLETED'].includes(enrollment.status ?? '')
@@ -60,7 +56,7 @@ function saveMockEnrollments(enrollments: Enrollment[]): void {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(enrollments));
 }
 
-function mockEnroll(learnerId: number, courseId: number): Enrollment {
+function mockEnroll(learnerId: string, courseId: number): Enrollment {
   const course = getPublishedCourseById(courseId);
   if (!course) {
     throw new EnrollmentServiceError(
@@ -103,22 +99,22 @@ function mockEnroll(learnerId: number, courseId: number): Enrollment {
 }
 
 export const enrollmentService = {
-  async listMyEnrollments(learnerId: number): Promise<Enrollment[]> {
-    if (!USE_MOCK_API) {
+  async listMyEnrollments(learnerId: string): Promise<Enrollment[]> {
+    if (!MOCK_ENROLMENT) {
       return (await apiClient.get<Enrollment[]>('/enrollments')).data;
     }
     return readMockEnrollments().filter((enrollment) => enrollment.learnerId === learnerId);
   },
 
-  async enroll(courseId: number, learnerId: number): Promise<Enrollment> {
-    if (!USE_MOCK_API) {
+  async enroll(courseId: number, learnerId: string): Promise<Enrollment> {
+    if (!MOCK_ENROLMENT) {
       return (await apiClient.post<Enrollment>(`/courses/${courseId}/enrollments`)).data;
     }
     return mockEnroll(learnerId, courseId);
   },
 
-  async unenroll(enrollmentId: number, learnerId: number): Promise<Enrollment> {
-    if (!USE_MOCK_API) {
+  async unenroll(enrollmentId: number, learnerId: string): Promise<Enrollment> {
+    if (!MOCK_ENROLMENT) {
       return (await apiClient.delete<Enrollment>(`/enrollments/${enrollmentId}`)).data;
     }
 
@@ -142,15 +138,14 @@ export const enrollmentService = {
     return enrollment;
   },
 
-  async hasActiveEnrollment(learnerId: number, courseId: number): Promise<boolean> {
+  async hasActiveEnrollment(learnerId: string, courseId: number): Promise<boolean> {
     const enrollments = await this.listMyEnrollments(learnerId);
     return enrollments.some(
-      (enrollment) =>
-        enrollment.courseId === courseId && enrollment.status === 'ENROLLED',
+      (enrollment) => enrollment.courseId === courseId && enrollment.status === 'ENROLLED',
     );
   },
 
-  async hasCourseAccess(learnerId: number, courseId: number): Promise<boolean> {
+  async hasCourseAccess(learnerId: string, courseId: number): Promise<boolean> {
     const enrollments = await this.listMyEnrollments(learnerId);
     return enrollments.some(
       (enrollment) =>

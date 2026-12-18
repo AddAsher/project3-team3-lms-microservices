@@ -1,5 +1,5 @@
 import { Circle } from 'lucide-react';
-import { allRoutes, buildNavItems, navItems, navItemsForRole } from './routeRegistry';
+import { allRoutes, buildNavItems, navItems, navItemsForRoles } from './routeRegistry';
 import type { AppRoute, NavItem } from './types';
 
 describe('routeRegistry', () => {
@@ -44,22 +44,26 @@ describe('routeRegistry', () => {
     ]);
   });
 
-  describe('navItemsForRole', () => {
+  describe('navItemsForRoles', () => {
     const items: NavItem[] = [
       { path: '/all', label: 'All', order: 1 },
       { path: '/staff', label: 'Staff', order: 2, roles: ['ADMIN', 'TRAINER'] },
       { path: '/admin', label: 'Admin', order: 3, roles: ['ADMIN'] },
       { path: '/empty', label: 'Empty', order: 4, roles: [] },
     ];
-    const labels = (role: Parameters<typeof navItemsForRole>[1]) =>
-      navItemsForRole(items, role).map((item) => item.label);
+    const labels = (roles: Parameters<typeof navItemsForRoles>[1]) =>
+      navItemsForRoles(items, roles).map((item) => item.label);
 
     test.each([
       ['ADMIN', ['All', 'Staff', 'Admin', 'Empty']],
       ['TRAINER', ['All', 'Staff', 'Empty']],
       ['LEARNER', ['All', 'Empty']],
     ] as const)('%s sees %j', (role, expected) => {
-      expect(labels(role)).toEqual(expected);
+      expect(labels([role])).toEqual(expected);
+    });
+
+    test('a user with several roles sees the links of each', () => {
+      expect(labels(['LEARNER', 'TRAINER'])).toEqual(['All', 'Staff', 'Empty']);
     });
 
     test('a signed-out user sees nothing', () => {

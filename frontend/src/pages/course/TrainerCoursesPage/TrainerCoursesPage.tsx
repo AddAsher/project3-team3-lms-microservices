@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
+import { userHasRole } from '../../../auth/roles';
 import { Link } from 'react-router-dom';
 import { getDraftCourses, changeCourseStatus } from '../../../services/courseStorage';
 import { liveCourseService } from '../../../services/liveCourseService';
 import { CourseCategoryForm } from './CourseCategoryForm';
-import { USE_MOCK_API } from '../../../services/env';
+import { MOCK_COURSE } from '../../../services/env';
 import type { CourseDraft, CourseStatus } from '../../../services/courseStorage';
 import './TrainerCoursesPage.css';
 import '../../../styles/components.css';
@@ -18,12 +19,12 @@ type CourseFilter = 'ALL' | CourseStatus;
 
 export default function TrainerCoursesPage({ onEdit, onCreate }: TrainerCoursesPageProps) {
   const { user } = useAuth();
-  const isAdmin = user?.role === 'ADMIN';
+  const isAdmin = userHasRole(user, 'ADMIN');
   const loadCourses = () =>
     getDraftCourses().filter((course) => isAdmin || course.trainerId === user?.id);
 
   // Admins can manage all mock courses; trainers can manage their own courses.
-  const [courses, setCourses] = useState<CourseDraft[]>(() => (!USE_MOCK_API ? [] : loadCourses()));
+  const [courses, setCourses] = useState<CourseDraft[]>(() => (!MOCK_COURSE ? [] : loadCourses()));
 
   // Search and filter values
   const [search, setSearch] = useState('');
@@ -31,7 +32,7 @@ export default function TrainerCoursesPage({ onEdit, onCreate }: TrainerCoursesP
   const [message, setMessage] = useState('');
 
   useEffect(() => {
-    if (USE_MOCK_API) return;
+    if (MOCK_COURSE) return;
     let active = true;
     void liveCourseService.managed().then(
       (result) => {
@@ -44,7 +45,7 @@ export default function TrainerCoursesPage({ onEdit, onCreate }: TrainerCoursesP
     return () => {
       active = false;
     };
-  }, [user?.id, user?.role]);
+  }, [user?.id, user?.roles]);
 
   // Dashboard counts
   const totalCourses = courses.length;
@@ -82,7 +83,7 @@ export default function TrainerCoursesPage({ onEdit, onCreate }: TrainerCoursesP
     }
 
     try {
-      if (!USE_MOCK_API) {
+      if (!MOCK_COURSE) {
         const updated = await liveCourseService.changeStatus(courseId, action);
         setCourses((current) => current.map((item) => (item.id === courseId ? updated : item)));
       } else if (changeCourseStatus(courseId, newStatus)) {
@@ -112,7 +113,7 @@ export default function TrainerCoursesPage({ onEdit, onCreate }: TrainerCoursesP
         </button>
       </header>
 
-      {!USE_MOCK_API && isAdmin && <CourseCategoryForm />}
+      {!MOCK_COURSE && isAdmin && <CourseCategoryForm />}
 
       {/* Statistics */}
       <section className="trainer-stats" aria-label="Course statistics">

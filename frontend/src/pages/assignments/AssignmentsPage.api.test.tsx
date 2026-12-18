@@ -1,6 +1,13 @@
-jest.mock('../../services/env', () => ({ USE_MOCK_API: false }));
+jest.mock('../../services/env', () => ({
+  MOCK_IDENTITY: true,
+  MOCK_COURSE: false,
+  MOCK_CONTENT: false,
+  MOCK_ENROLMENT: false,
+  MOCK_REVIEW: false,
+  MOCK_NOTIFICATION: false,
+}));
 jest.mock('../../context/AuthContext', () => ({
-  useAuth: () => ({ user: { id: 8, role: 'TRAINER' } }),
+  useAuth: () => ({ user: { id: '00000000-0000-4000-8000-000000000003', roles: ['TRAINER'] } }),
 }));
 
 import { render, screen } from '@testing-library/react';
@@ -22,7 +29,7 @@ describe('AssignmentsPage with live course loading', () => {
       objectives: '',
       prerequisites: '',
       status: 'PUBLISHED',
-      trainerId: 8,
+      trainerId: '00000000-0000-4000-8000-000000000008',
       trainerName: 'Trainer',
     };
     jest.spyOn(liveCourseService, 'managed').mockResolvedValue([managedCourse]);
@@ -41,9 +48,7 @@ describe('AssignmentsPage with live course loading', () => {
 
     render(<AssignmentsPage />);
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Your courses could not be loaded.',
-    );
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your courses could not be loaded.');
     expect(screen.getByText('You do not have a course to manage yet.')).toBeInTheDocument();
   });
 });

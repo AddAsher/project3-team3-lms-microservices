@@ -5,13 +5,13 @@
 export const DEMO_PASSWORD = 'Password123!';
 
 /**
- * True for `npm run test:e2e:api` (`--expose apiMode=true`): the app talks to the real backend, whose
- * H2 data survives between runs, so specs must use unique data and restore what they change.
- * False for `npm run test:e2e`: the in-memory mock, reset on every page load.
+ * True for `npm run test:e2e:api` (`--expose apiMode=true`): the app talks to the running P3 stack,
+ * whose data survives between runs, so specs must use unique data and restore what they change.
+ * False for `npm run test:e2e`: every module mocked in memory, reset on every page load.
  */
 export const API_MODE = String(Cypress.expose('apiMode')) === 'true';
 
-/** The backend API, for setup/cleanup and direct 401/403 checks with cy.request. */
+/** The API gateway, for setup/cleanup and direct 401/403 checks with cy.request. */
 export const API_URL: string = Cypress.expose('apiUrl') ?? 'http://localhost:8080/api/v1';
 
 /** A value that is new on every run (unique emails in api mode). */
@@ -25,7 +25,7 @@ declare global {
       submitLogin(email: string, password?: string): Chainable<void>;
       /** Visits /login and logs in through the real form. */
       loginAs(email: string, password?: string): Chainable<void>;
-      /** Real backend only: logs in with POST /auth/login and yields the JWT (never logged). */
+      /** Real stack only: logs in with POST /auth/login and yields the access token (never logged). */
       apiToken(email: string, password?: string): Chainable<string>;
     }
   }
@@ -51,5 +51,5 @@ Cypress.Commands.add('apiToken', (email: string, password: string = DEMO_PASSWOR
       body: { email, password },
       log: false,
     })
-    .then((response) => response.body.token as string),
+    .then((response) => response.body.accessToken as string),
 );

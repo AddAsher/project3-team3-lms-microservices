@@ -1,11 +1,13 @@
 // Request/response types shared by identityService and its two implementations (mock and api).
+// They mirror identity-service's DTOs (services/identity-service/.../api/dto). There is no
+// contracts/openapi/identity-service.yaml yet, so they are written by hand (docs/FRONTEND.md).
+import type { SessionTokens } from '../../auth/tokenStorage';
 import type { PageResponse } from '../../types/api';
-import type { Role, User } from '../../types/auth';
+import type { Role, User, UserStatus } from '../../types/auth';
 
-export interface LoginResponse {
-  token: string;
-  /** Expiry in epoch milliseconds. */
-  expiresAt: number;
+/** POST /auth/login and /auth/refresh: a token pair (expiries in epoch ms) and the user. */
+export interface LoginResponse extends SessionTokens {
+  tokenType: string;
   user: User;
 }
 
@@ -26,24 +28,28 @@ export interface ChangePasswordRequest {
   newPassword: string;
 }
 
+/** GET /admin/users query. Unset filters are left out. */
 export interface ListUsersParams {
   /** 0-based page index. */
   page: number;
+  /** 1–100 (identity's default is 10). */
   size: number;
-  /** Matches first name, last name or email (case-insensitive). */
+  /** Matches email, first or last name (case-insensitive). */
   search?: string;
   role?: Role;
-  active?: boolean;
+  status?: UserStatus;
 }
 
 /** What both implementations (identityMock, identityApi) provide. Failures reject with an ApiError. */
 export interface IdentityImplementation {
   login(email: string, password: string): Promise<LoginResponse>;
+  refresh(refreshToken: string): Promise<LoginResponse>;
+  logout(refreshToken: string): Promise<void>;
   register(request: RegisterRequest): Promise<User>;
   getMe(): Promise<User>;
-  updateProfile(id: number, request: UpdateProfileRequest): Promise<User>;
-  changePassword(id: number, request: ChangePasswordRequest): Promise<void>;
+  updateProfile(request: UpdateProfileRequest): Promise<User>;
+  changePassword(request: ChangePasswordRequest): Promise<void>;
   listUsers(params: ListUsersParams): Promise<PageResponse<User>>;
-  updateUserRole(id: number, role: Role): Promise<User>;
-  setUserActive(id: number, active: boolean): Promise<User>;
+  updateUserRoles(id: string, roles: Role[]): Promise<User>;
+  setUserStatus(id: string, status: UserStatus): Promise<User>;
 }

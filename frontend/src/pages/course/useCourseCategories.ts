@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
 import { courseCategories } from '../../mocks/courseCategories';
-import { USE_MOCK_API } from '../../services/env';
+import { MOCK_COURSE } from '../../services/env';
 import { liveCourseService } from '../../services/liveCourseService';
 
 export function useCourseCategories() {
-  const [categories, setCategories] = useState<string[]>(USE_MOCK_API ? courseCategories : []);
+  const [categories, setCategories] = useState<string[]>(MOCK_COURSE ? courseCategories : []);
   const [categoriesFailed, setCategoriesFailed] = useState(false);
 
   useEffect(() => {
-    if (USE_MOCK_API) return;
+    if (MOCK_COURSE) return;
     let active = true;
     void liveCourseService.categories().then(
       (result) => {

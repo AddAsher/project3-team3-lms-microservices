@@ -11,7 +11,7 @@ describe('assignmentService mock', () => {
     const result = await assignmentService.submitAttempt(
       paper.id,
       [{ questionId: paper.questions[0].id, selectedOption: 'A' }],
-      8,
+      '00000000-0000-4000-8000-000000000008',
     );
     expect(result).toMatchObject({
       attemptNumber: 1,
@@ -29,11 +29,11 @@ describe('assignmentService mock', () => {
       assignmentService.submitAttempt(
         paper.id,
         [{ questionId: paper.questions[0].id, selectedOption: 'B' }],
-        8,
+        '00000000-0000-4000-8000-000000000008',
       ),
     ).rejects.toThrow('attempt limit');
     expect(await assignmentService.listTrainerResults(paper.id)).toMatchObject([
-      { learnerId: 8, scorePoints: 2 },
+      { learnerId: '00000000-0000-4000-8000-000000000008', scorePoints: 2 },
     ]);
   });
 
@@ -71,22 +71,24 @@ describe('assignmentService mock', () => {
     const first = await assignmentService.submitAttempt(
       paper.id,
       paper.questions.map((question) => ({ questionId: question.id, selectedOption: 'A' })),
-      42,
+      '00000000-0000-4000-8000-000000000042',
     );
     const second = await assignmentService.submitAttempt(
       paper.id,
       paper.questions.map((question) => ({ questionId: question.id, selectedOption: 'B' })),
-      42,
+      '00000000-0000-4000-8000-000000000042',
     );
 
     expect(first.attemptNumber).toBe(1);
     expect(second.attemptNumber).toBe(2);
-    expect(await assignmentService.listMyAttempts(paper.id, 42)).toHaveLength(2);
+    expect(
+      await assignmentService.listMyAttempts(paper.id, '00000000-0000-4000-8000-000000000042'),
+    ).toHaveLength(2);
     await expect(
       assignmentService.submitAttempt(
         paper.id,
         paper.questions.map((question) => ({ questionId: question.id, selectedOption: 'A' })),
-        42,
+        '00000000-0000-4000-8000-000000000042',
       ),
     ).rejects.toThrow('attempt limit');
   });
@@ -149,11 +151,14 @@ describe('assignmentService mock', () => {
     await expect(assignmentService.listAssessments(1)).rejects.toThrow(
       'Saved assessment data is invalid.',
     );
-    localStorage.setItem('lms-assignment-data', JSON.stringify({
-      questions: [],
-      assessments: [],
-      attempts: {},
-    }));
+    localStorage.setItem(
+      'lms-assignment-data',
+      JSON.stringify({
+        questions: [],
+        assessments: [],
+        attempts: {},
+      }),
+    );
     await expect(assignmentService.listAssessments(1)).rejects.toThrow(
       'Saved assessment data is invalid.',
     );
@@ -162,16 +167,22 @@ describe('assignmentService mock', () => {
     await expect(assignmentService.createQuestions(1, [])).rejects.toThrow(
       'Add at least one question.',
     );
-    await expect(assignmentService.createAssessment(1, {
-      title: 'Wrong course',
-      questionIds: [999],
-    })).rejects.toThrow('All questions must belong to this course.');
+    await expect(
+      assignmentService.createAssessment(1, {
+        title: 'Wrong course',
+        questionIds: [999],
+      }),
+    ).rejects.toThrow('All questions must belong to this course.');
   });
 
   test('reports missing assessments and prevents invalid status transitions and draft deletion', async () => {
     await expect(assignmentService.getAssessment(999)).rejects.toThrow('Assessment was not found.');
-    await expect(assignmentService.publishAssessment(999)).rejects.toThrow('Assessment was not found.');
-    await expect(assignmentService.archiveAssessment(999)).rejects.toThrow('Assessment was not found.');
+    await expect(assignmentService.publishAssessment(999)).rejects.toThrow(
+      'Assessment was not found.',
+    );
+    await expect(assignmentService.archiveAssessment(999)).rejects.toThrow(
+      'Assessment was not found.',
+    );
     await expect(assignmentService.deleteDraft(999)).rejects.toThrow('Assessment was not found.');
     await expect(assignmentService.deleteDraft(201)).rejects.toThrow(
       'Only draft assessments can be deleted.',
@@ -186,28 +197,38 @@ describe('assignmentService mock', () => {
   });
 
   test('rejects unavailable assessments, incomplete, duplicate, and unrelated answers', async () => {
-    await expect(assignmentService.submitAttempt(999, [], 8)).rejects.toThrow(
-      'This assessment is not available.',
-    );
+    await expect(
+      assignmentService.submitAttempt(999, [], '00000000-0000-4000-8000-000000000008'),
+    ).rejects.toThrow('This assessment is not available.');
     const draft = await assignmentService.createAssessment(1, {
       title: 'Draft quiz',
       questionIds: [101],
     });
-    await expect(assignmentService.submitAttempt(draft.id, [], 8)).rejects.toThrow(
-      'This assessment is not available.',
-    );
+    await expect(
+      assignmentService.submitAttempt(draft.id, [], '00000000-0000-4000-8000-000000000008'),
+    ).rejects.toThrow('This assessment is not available.');
 
     const published = await assignmentService.publishAssessment(draft.id);
-    await expect(assignmentService.submitAttempt(published.id, [], 8)).rejects.toThrow(
-      'Submit one answer for every question.',
-    );
-    await expect(assignmentService.submitAttempt(published.id, [
-      { questionId: 101, selectedOption: 'A' },
-      { questionId: 101, selectedOption: 'B' },
-    ], 8)).rejects.toThrow('Submit one answer for every question.');
-    await expect(assignmentService.submitAttempt(published.id, [
-      { questionId: 999, selectedOption: 'A' },
-    ], 8)).rejects.toThrow('An answer refers to a question outside this assessment.');
+    await expect(
+      assignmentService.submitAttempt(published.id, [], '00000000-0000-4000-8000-000000000008'),
+    ).rejects.toThrow('Submit one answer for every question.');
+    await expect(
+      assignmentService.submitAttempt(
+        published.id,
+        [
+          { questionId: 101, selectedOption: 'A' },
+          { questionId: 101, selectedOption: 'B' },
+        ],
+        '00000000-0000-4000-8000-000000000008',
+      ),
+    ).rejects.toThrow('Submit one answer for every question.');
+    await expect(
+      assignmentService.submitAttempt(
+        published.id,
+        [{ questionId: 999, selectedOption: 'A' }],
+        '00000000-0000-4000-8000-000000000008',
+      ),
+    ).rejects.toThrow('An answer refers to a question outside this assessment.');
   });
 
   test('uses the zero-points score and answer-key fallbacks', async () => {
@@ -220,18 +241,20 @@ describe('assignmentService mock', () => {
     const result = await assignmentService.submitAttempt(
       201,
       [{ questionId: 101, selectedOption: 'A' }],
-      8,
+      '00000000-0000-4000-8000-000000000008',
     );
     expect(result).toMatchObject({
       scorePoints: 0,
       maximumPoints: 0,
       scorePercent: 0,
-      answers: [{
-        selectedOption: 'A',
-        correctOption: 'A',
-        correct: false,
-        pointsAwarded: 0,
-      }],
+      answers: [
+        {
+          selectedOption: 'A',
+          correctOption: 'A',
+          correct: false,
+          pointsAwarded: 0,
+        },
+      ],
     });
   });
 });

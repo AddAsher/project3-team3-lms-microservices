@@ -4,7 +4,7 @@ import type { LessonProgress } from '../types/content';
 
 const completed = (lessonId: number): LessonProgress => ({
   lessonId,
-  learnerId: 1,
+  learnerId: '00000000-0000-4000-8000-000000000001',
   status: 'COMPLETED',
   completedAt: '2026-11-27T10:00:00Z',
 });

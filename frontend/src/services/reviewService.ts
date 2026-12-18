@@ -1,4 +1,6 @@
-import { apiClient } from './apiClient';
+import { apiClient } from '../api/client';
+import { MOCK_REVIEW } from './env';
+import { reviewMock } from './review/reviewMock';
 import type { PageResponse } from '../types/api';
 
 export interface ReviewEnrolment {
@@ -31,7 +33,8 @@ export interface ReviewSummary {
   averageRating: number | null;
 }
 
-export const reviewService = {
+/** review-service through the gateway (VITE_MOCK_REVIEW=false). */
+export const reviewApi = {
   async getCompletedEnrolments(): Promise<ReviewEnrolment[]> {
     const response = await apiClient.get<ReviewEnrolment[]>('/enrolments');
 
@@ -69,4 +72,20 @@ export const reviewService = {
   async hide(reviewId: number): Promise<void> {
     await apiClient.delete(`/reviews/${reviewId}`);
   },
+};
+
+export type ReviewImplementation = typeof reviewApi;
+
+/** VITE_MOCK_REVIEW (default on) picks the in-memory mock; read on every call so tests can flip it. */
+function implementation(): ReviewImplementation {
+  return MOCK_REVIEW ? reviewMock : reviewApi;
+}
+
+/** What the review pages call. */
+export const reviewService: ReviewImplementation = {
+  getCompletedEnrolments: () => implementation().getCompletedEnrolments(),
+  create: (enrolmentId, request) => implementation().create(enrolmentId, request),
+  listForCourse: (courseId, page) => implementation().listForCourse(courseId, page),
+  getSummary: (courseId) => implementation().getSummary(courseId),
+  hide: (reviewId) => implementation().hide(reviewId),
 };

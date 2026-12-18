@@ -5,6 +5,7 @@ import { enrollmentRoutes } from './enrollmentRoutes';
 import { identityRoutes } from './identityRoutes';
 import { notificationRoutes } from './notificationRoutes';
 import { reviewRoutes } from './reviewRoutes';
+import { isAllowed } from '../auth/roles';
 import type { Role } from '../types/auth';
 import type { AppRoute, NavItem } from './types';
 
@@ -35,14 +36,14 @@ export function buildNavItems(routes: AppRoute[]): NavItem[] {
 
 /**
  * The links a user may see: items without `roles` (or with an empty list) are for every
- * logged-in user; the rest only for the listed roles. Signed out (`role` null) = no links.
- * This only hides links — ProtectedRoute (and, in Sprint 2, the backend) enforce access.
+ * signed-in user; the rest only if one of the user's roles is listed. Signed out = no links.
+ * This only hides links: ProtectedRoute, the gateway and the services enforce access.
  */
-export function navItemsForRole(items: NavItem[], role: Role | null | undefined): NavItem[] {
-  if (!role) return [];
-  return items.filter(
-    (item) => !item.roles || item.roles.length === 0 || item.roles.includes(role),
-  );
+export function navItemsForRoles(
+  items: NavItem[],
+  roles: readonly Role[] | null | undefined,
+): NavItem[] {
+  return items.filter((item) => isAllowed(roles, item.roles));
 }
 
 export const navItems: NavItem[] = buildNavItems(allRoutes);

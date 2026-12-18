@@ -75,7 +75,7 @@ const TrainerCourseCard = ({ course }: { course: TrainerCourse }) => (
 export default function LearnPage() {
   const { user, hasRole } = useAuth();
   const isTrainer = hasRole('TRAINER');
-  const learnerId = user?.id ?? 0;
+  const learnerId = user?.id ?? '';
 
   const [learnerCourses, setLearnerCourses] = useState<LearnerCourse[]>([]);
   const [trainerCourses, setTrainerCourses] = useState<TrainerCourse[]>([]);

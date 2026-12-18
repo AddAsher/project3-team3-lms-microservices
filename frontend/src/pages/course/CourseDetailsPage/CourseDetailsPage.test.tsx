@@ -42,7 +42,7 @@ test('places learner enrollment action after the course details and confirms enr
         <CourseDetailsPage
           course={mockCourses.find((course) => course.id === 2)!}
           onBack={jest.fn()}
-          learnerId={8}
+          learnerId={'00000000-0000-4000-8000-000000000008'}
         />
       </MemoryRouter>
     </AuthProvider>,

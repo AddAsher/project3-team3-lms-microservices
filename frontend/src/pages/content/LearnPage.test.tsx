@@ -6,7 +6,7 @@ import { clearSession, signInAs } from '../../test-utils/session';
 import type { Role } from '../../types/auth';
 import LearnPage from './LearnPage';
 
-// Uses the mock content (USE_MOCK_API is true in Jest): learner1 (id 8) is enrolled in
+// Uses the mock content (every MOCK_* flag is true in Jest): learner1 (id 8) is enrolled in
 // course 1, Java Fundamentals, and has finished 1 of its 4 required lessons (25%).
 const renderAs = (role: Role) => {
   signInAs(role);

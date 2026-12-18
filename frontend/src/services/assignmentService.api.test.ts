@@ -1,6 +1,13 @@
-jest.mock('./env', () => ({ USE_MOCK_API: false }));
+jest.mock('./env', () => ({
+  MOCK_IDENTITY: true,
+  MOCK_COURSE: false,
+  MOCK_CONTENT: false,
+  MOCK_ENROLMENT: false,
+  MOCK_REVIEW: false,
+  MOCK_NOTIFICATION: false,
+}));
 
-import { apiClient } from './apiClient';
+import { apiClient } from '../api/client';
 import { assignmentService } from './assignmentService';
 
 describe('assignmentService API mode', () => {
@@ -34,8 +41,8 @@ describe('assignmentService API mode', () => {
     await assignmentService.publishAssessment(2);
     await assignmentService.archiveAssessment(2);
     await assignmentService.deleteDraft(2);
-    await assignmentService.submitAttempt(2, answer, 8);
-    await assignmentService.listMyAttempts(2, 8);
+    await assignmentService.submitAttempt(2, answer, '00000000-0000-4000-8000-000000000008');
+    await assignmentService.listMyAttempts(2, '00000000-0000-4000-8000-000000000008');
     await assignmentService.listTrainerResults(2);
 
     expect(get.mock.calls.map(([url]) => url)).toEqual([
@@ -53,9 +60,6 @@ describe('assignmentService API mode', () => {
       '/assessments/2/attempts',
     ]);
     expect(patch).toHaveBeenCalledWith('/assessments/2/publish');
-    expect(remove.mock.calls.map(([url]) => url)).toEqual([
-      '/question-bank/1',
-      '/assessments/2',
-    ]);
+    expect(remove.mock.calls.map(([url]) => url)).toEqual(['/question-bank/1', '/assessments/2']);
   });
 });

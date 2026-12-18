@@ -17,20 +17,32 @@ describe('Session and protected routes', () => {
     cy.contains('h1', 'Welcome back, Elena').should('be.visible');
   });
 
-  it('a token the server rejects (401) ends the session with "Your session expired"', () => {
+  it('a refresh token the server refuses ends the session with "Your session expired"', () => {
     cy.loginAs('learner1@lms.test');
-    // Replace the stored token with one the server can't verify, then reload: restoring the
-    // session calls GET /users/me, gets 401 INVALID_TOKEN, and the global 401 handler logs out.
+    // Replace the stored refresh token with one the server doesn't know, then reload: restoring
+    // the session calls POST /auth/refresh, gets 401 INVALID_REFRESH_TOKEN and signs out.
     cy.window().then((win) =>
       win.sessionStorage.setItem(
-        'lms.session',
-        JSON.stringify({ token: 'not.a.valid-token', expiresAt: Date.now() + 10 * 60 * 1000 }),
+        'lms.refresh',
+        JSON.stringify({
+          refreshToken: 'not-a-valid-refresh-token',
+          refreshExpiresAt: Date.now() + 10 * 60 * 1000,
+        }),
       ),
     );
     cy.reload();
     cy.location('pathname').should('eq', '/login');
-    cy.contains('Your session expired. Please log in again.').should('be.visible');
-    cy.window().its('sessionStorage').invoke('getItem', 'lms.session').should('be.null');
+    cy.contains('Your session expired. Please sign in again.').should('be.visible');
+    cy.window().its('sessionStorage').invoke('getItem', 'lms.refresh').should('be.null');
+  });
+
+  it('only the refresh token is kept in sessionStorage, nothing in localStorage', () => {
+    cy.loginAs('learner1@lms.test');
+    cy.window().then((win) => {
+      expect(Object.keys(win.sessionStorage)).to.deep.equal(['lms.refresh']);
+      expect(win.sessionStorage.getItem('lms.refresh')).not.to.match(/"accessToken"/);
+      expect(win.localStorage.length).to.equal(0);
+    });
   });
 
   it('after a trainer logs out, a learner who logs in lands on the dashboard, not /unauthorized', () => {
@@ -63,6 +75,6 @@ describe('Session and protected routes', () => {
     cy.contains('h1', 'Sign in').should('be.visible');
     cy.contains('h1', 'Welcome back').should('not.exist'); // the dashboard heading
     cy.contains('My profile').should('not.exist');
-    cy.window().its('sessionStorage').invoke('getItem', 'lms.session').should('be.null');
+    cy.window().its('sessionStorage').invoke('getItem', 'lms.refresh').should('be.null');
   });
 });

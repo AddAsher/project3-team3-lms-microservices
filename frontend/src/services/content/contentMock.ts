@@ -6,7 +6,7 @@ import { calculateCompletion } from '../../utils/calculateCompletion';
 const courseTitle = (courseId: number) =>
   mockCourses.find((course) => course.id === courseId)?.title ?? `Course ${courseId}`;
 
-// In-memory content (VITE_USE_MOCK_API=true): Jest and demos without a backend.
+// In-memory content (VITE_MOCK_CONTENT=true): Jest and demos without a backend.
 export const contentMock: ContentImplementation = {
   getCourseContent: async (courseId) =>
     mockModules.filter((module) => module.courseId === courseId),

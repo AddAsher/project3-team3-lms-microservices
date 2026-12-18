@@ -1,89 +1,114 @@
 /*
- * Who is logged in, for the whole app. Other modules use only `user`, `isAuthenticated`,
- * `hasRole(...)` and `logout()` — those keep their names, types and behaviour.
+ * Who is signed in, for the whole app (shared layer, M1). Other modules use `user`,
+ * `isAuthenticated`, `hasRole(...)` and `logout()`.
  *
- * - login(email, password) calls identityService.login and stores the token (tokenStorage:
- *   memory + sessionStorage, never localStorage).
- * - On start, a stored, unexpired token is turned back into a user via identityService.getMe();
- *   `isInitializing` is true meanwhile so ProtectedRoute doesn't bounce you to /login.
- * - When the token expires the user is logged out automatically and `sessionExpired` is set, so
- *   the login page can say "Your session expired".
- * - The same happens when the backend answers 401 to any request other than login/register
- *   (expired, invalid or revoked token): apiClient calls the listener registered below. A 403
- *   never logs out. Whether identityService uses the mock or the real API doesn't matter here.
- * - `sessionEndReason` says why the session ended: 'role_changed' for a 401 ROLE_CHANGED (an admin
- *   changed the role; roles only change through a new login), 'expired' for everything else.
- *   `sessionExpired` stays true in both cases, exactly as before.
+ * - login(email, password): identityService.login, then the tokens go to tokenStorage (access
+ *   token in memory, refresh token in sessionStorage, never localStorage).
+ * - Reload: the access token is gone (memory only), so a refresh token found in sessionStorage is
+ *   swapped for a new pair and the user is loaded with GET /users/me. `isInitializing` is true
+ *   meanwhile so ProtectedRoute doesn't bounce the user to /login.
+ * - Refresh: shortly before the access token expires (REFRESH_MARGIN_MS) the tokens are refreshed,
+ *   through apiClient's single shared refresh (refresh tokens are single use). apiClient also
+ *   refreshes once on a 401 INVALID_TOKEN and retries the request.
+ * - The session ends on its own when apiClient says so (onSessionEnd): 'revoked' for 401
+ *   TOKEN_REVOKED (an admin changed the user's roles or status), 'expired' for a refused refresh
+ *   or any other 401. `sessionEndReason` tells the login page which message to show.
+ * - logout(): POST /auth/logout with the refresh token, then everything is cleared.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
+import { onSessionEnd, refreshAccessToken, setRefreshHandler } from '../api/client';
+import type { SessionEndReason } from '../api/client';
+import { userHasRole } from '../auth/roles';
+import { tokenStorage } from '../auth/tokenStorage';
 import { DEMO_ACCOUNTS } from '../mocks/identity';
-import { onUnauthorized } from '../services/apiClient';
-import { IS_DEV, USE_MOCK_API } from '../services/env';
+import { IS_DEV, MOCK_IDENTITY } from '../services/env';
 import { identityService } from '../services/identityService';
-import { tokenStorage } from '../services/tokenStorage';
+import type { LoginResponse } from '../services/identityService';
 import type { Role, User } from '../types/auth';
+
+export type { SessionEndReason } from '../api/client';
+
+/** Refresh this long before the access token expires (it lasts 15 minutes). */
+export const REFRESH_MARGIN_MS = 60_000;
 
 export interface AuthContextValue {
   user: User | null;
   isAuthenticated: boolean;
-  /** Logs in with credentials; throws the service's ApiError on failure (the page shows it). */
+  /** Signs in; throws the service's ApiError on failure (the page shows it). */
   login: (email: string, password: string) => Promise<void>;
-  logout: () => void;
+  /** Signs out here and at identity-service (the refresh token stops working). */
+  logout: () => Promise<void>;
+  /** True when the user has at least one of `roles`. */
   hasRole: (...roles: Role[]) => boolean;
   /** Replace the stored user, e.g. after editing the profile (refreshes the Topbar name). */
   updateUser: (user: User) => void;
   /** True while a saved session is being restored on app start. */
   isInitializing: boolean;
-  /** True after an automatic logout because the session expired (reset by login/logout). */
+  /** True after the session ended on its own (reset by login/logout). */
   sessionExpired: boolean;
-  /** Why the last session ended on its own (undefined after login/logout). Additive to sessionExpired. */
+  /** Why the session ended on its own: 'revoked' (access changed) or 'expired'. */
   sessionEndReason?: SessionEndReason;
   /**
-   * Dev + mock API only (DevRoleSwitcher): log in as the demo account for a role. Undefined with
-   * the real API (change role = log out, log in) and in production builds.
+   * Dev + identity mock only (DevRoleSwitcher): sign in as the demo account for a role. Undefined
+   * with the real identity API (change role = an admin changes it, then sign in again) and in
+   * production builds.
    */
   devLoginAs?: (role: Role) => Promise<void>;
-}
-
-/** 'role_changed': 401 ROLE_CHANGED (log in again to get the new role); 'expired': any other end. */
-export type SessionEndReason = 'expired' | 'role_changed';
-
-/** The reason for a 401 reported by apiClient (or the identity mock). */
-function reasonFor(code?: string): SessionEndReason {
-  return code === 'ROLE_CHANGED' ? 'role_changed' : 'expired';
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
-  const [isInitializing, setIsInitializing] = useState(() => tokenStorage.get() !== null);
+  const [accessExpiresAt, setAccessExpiresAt] = useState<number | null>(null);
+  const [isInitializing, setIsInitializing] = useState(
+    () => tokenStorage.getRefreshToken() !== null,
+  );
   const [sessionEndReason, setSessionEndReason] = useState<SessionEndReason | undefined>(undefined);
 
-  // The backend says the session is gone (401 outside login/register): log out and say why.
-  // ProtectedRoute then sends the user to /login, which shows "Your session expired" (or "Your
-  // role was changed" for ROLE_CHANGED).
+  const startSession = useCallback((session: LoginResponse) => {
+    tokenStorage.setSession(session);
+    setAccessExpiresAt(session.expiresAt);
+    setUser(session.user);
+  }, []);
+
+  // How apiClient refreshes: identity's /auth/refresh with the stored refresh token. The answer
+  // carries the user's current roles, so the menus follow a role change at the next refresh.
+  useEffect(() => {
+    setRefreshHandler(async () => {
+      const refreshToken = tokenStorage.getRefreshToken();
+      if (refreshToken === null) throw new Error('No refresh token');
+      startSession(await identityService.refresh(refreshToken));
+    });
+    return () => setRefreshHandler(null);
+  }, [startSession]);
+
+  // The session ended on its own (apiClient or the identity mock): sign out and say why.
   useEffect(
     () =>
-      onUnauthorized((code) => {
-        tokenStorage.clear();
+      onSessionEnd((reason) => {
         setUser(null);
-        setSessionEndReason(reasonFor(code));
+        setAccessExpiresAt(null);
+        setSessionEndReason(reason);
       }),
     [],
   );
 
-  // Restore a saved session (same tab, after a refresh).
+  // Reload: swap the stored refresh token for new tokens, then load the user.
   useEffect(() => {
-    if (tokenStorage.get() === null) return;
+    if (tokenStorage.getRefreshToken() === null) return;
     let cancelled = false;
-    identityService
-      .getMe()
+    refreshAccessToken()
+      .then(() => identityService.getMe())
       .then((me) => {
         if (!cancelled) setUser(me);
       })
-      .catch(() => tokenStorage.clear())
+      .catch(() => {
+        // Refused (the session is over) or unreachable: start signed out.
+        tokenStorage.clear();
+        if (!cancelled) setUser(null);
+      })
       .finally(() => {
         if (!cancelled) setIsInitializing(false);
       });
@@ -92,31 +117,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // Auto-logout when the token expires.
+  // Refresh shortly before the access token expires. A failure that ends the session is handled
+  // by onSessionEnd; a network error is retried by the next request's 401.
   useEffect(() => {
-    const expiresAt = tokenStorage.getExpiresAt();
-    if (!user || expiresAt === null) return;
+    if (!user || accessExpiresAt === null) return;
     const timer = setTimeout(
       () => {
-        tokenStorage.clear();
-        setUser(null);
-        setSessionEndReason('expired');
+        refreshAccessToken().catch(() => undefined);
       },
-      Math.max(0, expiresAt - Date.now()),
+      Math.max(0, accessExpiresAt - Date.now() - REFRESH_MARGIN_MS),
     );
     return () => clearTimeout(timer);
-  }, [user]);
+  }, [user, accessExpiresAt]);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const session = await identityService.login(email, password);
-    tokenStorage.set(session.token, session.expiresAt);
-    setSessionEndReason(undefined);
-    setUser(session.user);
-  }, []);
+  const login = useCallback(
+    async (email: string, password: string) => {
+      const session = await identityService.login(email, password);
+      setSessionEndReason(undefined);
+      startSession(session);
+    },
+    [startSession],
+  );
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
+    const refreshToken = tokenStorage.getRefreshToken();
+    if (refreshToken !== null) {
+      // 204 even for an unknown token; a failure (server unreachable) must not keep the user in.
+      await identityService.logout(refreshToken).catch(() => undefined);
+    }
     tokenStorage.clear();
     setSessionEndReason(undefined);
+    setAccessExpiresAt(null);
     setUser(null);
   }, []);
 
@@ -126,16 +157,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isAuthenticated: user !== null,
       login,
       logout,
-      hasRole: (...roles: Role[]) => user !== null && roles.includes(user.role),
+      hasRole: (...roles: Role[]) => userHasRole(user, ...roles),
       updateUser: setUser,
       isInitializing,
       sessionExpired: sessionEndReason !== undefined,
       sessionEndReason,
-      // Mock mode only (teammates working offline). With the real API a role changes only through
-      // log out → log in. Both flags are build-time constants, so in production builds (IS_DEV is
-      // false) and in real-API builds this function and the demo accounts it uses are dropped.
+      // Identity mock only (teammates working offline). Both flags are build-time constants, so in
+      // production builds and real-identity builds this and the demo accounts are dropped.
       devLoginAs:
-        IS_DEV && USE_MOCK_API
+        IS_DEV && MOCK_IDENTITY
           ? async (role: Role) => {
               const account = DEMO_ACCOUNTS.find((demo) => demo.role === role)!;
               await login(account.email, account.password);

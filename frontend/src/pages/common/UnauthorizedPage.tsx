@@ -9,7 +9,7 @@ export default function UnauthorizedPage() {
     <div className="space-y-4">
       <h1 className="text-2xl font-semibold text-gray-900">Access denied</h1>
       <Alert variant="error">
-        Your role{user ? ` (${user.role})` : ''} doesn't have access to that page.
+        Your role{user ? ` (${user.roles.join(', ')})` : ''} doesn't have access to that page.
       </Alert>
       <Link to="/" className="font-medium text-primary-600 hover:text-primary-700 hover:underline">
         Go to home

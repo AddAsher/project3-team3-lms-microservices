@@ -2,8 +2,8 @@
  * contentService — the only way M3 pages get course content and progress. Pages never know
  * which implementation answers; both have the same signatures.
  *
- *   VITE_USE_MOCK_API=true  → content/contentMock.ts: in-memory, no backend (Jest, offline demos).
- *   VITE_USE_MOCK_API=false → content/contentApi.ts: real calls through apiClient.
+ *   VITE_MOCK_CONTENT=true   → content/contentMock.ts: in-memory, no backend (Jest, offline demos).
+ *   VITE_MOCK_CONTENT=false  → content/contentApi.ts: real calls through apiClient.
  *
  *   getCourseContent    GET /courses/{courseId}/modules
  *   getLearnerProgress  GET /courses/{courseId}/progress
@@ -15,35 +15,35 @@
  *   getTrainerCourses   GET /courses/managed (M2)
  */
 import type { CourseModule } from '../types/content';
-import { USE_MOCK_API } from './env';
+import { MOCK_CONTENT } from './env';
 import { contentApi } from './content/contentApi';
 import { contentMock } from './content/contentMock';
 import type { ContentImplementation } from './content/contentTypes';
 
 export type { LearnerCourse, TrainerCourse } from './content/contentTypes';
 
-/** The implementation in use. Read on every call, so a test can flip USE_MOCK_API. */
+/** The implementation in use. Read on every call, so a test can flip MOCK_CONTENT. */
 function implementation(): ContentImplementation {
-  return USE_MOCK_API ? contentMock : contentApi;
+  return MOCK_CONTENT ? contentMock : contentApi;
 }
 
 export const getCourseContent = (courseId: number) => implementation().getCourseContent(courseId);
 
-export const getLearnerProgress = (learnerId: number, courseId: number) =>
+export const getLearnerProgress = (learnerId: string, courseId: number) =>
   implementation().getLearnerProgress(learnerId, courseId);
 
-export const isEnrolled = (learnerId: number, courseId: number) =>
+export const isEnrolled = (learnerId: string, courseId: number) =>
   implementation().isEnrolled(learnerId, courseId);
 
-export const markLessonComplete = (learnerId: number, lessonId: number) =>
+export const markLessonComplete = (learnerId: string, lessonId: number) =>
   implementation().markLessonComplete(learnerId, lessonId);
-export const markLessonStarted = (learnerId: number, lessonId: number) =>
+export const markLessonStarted = (learnerId: string, lessonId: number) =>
   implementation().markLessonStarted(learnerId, lessonId);
 
 export const saveCourseContent = (courseId: number, modules: CourseModule[]) =>
   implementation().saveCourseContent(courseId, modules);
 
-export const getLearnerCourses = (learnerId: number) =>
+export const getLearnerCourses = (learnerId: string) =>
   implementation().getLearnerCourses(learnerId);
 
 export const getTrainerCourses = () => implementation().getTrainerCourses();

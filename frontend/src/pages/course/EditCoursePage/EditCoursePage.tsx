@@ -1,8 +1,9 @@
 import { useState } from 'react';
+import { userHasRole } from '../../../auth/roles';
 import { getDraftCourses, updateDraftCourse } from '../../../services/courseStorage';
 import type { CourseDraft } from '../../../services/courseStorage';
 import { liveCourseService } from '../../../services/liveCourseService';
-import { USE_MOCK_API } from '../../../services/env';
+import { MOCK_COURSE } from '../../../services/env';
 import '../CreateCoursePage/CreateCoursePage.css';
 import { useCourseCategories } from '../useCourseCategories';
 import { useAuth } from '../../../context/AuthContext';
@@ -23,10 +24,11 @@ export default function EditCoursePage({ courseId, onBack, initialCourse }: Edit
   // Find the course selected by the trainer.
   const { categories: courseCategories, categoriesFailed } = useCourseCategories();
   const [course] = useState<CourseDraft | undefined>(() =>
-    !USE_MOCK_API
+    !MOCK_COURSE
       ? initialCourse
       : getDraftCourses().find(
-          (item) => item.id === courseId && (user?.role === 'ADMIN' || item.trainerId === user?.id),
+          (item) =>
+            item.id === courseId && (userHasRole(user, 'ADMIN') || item.trainerId === user?.id),
         ),
   );
 
@@ -38,9 +40,9 @@ export default function EditCoursePage({ courseId, onBack, initialCourse }: Edit
   const [objectives, setObjectives] = useState(course?.objectives ?? '');
   const [prerequisites, setPrerequisites] = useState(course?.prerequisites ?? '');
   const [trainerId, setTrainerId] = useState(course?.trainerId);
-  const isAdmin = user?.role === 'ADMIN';
+  const isAdmin = userHasRole(user, 'ADMIN');
   const { trainers, trainerDirectoryStatus } = useActiveTrainers(
-    isAdmin && course ? user.id : undefined,
+    isAdmin && course ? user?.id : undefined,
   );
 
   const [error, setError] = useState('');
@@ -96,7 +98,7 @@ export default function EditCoursePage({ courseId, onBack, initialCourse }: Edit
     };
 
     try {
-      if (!USE_MOCK_API) {
+      if (!MOCK_COURSE) {
         await liveCourseService.edit(updatedCourse);
       } else if (!updateDraftCourse(updatedCourse)) {
         setError('Course was not found. Changes were not saved.');
@@ -107,7 +109,7 @@ export default function EditCoursePage({ courseId, onBack, initialCourse }: Edit
       onBack();
     } catch {
       setError(
-        !USE_MOCK_API ? 'Unable to save changes.' : 'Unable to save changes in this browser.',
+        !MOCK_COURSE ? 'Unable to save changes.' : 'Unable to save changes in this browser.',
       );
     }
   };
@@ -129,7 +131,7 @@ export default function EditCoursePage({ courseId, onBack, initialCourse }: Edit
               id="edit-trainer"
               value={trainerId}
               disabled={trainerDirectoryStatus !== 'ready' || trainers.length === 0}
-              onChange={(event) => setTrainerId(Number(event.target.value))}
+              onChange={(event) => setTrainerId(event.target.value)}
             >
               {!trainers.some((trainer) => trainer.id === course.trainerId) && (
                 <option value={course.trainerId}>{course.trainerName || 'Not assigned'}</option>

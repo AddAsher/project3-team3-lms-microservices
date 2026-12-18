@@ -1,4 +1,4 @@
-// LearnerCoursePage against the real backend (USE_MOCK_API=false): the "Back to course details" links
+// LearnerCoursePage against the real backend (MOCK_CONTENT=false): the "Back to course details" links
 // and the assessments section only appear there. Also covers leaving the page while it is loading.
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -8,10 +8,15 @@ import { mockModules, mockProgress } from '../../mocks/contentMocks';
 
 jest.mock('../../services/env', () => ({
   __esModule: true,
-  API_BASE_URL: 'http://localhost:8080/api/v1',
+  API_BASE_URL: 'http://localhost:8080',
   IS_DEV: false,
   MOCK_LATENCY_MS: 0,
-  USE_MOCK_API: false,
+  MOCK_IDENTITY: true,
+  MOCK_COURSE: false,
+  MOCK_CONTENT: false,
+  MOCK_ENROLMENT: false,
+  MOCK_REVIEW: false,
+  MOCK_NOTIFICATION: false,
 }));
 
 // learner1 (id 8) is logged in.

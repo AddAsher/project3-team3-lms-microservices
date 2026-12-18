@@ -25,7 +25,7 @@ const modules: CourseModule[] = [
 
 const completed = (lessonId: number): LessonProgress => ({
   lessonId,
-  learnerId: 8,
+  learnerId: '00000000-0000-4000-8000-000000000008',
   status: 'COMPLETED',
   completedAt: '2026-12-01T10:00:00Z',
 });

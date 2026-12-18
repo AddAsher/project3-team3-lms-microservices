@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from '../context/AuthContext';
 import type { LoginLocationState } from '../pages/identity/authMessages';
-import { notifyUnauthorized } from '../services/apiClient';
+import { endSession } from '../api/client';
+import type { SessionEndReason } from '../api/client';
 import { clearSession, signInAs } from '../test-utils/session';
 import type { Role } from '../types/auth';
 import { ProtectedRoute } from './ProtectedRoute';
@@ -95,16 +96,18 @@ describe('ProtectedRoute', () => {
     renderAt(['ADMIN']);
     await screen.findByRole('heading', { name: 'Secret page' });
     await userEvent.click(screen.getByRole('button', { name: 'Log out' }));
-    expect(screen.getByRole('heading', { name: 'Login page (from nowhere)' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Login page (from nowhere)' }),
+    ).toBeInTheDocument();
   });
 
-  test.each(['TOKEN_EXPIRED', 'ROLE_CHANGED'])(
-    'a session ended by the server (%s) remembers the page',
-    async (code) => {
+  test.each<SessionEndReason>(['expired', 'revoked'])(
+    'a session that ended on its own (%s) remembers the page',
+    async (reason) => {
       signInAs('ADMIN');
       renderAt(['ADMIN']);
       await screen.findByRole('heading', { name: 'Secret page' });
-      act(() => notifyUnauthorized(code));
+      act(() => endSession(reason));
       expect(
         await screen.findByRole('heading', { name: 'Login page (from /secret, roles ADMIN)' }),
       ).toBeInTheDocument();

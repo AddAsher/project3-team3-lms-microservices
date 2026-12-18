@@ -1,35 +1,29 @@
-// The in-memory identity mock, through identityService (USE_MOCK_API is true in Jest). It must
-// behave like the real API: same checks, codes and messages (see identity/identityMock.ts).
-// login() is covered test-first in identityService.login.test.ts (TDD evidence).
+// The in-memory identity mock, through identityService (MOCK_IDENTITY is true in Jest). It must
+// behave like identity-service and the gateway: same checks, codes and messages
+// (see identity/identityMock.ts). Login, refresh, logout and lockout: identityService.login.test.ts.
+import { onSessionEnd } from '../api/client';
+import { tokenStorage } from '../auth/tokenStorage';
 import { DEMO_PASSWORD } from '../mocks/identity';
-import { onUnauthorized } from './apiClient';
+import { seedUserId } from '../mocks/seedUsers';
 import { MESSAGES } from './identity/identityMock';
 import { identityService, resetMockStore } from './identityService';
-import { tokenStorage } from './tokenStorage';
+
+const ADMIN1 = seedUserId(1);
+const ADMIN2 = seedUserId(2);
+const TRAINER1 = seedUserId(3);
+const LEARNER1 = seedUserId(8);
+const LEARNER2 = seedUserId(9);
+const UNKNOWN = '99999999-0000-4000-8000-000000000000';
 
 async function actAs(email: string) {
-  const { token, expiresAt, user } = await identityService.login(email, DEMO_PASSWORD);
-  tokenStorage.set(token, expiresAt);
-  return user;
+  const session = await identityService.login(email, DEMO_PASSWORD);
+  tokenStorage.setSession(session);
+  return session;
 }
 
 describe('identityService (mock)', () => {
   beforeEach(() => resetMockStore());
   afterEach(() => tokenStorage.clear());
-
-  describe('login validation', () => {
-    test('400 VALIDATION_FAILED for a missing or malformed email and a missing password', async () => {
-      await expect(identityService.login(' ', '')).rejects.toMatchObject({
-        status: 400,
-        code: 'VALIDATION_FAILED',
-        fieldErrors: { email: MESSAGES.emailRequired, password: MESSAGES.passwordRequired },
-      });
-      await expect(identityService.login('nope', 'x')).rejects.toMatchObject({
-        status: 400,
-        fieldErrors: { email: 'Enter a valid email address' },
-      });
-    });
-  });
 
   describe('register', () => {
     const newUser = {
@@ -39,19 +33,20 @@ describe('identityService (mock)', () => {
       password: 'Secret123',
     };
 
-    test('creates an active LEARNER with the next id that can then log in', async () => {
+    test('creates an active LEARNER with a new UUID that can then log in', async () => {
       const user = await identityService.register(newUser);
       expect(user).toEqual({
-        id: 28,
+        id: '10000000-0000-4000-8000-000000000028',
         firstName: 'Robin',
         lastName: 'Hale',
         email: 'new.learner@lms.test',
-        role: 'LEARNER',
-        isActive: true,
+        roles: ['LEARNER'],
+        status: 'ACTIVE',
         createdAt: expect.any(String),
+        lastLoginAt: null,
       });
       const { user: loggedIn } = await identityService.login('new.learner@lms.test', 'Secret123');
-      expect(loggedIn.id).toBe(28);
+      expect(loggedIn.id).toBe(user.id);
     });
 
     test('rejects an existing email (any case) with 409 EMAIL_EXISTS', async () => {
@@ -76,7 +71,7 @@ describe('identityService (mock)', () => {
       await expect(identityService.register({ ...newUser, ...override })).rejects.toMatchObject({
         status: 400,
         code: 'VALIDATION_FAILED',
-        message: 'Please fix the highlighted fields',
+        message: MESSAGES.validation,
         fieldErrors,
       });
     });
@@ -96,89 +91,83 @@ describe('identityService (mock)', () => {
     });
   });
 
-  describe('getMe and the 401 codes', () => {
+  describe('getMe and the gateway 401 codes', () => {
     test('returns the user behind the stored token', async () => {
       await actAs('trainer1@lms.test');
-      await expect(identityService.getMe()).resolves.toMatchObject({ id: 3, role: 'TRAINER' });
+      await expect(identityService.getMe()).resolves.toMatchObject({
+        id: TRAINER1,
+        roles: ['TRAINER'],
+      });
     });
 
-    test('UNAUTHORIZED without a token, INVALID_TOKEN for an unreadable one', async () => {
+    test('UNAUTHORIZED without a token; INVALID_TOKEN for an unreadable, expired or unknown one', async () => {
       await expect(identityService.getMe()).rejects.toMatchObject({
         status: 401,
         code: 'UNAUTHORIZED',
-        message: 'Authentication is required',
+        rejectedBy: 'api-gateway',
       });
-      tokenStorage.set('not-a-mock-token');
-      await expect(identityService.getMe()).rejects.toMatchObject({
-        status: 401,
-        code: 'INVALID_TOKEN',
-        message: 'Your session is not valid. Please log in again',
-      });
+      const session = { expiresAt: 0, refreshToken: 'r', refreshExpiresAt: Date.now() + 60_000 };
+      for (const accessToken of [
+        'not-a-mock-token',
+        `mock.${LEARNER1}.1.${Date.now() - 1}`,
+        `mock.${UNKNOWN}.1.${Date.now() + 60_000}`,
+      ]) {
+        tokenStorage.setSession({ ...session, accessToken });
+        await expect(identityService.getMe()).rejects.toMatchObject({
+          status: 401,
+          code: 'INVALID_TOKEN',
+          message: MESSAGES.tokenInvalid,
+        });
+      }
     });
 
-    test('TOKEN_EXPIRED once the token has expired', async () => {
-      tokenStorage.set(`mock.8.${Date.now() - 1}.LEARNER`);
-      await expect(identityService.getMe()).rejects.toMatchObject({
-        status: 401,
-        code: 'TOKEN_EXPIRED',
-        message: 'Your session has expired. Please log in again',
-      });
+    test('a 401 ends the session (like apiClient), with the reason', async () => {
+      const listener = jest.fn();
+      const stop = onSessionEnd(listener);
+      await expect(identityService.getMe()).rejects.toMatchObject({ status: 401 });
+      expect(listener).toHaveBeenLastCalledWith('expired');
+      stop();
     });
 
-    test('UNAUTHORIZED for an unknown user or one deactivated after logging in', async () => {
-      tokenStorage.set(`mock.999.${Date.now() + 60_000}.LEARNER`);
-      await expect(identityService.getMe()).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
+    test('TOKEN_REVOKED after an admin changed the roles; the session ends as revoked', async () => {
+      const learner = await identityService.login('learner2@lms.test', DEMO_PASSWORD);
       await actAs('admin1@lms.test');
-      await identityService.setUserActive(9, false);
-      tokenStorage.set(`mock.9.${Date.now() + 60_000}.LEARNER`);
-      await expect(identityService.getMe()).rejects.toMatchObject({
-        status: 401,
-        code: 'UNAUTHORIZED',
-      });
-    });
-
-    test('INVALID_TOKEN for an old-format token without a role', async () => {
-      tokenStorage.set(`mock.8.${Date.now() + 60_000}`);
-      await expect(identityService.getMe()).rejects.toMatchObject({ code: 'INVALID_TOKEN' });
-    });
-
-    test('ROLE_CHANGED when an admin changed the role after login (like the backend)', async () => {
-      const learnerSession = await identityService.login('learner2@lms.test', DEMO_PASSWORD);
-      await actAs('admin1@lms.test');
-      await identityService.updateUserRole(9, 'TRAINER');
+      await identityService.updateUserRoles(LEARNER2, ['LEARNER', 'TRAINER']);
 
       const listener = jest.fn();
-      const stop = onUnauthorized(listener);
-      tokenStorage.set(learnerSession.token, learnerSession.expiresAt);
+      const stop = onSessionEnd(listener);
+      tokenStorage.setSession(learner);
       await expect(identityService.getMe()).rejects.toMatchObject({
         status: 401,
-        code: 'ROLE_CHANGED',
-        message: 'Your role was changed. Please log in again.',
+        code: 'TOKEN_REVOKED',
+        message: 'Your access was changed. Please sign in again.',
         path: '/api/v1/users/me',
       });
-      expect(listener).toHaveBeenCalledWith('ROLE_CHANGED');
-      expect(tokenStorage.get()).toBeNull();
+      expect(listener).toHaveBeenCalledWith('revoked');
+      expect(tokenStorage.getAccessToken()).toBeNull();
       stop();
 
-      // Logging in again issues a token with the new role, which works.
-      await expect(actAs('learner2@lms.test')).resolves.toMatchObject({ id: 9, role: 'TRAINER' });
-      await expect(identityService.getMe()).resolves.toMatchObject({ id: 9, role: 'TRAINER' });
+      // The old refresh token was revoked too; logging in again gives the new roles.
+      await expect(identityService.refresh(learner.refreshToken)).rejects.toMatchObject({
+        code: 'INVALID_REFRESH_TOKEN',
+      });
+      const again = await actAs('learner2@lms.test');
+      expect(again.user.roles).toEqual(['LEARNER', 'TRAINER']);
+      await expect(identityService.getMe()).resolves.toMatchObject({ id: LEARNER2 });
     });
 
-    test('a 401 reports the session as gone (like apiClient does), clearing the token', async () => {
-      const listener = jest.fn();
-      const stop = onUnauthorized(listener);
-      tokenStorage.set('not-a-mock-token');
-      await expect(identityService.getMe()).rejects.toMatchObject({ status: 401 });
-      expect(listener).toHaveBeenCalledTimes(1);
-      expect(tokenStorage.get()).toBeNull();
-      stop();
+    test('a deactivated user can no longer refresh', async () => {
+      const learner = await identityService.login('learner2@lms.test', DEMO_PASSWORD);
+      await actAs('admin1@lms.test');
+      await identityService.setUserStatus(LEARNER2, 'INACTIVE');
+      await expect(identityService.refresh(learner.refreshToken)).rejects.toMatchObject({
+        code: 'INVALID_REFRESH_TOKEN',
+      });
     });
 
-    test('login and register never report the session as gone', async () => {
+    test('login and register never end the session', async () => {
       const listener = jest.fn();
-      const stop = onUnauthorized(listener);
+      const stop = onSessionEnd(listener);
       await expect(identityService.login('learner1@lms.test', 'Wrong1234')).rejects.toMatchObject({
         status: 401,
       });
@@ -196,58 +185,32 @@ describe('identityService (mock)', () => {
   });
 
   describe('updateProfile', () => {
-    test('lets users rename themselves (trimmed)', async () => {
+    test('renames the caller (trimmed)', async () => {
       await actAs('learner1@lms.test');
-      const user = await identityService.updateProfile(8, {
-        firstName: ' Ella ',
-        lastName: 'Nova',
-      });
-      expect(user).toMatchObject({ id: 8, firstName: 'Ella', lastName: 'Nova' });
+      const user = await identityService.updateProfile({ firstName: ' Ella ', lastName: 'Nova' });
+      expect(user).toMatchObject({ id: LEARNER1, firstName: 'Ella', lastName: 'Nova' });
       await expect(identityService.getMe()).resolves.toMatchObject({ firstName: 'Ella' });
     });
 
-    test('lets an admin rename someone else', async () => {
-      await actAs('admin1@lms.test');
-      await expect(
-        identityService.updateProfile(9, { firstName: 'Noel', lastName: 'Kim' }),
-      ).resolves.toMatchObject({ firstName: 'Noel' });
-    });
-
-    test('403 when a non-admin edits someone else', async () => {
+    test('400 for invalid names', async () => {
       await actAs('learner1@lms.test');
       await expect(
-        identityService.updateProfile(9, { firstName: 'Xavi', lastName: 'Young' }),
-      ).rejects.toMatchObject({ status: 403, code: 'FORBIDDEN', message: MESSAGES.forbidden });
-    });
-
-    test('404 for an unknown user; 400 for invalid names (checked before ownership)', async () => {
-      await actAs('admin1@lms.test');
-      await expect(
-        identityService.updateProfile(999, { firstName: 'Anna', lastName: 'Bell' }),
-      ).rejects.toMatchObject({ status: 404, code: 'NOT_FOUND', message: 'User 999 not found' });
-      await expect(
-        identityService.updateProfile(1, { firstName: '', lastName: ' ' }),
+        identityService.updateProfile({ firstName: '', lastName: ' ' }),
       ).rejects.toMatchObject({
         status: 400,
         fieldErrors: { firstName: 'First name is required', lastName: 'Last name is required' },
-      });
-      await actAs('learner1@lms.test');
-      await expect(
-        identityService.updateProfile(9, { firstName: 'X', lastName: 'Young' }),
-      ).rejects.toMatchObject({
-        status: 400,
-        fieldErrors: { firstName: 'First name must be 2–50 characters' },
       });
     });
   });
 
   describe('changePassword', () => {
-    test('changes the password so only the new one works', async () => {
+    test('changes the password so only the new one works; the session stays', async () => {
       await actAs('learner1@lms.test');
-      await identityService.changePassword(8, {
+      await identityService.changePassword({
         currentPassword: DEMO_PASSWORD,
         newPassword: 'NewPass123',
       });
+      await expect(identityService.getMe()).resolves.toMatchObject({ id: LEARNER1 });
       await expect(identityService.login('learner1@lms.test', 'NewPass123')).resolves.toBeTruthy();
       await expect(identityService.login('learner1@lms.test', DEMO_PASSWORD)).rejects.toMatchObject(
         { status: 401 },
@@ -257,22 +220,22 @@ describe('identityService (mock)', () => {
     test('400 INVALID_CURRENT_PASSWORD (not 401) for a wrong current password', async () => {
       await actAs('learner1@lms.test');
       await expect(
-        identityService.changePassword(8, { currentPassword: 'nope', newPassword: 'NewPass123' }),
+        identityService.changePassword({ currentPassword: 'nope', newPassword: 'NewPass123' }),
       ).rejects.toEqual({
         timestamp: expect.any(String),
         status: 400,
         code: 'INVALID_CURRENT_PASSWORD',
         message: 'Current password is incorrect',
-        path: '/api/v1/users/8/password',
+        path: '/api/v1/users/me/password',
         fieldErrors: { currentPassword: 'Current password is incorrect' },
       });
-      expect(tokenStorage.get()).not.toBeNull();
+      expect(tokenStorage.getAccessToken()).not.toBeNull();
     });
 
     test('400 on newPassword when it equals the current one', async () => {
       await actAs('learner1@lms.test');
       await expect(
-        identityService.changePassword(8, {
+        identityService.changePassword({
           currentPassword: DEMO_PASSWORD,
           newPassword: DEMO_PASSWORD,
         }),
@@ -286,7 +249,7 @@ describe('identityService (mock)', () => {
     test('400 for a missing current password or a weak new one', async () => {
       await actAs('learner1@lms.test');
       await expect(
-        identityService.changePassword(8, { currentPassword: '', newPassword: 'abc1' }),
+        identityService.changePassword({ currentPassword: '', newPassword: 'abc1' }),
       ).rejects.toMatchObject({
         status: 400,
         fieldErrors: {
@@ -295,68 +258,71 @@ describe('identityService (mock)', () => {
         },
       });
     });
-
-    test('owner only: 403 even for an admin changing someone else', async () => {
-      await actAs('admin1@lms.test');
-      await expect(
-        identityService.changePassword(8, {
-          currentPassword: DEMO_PASSWORD,
-          newPassword: 'New12345',
-        }),
-      ).rejects.toMatchObject({ status: 403, code: 'FORBIDDEN' });
-    });
   });
 
   describe('listUsers', () => {
     beforeEach(() => actAs('admin1@lms.test'));
 
-    test('pages through all 27 users, 0-based, sorted by id', async () => {
+    test('pages through all 27 users, 0-based, oldest first', async () => {
       const first = await identityService.listUsers({ page: 0, size: 10 });
       expect(first).toMatchObject({ page: 0, size: 10, totalElements: 27, totalPages: 3 });
-      expect(first.content.map((user) => user.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+      expect(first.content.map((user) => user.id)).toEqual(
+        Array.from({ length: 10 }, (_, i) => seedUserId(i + 1)),
+      );
       const last = await identityService.listUsers({ page: 2, size: 10 });
-      expect(last.content.map((user) => user.id)).toEqual([21, 22, 23, 24, 25, 26, 27]);
+      expect(last.content).toHaveLength(7);
     });
 
-    test('filters by role and active status', async () => {
+    test('filters by role and status', async () => {
       const trainers = await identityService.listUsers({ page: 0, size: 50, role: 'TRAINER' });
       expect(trainers.totalElements).toBe(5);
-      const inactive = await identityService.listUsers({ page: 0, size: 50, active: false });
-      expect(inactive.content.map((user) => user.id)).toEqual([26, 27]);
-      const active = await identityService.listUsers({ page: 0, size: 50, active: true });
+      const inactive = await identityService.listUsers({ page: 0, size: 50, status: 'INACTIVE' });
+      expect(inactive.content.map((user) => user.id)).toEqual([seedUserId(26), seedUserId(27)]);
+      const active = await identityService.listUsers({ page: 0, size: 50, status: 'ACTIVE' });
       expect(active.totalElements).toBe(25);
     });
 
+    test('a user with several roles matches each of them', async () => {
+      await identityService.updateUserRoles(LEARNER1, ['LEARNER', 'TRAINER']);
+      const trainers = await identityService.listUsers({ page: 0, size: 50, role: 'TRAINER' });
+      expect(trainers.content.map((user) => user.id)).toContain(LEARNER1);
+      const learners = await identityService.listUsers({ page: 0, size: 50, role: 'LEARNER' });
+      expect(learners.content.map((user) => user.id)).toContain(LEARNER1);
+    });
+
     test('searches name and email, case-insensitive', async () => {
-      const byName = await identityService.listUsers({ page: 0, size: 10, search: ' NOVAK ' });
-      expect(byName.content.map((user) => user.id)).toEqual([8]);
-      const byEmail = await identityService.listUsers({ page: 0, size: 10, search: 'trainer' });
-      expect(byEmail.totalElements).toBe(5);
+      const byEmail = await identityService.listUsers({ page: 0, size: 10, search: ' LEARNER1@ ' });
+      expect(byEmail.content.map((user) => user.id)).toEqual([LEARNER1]);
+      const byPart = await identityService.listUsers({ page: 0, size: 10, search: 'trainer' });
+      expect(byPart.totalElements).toBe(5);
       const none = await identityService.listUsers({ page: 0, size: 10, search: 'zzz' });
       expect(none).toMatchObject({ content: [], totalElements: 0, totalPages: 0 });
     });
 
     test('400 for page < 0 or size outside 1–100', async () => {
-      await expect(identityService.listUsers({ page: -1, size: 0 })).rejects.toMatchObject({
+      await expect(identityService.listUsers({ page: -1, size: 10 })).rejects.toMatchObject({
         status: 400,
-        fieldErrors: { page: 'Page must be 0 or more', size: 'Size must be between 1 and 100' },
+        message: MESSAGES.pagination,
       });
       await expect(identityService.listUsers({ page: 0, size: 101 })).rejects.toMatchObject({
-        fieldErrors: { size: 'Size must be between 1 and 100' },
+        status: 400,
       });
     });
 
     test('never exposes passwords and returns copies', async () => {
       const { content } = await identityService.listUsers({ page: 0, size: 1 });
       expect(content[0]).not.toHaveProperty('password');
+      const name = content[0].firstName;
       content[0].firstName = 'Hacked';
+      content[0].roles.push('LEARNER');
       const again = await identityService.listUsers({ page: 0, size: 1 });
-      expect(again.content[0].firstName).toBe('Priya');
+      expect(again.content[0].firstName).toBe(name);
+      expect(again.content[0].roles).toEqual(['ADMIN']);
     });
   });
 
   describe('admin-only calls', () => {
-    test('401 without a token and 403 for a non-admin', async () => {
+    test('401 without a token and 403 FORBIDDEN (from the gateway) for a non-admin', async () => {
       await expect(identityService.listUsers({ page: 0, size: 10 })).rejects.toMatchObject({
         status: 401,
       });
@@ -364,71 +330,81 @@ describe('identityService (mock)', () => {
       await expect(identityService.listUsers({ page: 0, size: 10 })).rejects.toMatchObject({
         status: 403,
         code: 'FORBIDDEN',
+        rejectedBy: 'api-gateway',
       });
-      await expect(identityService.updateUserRole(8, 'ADMIN')).rejects.toMatchObject({
+      await expect(identityService.updateUserRoles(LEARNER1, ['ADMIN'])).rejects.toMatchObject({
         status: 403,
       });
-      await expect(identityService.setUserActive(8, false)).rejects.toMatchObject({
+      await expect(identityService.setUserStatus(LEARNER1, 'INACTIVE')).rejects.toMatchObject({
         status: 403,
       });
     });
 
-    test('updateUserRole changes a role (same role = no change), but not your own', async () => {
+    test('updateUserRoles replaces the role set (same set = no change), but not your own', async () => {
       await actAs('admin1@lms.test');
-      await expect(identityService.updateUserRole(8, 'TRAINER')).resolves.toMatchObject({
-        id: 8,
-        role: 'TRAINER',
+      await expect(
+        identityService.updateUserRoles(LEARNER1, ['LEARNER', 'TRAINER']),
+      ).resolves.toMatchObject({ id: LEARNER1, roles: ['LEARNER', 'TRAINER'] });
+      await expect(
+        identityService.updateUserRoles(LEARNER1, ['TRAINER', 'LEARNER']),
+      ).resolves.toMatchObject({ roles: ['LEARNER', 'TRAINER'] });
+      await expect(identityService.updateUserRoles(ADMIN2, ['LEARNER'])).resolves.toMatchObject({
+        id: ADMIN2,
+        roles: ['LEARNER'],
       });
-      await expect(identityService.updateUserRole(8, 'TRAINER')).resolves.toMatchObject({
-        role: 'TRAINER',
-      });
-      await expect(identityService.updateUserRole(2, 'LEARNER')).resolves.toMatchObject({
-        id: 2,
-        role: 'LEARNER',
-      });
-      await expect(identityService.updateUserRole(1, 'LEARNER')).rejects.toMatchObject({
+      await expect(identityService.updateUserRoles(ADMIN1, ['LEARNER'])).rejects.toMatchObject({
         status: 400,
         code: 'CANNOT_MODIFY_SELF',
-        message: 'You cannot change your own role',
-        fieldErrors: { role: 'You cannot change your own role' },
+        message: MESSAGES.ownRoles,
+        fieldErrors: { roles: MESSAGES.ownRoles },
       });
-      await expect(identityService.updateUserRole(999, 'LEARNER')).rejects.toMatchObject({
+      await expect(identityService.updateUserRoles(LEARNER1, [])).rejects.toMatchObject({
+        status: 400,
+        code: 'VALIDATION_FAILED',
+        fieldErrors: { roles: MESSAGES.rolesRequired },
+      });
+      await expect(identityService.updateUserRoles(UNKNOWN, ['LEARNER'])).rejects.toMatchObject({
         status: 404,
-        path: '/api/v1/users/999/role',
+        path: `/api/v1/admin/users/${UNKNOWN}/roles`,
       });
     });
 
-    test('setUserActive deactivates (soft delete) and reactivates, but not yourself', async () => {
+    test('setUserStatus deactivates and reactivates, but not yourself', async () => {
       await actAs('admin1@lms.test');
-      await expect(identityService.setUserActive(8, false)).resolves.toMatchObject({
-        isActive: false,
+      await expect(identityService.setUserStatus(LEARNER1, 'INACTIVE')).resolves.toMatchObject({
+        status: 'INACTIVE',
       });
-      await expect(identityService.setUserActive(8, false)).resolves.toMatchObject({
-        isActive: false,
+      await expect(identityService.setUserStatus(LEARNER1, 'INACTIVE')).resolves.toMatchObject({
+        status: 'INACTIVE',
       });
       await expect(identityService.login('learner1@lms.test', DEMO_PASSWORD)).rejects.toMatchObject(
         { status: 403, code: 'ACCOUNT_INACTIVE' },
       );
-      await expect(identityService.setUserActive(26, true)).resolves.toMatchObject({
-        isActive: true,
+      await expect(identityService.setUserStatus(seedUserId(26), 'ACTIVE')).resolves.toMatchObject({
+        status: 'ACTIVE',
       });
-      await expect(identityService.setUserActive(2, false)).resolves.toMatchObject({
-        isActive: false,
+      await expect(identityService.setUserStatus(ADMIN2, 'INACTIVE')).resolves.toMatchObject({
+        status: 'INACTIVE',
       });
-      await expect(identityService.setUserActive(1, false)).rejects.toMatchObject({
+      await expect(identityService.setUserStatus(ADMIN1, 'INACTIVE')).rejects.toMatchObject({
         status: 400,
         code: 'CANNOT_MODIFY_SELF',
-        path: '/api/v1/users/1',
-        fieldErrors: { active: 'You cannot deactivate yourself' },
+        path: `/api/v1/admin/users/${ADMIN1}/status`,
+        fieldErrors: { status: MESSAGES.ownStatus },
       });
-      await expect(identityService.setUserActive(1, true)).rejects.toMatchObject({
-        code: 'CANNOT_MODIFY_SELF',
-        fieldErrors: { active: 'You cannot change your own status' },
-      });
-      await expect(identityService.setUserActive(999, true)).rejects.toMatchObject({
+      await expect(identityService.setUserStatus(UNKNOWN, 'ACTIVE')).rejects.toMatchObject({
         status: 404,
-        path: '/api/v1/users/999/activate',
       });
+    });
+
+    test('reactivating a user also clears a login lockout', async () => {
+      for (let i = 0; i < 5; i += 1) {
+        await identityService.login('learner2@lms.test', 'wrong-pass1').catch(() => undefined);
+      }
+      await actAs('admin1@lms.test');
+      await identityService.setUserStatus(LEARNER2, 'INACTIVE');
+      await identityService.setUserStatus(LEARNER2, 'ACTIVE');
+      await expect(identityService.login('learner2@lms.test', DEMO_PASSWORD)).resolves.toBeTruthy();
     });
   });
 
@@ -440,7 +416,7 @@ describe('identityService (mock)', () => {
         jest.doMock('./env', () => ({
           __esModule: true,
           MOCK_LATENCY_MS: 300,
-          USE_MOCK_API: true,
+          MOCK_IDENTITY: true,
         }));
         // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolated re-import
         service = require('./identityService').identityService;

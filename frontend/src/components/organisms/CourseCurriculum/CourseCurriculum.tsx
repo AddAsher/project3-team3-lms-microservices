@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext';
-import { isApiError } from '../../../services/apiError';
+import { isApiError } from '../../../api/errors';
 import { getCourseContent } from '../../../services/contentService';
 import type { CourseModule } from '../../../types/content';
 

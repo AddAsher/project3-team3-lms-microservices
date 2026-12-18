@@ -1,4 +1,4 @@
-import { apiClient } from './apiClient';
+import { apiClient } from '../api/client';
 import type { Course } from '../mocks/mockCourses';
 import type { CourseDraft } from './courseStorage';
 

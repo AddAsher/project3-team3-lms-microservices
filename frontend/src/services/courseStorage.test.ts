@@ -15,7 +15,7 @@ const draft: CourseDraft = {
   objectives: 'Understand Java syntax.',
   prerequisites: 'None',
   status: 'DRAFT',
-  trainerId: 1,
+  trainerId: '00000000-0000-4000-8000-000000000001',
   trainerName: 'Alex Johnson',
 };
 

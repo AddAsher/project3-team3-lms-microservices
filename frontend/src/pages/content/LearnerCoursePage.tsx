@@ -16,7 +16,7 @@ import { findResumeLesson } from '../../utils/findResumeLesson';
 import { CourseOutline } from '../../components/organisms/CourseOutline/CourseOutline';
 import { LessonViewer } from '../../components/organisms/LessonViewer/LessonViewer';
 import { EnrolmentRequired } from '../../components/molecules/EnrolmentRequired/EnrolmentRequired';
-import { USE_MOCK_API } from '../../services/env';
+import { MOCK_CONTENT, MOCK_ENROLMENT } from '../../services/env';
 import { CourseAssessments } from './CourseAssessments';
 import '../course/courseLayout.css';
 
@@ -28,7 +28,7 @@ export const LearnerCoursePage = () => {
 
 function CourseLearning({ courseId }: { courseId: number }) {
   const { user } = useAuth();
-  const learnerId = user?.id ?? 0; // the logged-in learner (ProtectedRoute makes sure there is one)
+  const learnerId = user?.id ?? ''; // the logged-in learner (ProtectedRoute makes sure there is one)
 
   const [modules, setModules] = useState<CourseModule[]>([]);
   const [progress, setProgress] = useState<LessonProgress[]>([]);
@@ -129,7 +129,7 @@ function CourseLearning({ courseId }: { courseId: number }) {
     return (
       <>
         <EnrolmentRequired />
-        {!USE_MOCK_API && <Link to={`/courses/${courseId}`}>Back to course details</Link>}
+        {!MOCK_CONTENT && <Link to={`/courses/${courseId}`}>Back to course details</Link>}
       </>
     );
   }
@@ -143,7 +143,7 @@ function CourseLearning({ courseId }: { courseId: number }) {
   return (
     <div className="course-layout course-flow">
       <div className="course-learning-header">
-        {!USE_MOCK_API && (
+        {!MOCK_CONTENT && (
           <Link className="lms-btn lms-btn-secondary" to={`/courses/${courseId}`}>
             Back to course details
           </Link>
@@ -173,7 +173,7 @@ function CourseLearning({ courseId }: { courseId: number }) {
           </Card>
         )}
       </div>
-      {!USE_MOCK_API && (
+      {!MOCK_ENROLMENT && (
         <CourseAssessments key={courseId} courseId={courseId} learnerId={learnerId} />
       )}
     </div>

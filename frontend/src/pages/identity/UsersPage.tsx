@@ -18,14 +18,15 @@ import { identityService } from '../../services/identityService';
 import type { ListUsersParams } from '../../services/identityService';
 import type { PageResponse } from '../../types/api';
 import { ROLES } from '../../types/auth';
-import type { Role, User } from '../../types/auth';
+import type { Role, User, UserStatus } from '../../types/auth';
+import { sortRoles } from '../../auth/roles';
 import { errorNotice, userAdminErrorMessage } from './authMessages';
 import type { ErrorNotice } from './authMessages';
 
 const PAGE_SIZE = 10;
 const SEARCH_DEBOUNCE_MS = 300;
 
-type StatusFilter = '' | 'active' | 'inactive';
+type StatusFilter = '' | UserStatus;
 
 interface LoadResult {
   /** Which query this result belongs to (so stale responses are ignored). */
@@ -39,8 +40,99 @@ interface Notice extends ErrorNotice {
 }
 
 const fullName = (user: User) => `${user.firstName} ${user.lastName}`;
+const isActive = (user: User) => user.status === 'ACTIVE';
 
-/** /admin/users — ADMIN only: list, search, filter, page, change role, (de)activate. */
+/**
+ * The Roles cell: the user's roles as badges, and for other users an "Edit" button that opens a
+ * checkbox per role. A user always keeps at least one role (identity rejects an empty set).
+ */
+function RolesCell({
+  user,
+  name,
+  disabled,
+  busy,
+  onSave,
+}: {
+  user: User;
+  name: string;
+  disabled: boolean;
+  busy: boolean;
+  onSave: (roles: Role[]) => Promise<boolean>;
+}) {
+  const [draft, setDraft] = useState<Role[] | null>(null);
+  const groupId = useId();
+
+  if (draft === null) {
+    return (
+      <span className="flex flex-wrap items-center gap-2">
+        {sortRoles(user.roles).map((role) => (
+          <Badge key={role} variant="primary">
+            {role}
+          </Badge>
+        ))}
+        <Button
+          size="sm"
+          variant="secondary"
+          aria-label={`Edit roles for ${name}`}
+          disabled={disabled}
+          title={disabled ? "You can't change your own roles" : undefined}
+          onClick={() => setDraft([...user.roles])}
+        >
+          Edit
+        </Button>
+      </span>
+    );
+  }
+
+  const unchanged =
+    draft.length === user.roles.length && draft.every((role) => user.roles.includes(role));
+  const toggle = (role: Role) =>
+    setDraft((current) =>
+      current!.includes(role) ? current!.filter((item) => item !== role) : [...current!, role],
+    );
+
+  return (
+    <fieldset aria-labelledby={groupId} className="space-y-2">
+      <legend id={groupId} className="sr-only">
+        Roles for {name}
+      </legend>
+      <span className="flex flex-wrap gap-3">
+        {ROLES.map((role) => (
+          <label key={role} className="flex items-center gap-1 text-xs text-gray-700">
+            <input
+              type="checkbox"
+              checked={draft.includes(role)}
+              disabled={busy}
+              onChange={() => toggle(role)}
+            />
+            {role}
+          </label>
+        ))}
+      </span>
+      {draft.length === 0 && (
+        <p role="alert" className="text-xs text-red-700">
+          Select at least one role.
+        </p>
+      )}
+      <span className="flex gap-2">
+        <Button
+          size="sm"
+          disabled={busy || draft.length === 0 || unchanged}
+          onClick={async () => {
+            if (await onSave(sortRoles(draft))) setDraft(null);
+          }}
+        >
+          {busy ? 'Saving…' : 'Save roles'}
+        </Button>
+        <Button size="sm" variant="secondary" disabled={busy} onClick={() => setDraft(null)}>
+          Cancel
+        </Button>
+      </span>
+    </fieldset>
+  );
+}
+
+/** /admin/users — ADMIN only: list, search, filter, page, change roles, (de)activate. */
 export default function UsersPage() {
   const { user: me } = useAuth();
   const ids = { search: useId(), role: useId(), status: useId() };
@@ -55,7 +147,7 @@ export default function UsersPage() {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [confirmTarget, setConfirmTarget] = useState<User | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
-  const [roleBusyId, setRoleBusyId] = useState<number | null>(null);
+  const [roleBusyId, setRoleBusyId] = useState<string | null>(null);
 
   // Debounce the search box; a new search starts again at page 0.
   useEffect(() => {
@@ -77,7 +169,7 @@ export default function UsersPage() {
       size: PAGE_SIZE,
       ...(search && { search }),
       ...(role && { role }),
-      ...(status && { active: status === 'active' }),
+      ...(status && { status }),
     };
     identityService
       .listUsers(query)
@@ -104,29 +196,38 @@ export default function UsersPage() {
       };
     });
 
-  const changeRole = async (target: User, newRole: Role) => {
+  /** Replaces the target's role set; true when saved (the editor then closes). */
+  const changeRoles = async (target: User, roles: Role[]): Promise<boolean> => {
     setNotice(null);
     setRoleBusyId(target.id);
     try {
-      const updated = await identityService.updateUserRole(target.id, newRole);
+      const updated = await identityService.updateUserRoles(target.id, roles);
       replaceRow(updated);
-      setNotice({ variant: 'success', message: `${fullName(updated)} is now ${updated.role}.` });
+      setNotice({
+        variant: 'success',
+        message: `${fullName(updated)}'s roles are now ${sortRoles(updated.roles).join(', ')}. They will be asked to sign in again.`,
+      });
+      return true;
     } catch (error) {
       setNotice({
         variant: 'error',
         ...errorNotice(error, userAdminErrorMessage(error, fullName(target))),
       });
+      return false;
     } finally {
       setRoleBusyId(null);
     }
   };
 
   const confirmStatusChange = async (target: User) => {
-    const activate = !target.isActive;
+    const activate = !isActive(target);
     setConfirmBusy(true);
     setNotice(null);
     try {
-      const updated = await identityService.setUserActive(target.id, activate);
+      const updated = await identityService.setUserStatus(
+        target.id,
+        activate ? 'ACTIVE' : 'INACTIVE',
+      );
       replaceRow(updated);
       setNotice({
         variant: 'success',
@@ -212,8 +313,8 @@ export default function UsersPage() {
               }}
             >
               <option value="">All</option>
-              <option value="active">Active</option>
-              <option value="inactive">Inactive</option>
+              <option value="ACTIVE">Active</option>
+              <option value="INACTIVE">Inactive</option>
             </Select>
           </div>
         </div>
@@ -251,7 +352,7 @@ export default function UsersPage() {
                     Email
                   </th>
                   <th scope="col" className="px-6 py-3 font-medium">
-                    Role
+                    Roles
                   </th>
                   <th scope="col" className="px-6 py-3 font-medium">
                     Status
@@ -276,36 +377,29 @@ export default function UsersPage() {
                       </th>
                       <td className="px-6 py-3 text-gray-600">{row.email}</td>
                       <td className="px-6 py-3">
-                        <Select
-                          aria-label={`Role for ${name}`}
-                          className="py-1"
-                          value={row.role}
-                          disabled={isMe || roleBusyId === row.id}
-                          title={isMe ? "You can't change your own role" : undefined}
-                          onChange={(event) => changeRole(row, event.target.value as Role)}
-                        >
-                          {ROLES.map((option) => (
-                            <option key={option} value={option}>
-                              {option}
-                            </option>
-                          ))}
-                        </Select>
+                        <RolesCell
+                          user={row}
+                          name={name}
+                          disabled={isMe}
+                          busy={roleBusyId === row.id}
+                          onSave={(roles) => changeRoles(row, roles)}
+                        />
                       </td>
                       <td className="px-6 py-3">
-                        <Badge variant={row.isActive ? 'green' : 'red'}>
-                          {row.isActive ? 'Active' : 'Inactive'}
+                        <Badge variant={isActive(row) ? 'green' : 'red'}>
+                          {isActive(row) ? 'Active' : 'Inactive'}
                         </Badge>
                       </td>
                       <td className="px-6 py-3 text-right">
                         <Button
                           size="sm"
-                          variant={row.isActive ? 'danger' : 'secondary'}
-                          aria-label={`${row.isActive ? 'Deactivate' : 'Activate'} ${name}`}
+                          variant={isActive(row) ? 'danger' : 'secondary'}
+                          aria-label={`${isActive(row) ? 'Deactivate' : 'Activate'} ${name}`}
                           disabled={isMe}
                           title={isMe ? "You can't deactivate yourself" : undefined}
                           onClick={() => setConfirmTarget(row)}
                         >
-                          {row.isActive ? 'Deactivate' : 'Activate'}
+                          {isActive(row) ? 'Deactivate' : 'Activate'}
                         </Button>
                       </td>
                     </tr>
@@ -348,16 +442,16 @@ export default function UsersPage() {
         open={confirmTarget !== null}
         title={
           confirmTarget
-            ? `${confirmTarget.isActive ? 'Deactivate' : 'Activate'} ${fullName(confirmTarget)}?`
+            ? `${isActive(confirmTarget) ? 'Deactivate' : 'Activate'} ${fullName(confirmTarget)}?`
             : ''
         }
         message={
-          confirmTarget?.isActive
-            ? "They won't be able to log in until an admin activates the account again. Their data is kept (soft delete)."
-            : 'They will be able to log in again.'
+          confirmTarget && isActive(confirmTarget)
+            ? "They are signed out and can't sign in until an admin activates the account again. Their data is kept."
+            : 'They will be able to sign in again (this also clears a lockout).'
         }
-        confirmLabel={confirmTarget?.isActive ? 'Deactivate' : 'Activate'}
-        confirmVariant={confirmTarget?.isActive ? 'danger' : 'primary'}
+        confirmLabel={confirmTarget && isActive(confirmTarget) ? 'Deactivate' : 'Activate'}
+        confirmVariant={confirmTarget && isActive(confirmTarget) ? 'danger' : 'primary'}
         busy={confirmBusy}
         // The dialog only renders (and can confirm) while confirmTarget is set.
         onConfirm={() => confirmStatusChange(confirmTarget!)}

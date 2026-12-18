@@ -1,9 +1,9 @@
 // contentApi against a mocked apiClient: method, URL, body and what each call returns.
-import { apiClient } from '../apiClient';
+import { apiClient } from '../../api/client';
 import { contentApi } from './contentApi';
 import { mockModules } from '../../mocks/contentMocks';
 
-jest.mock('../apiClient', () => ({
+jest.mock('../../api/client', () => ({
   apiClient: { get: jest.fn(), post: jest.fn(), put: jest.fn(), delete: jest.fn() },
 }));
 
@@ -11,7 +11,7 @@ const http = apiClient as unknown as Record<'get' | 'post' | 'put' | 'delete', j
 
 const completedRow = {
   lessonId: 102,
-  learnerId: 8,
+  learnerId: '00000000-0000-4000-8000-000000000008',
   status: 'COMPLETED',
   completedAt: '2026-12-05T10:00:00Z',
 };
@@ -27,35 +27,46 @@ describe('contentApi', () => {
 
   test('getLearnerProgress: GET /courses/{id}/progress and returns only the lesson rows', async () => {
     http.get.mockResolvedValue({
-      data: { courseId: 1, learnerId: 8, completionPercent: 25, lessons: [completedRow] },
+      data: {
+        courseId: 1,
+        learnerId: '00000000-0000-4000-8000-000000000008',
+        completionPercent: 25,
+        lessons: [completedRow],
+      },
     });
-    expect(await contentApi.getLearnerProgress(8, 1)).toEqual([completedRow]);
+    expect(await contentApi.getLearnerProgress('00000000-0000-4000-8000-000000000008', 1)).toEqual([
+      completedRow,
+    ]);
     expect(http.get).toHaveBeenCalledWith('/courses/1/progress');
   });
 
   test('markLessonComplete: PUT /lessons/{id}/progress with COMPLETED and returns the saved row', async () => {
     http.put.mockResolvedValue({ data: completedRow });
-    expect(await contentApi.markLessonComplete(8, 102)).toEqual(completedRow);
+    expect(
+      await contentApi.markLessonComplete('00000000-0000-4000-8000-000000000008', 102),
+    ).toEqual(completedRow);
     expect(http.put).toHaveBeenCalledWith('/lessons/102/progress', { status: 'COMPLETED' });
   });
 
   test('markLessonStarted: PUT /lessons/{id}/progress with IN_PROGRESS and returns the saved row', async () => {
     const startedRow = { ...completedRow, status: 'IN_PROGRESS', completedAt: null };
     http.put.mockResolvedValue({ data: startedRow });
-    expect(await contentApi.markLessonStarted(8, 102)).toEqual(startedRow);
+    expect(await contentApi.markLessonStarted('00000000-0000-4000-8000-000000000008', 102)).toEqual(
+      startedRow,
+    );
     expect(http.put).toHaveBeenCalledWith('/lessons/102/progress', { status: 'IN_PROGRESS' });
   });
 
   describe('isEnrolled (GET /enrollments from M4)', () => {
     test('true when the learner has an active enrolment for the course', async () => {
       http.get.mockResolvedValue({ data: [{ courseId: 1, status: 'ENROLLED' }] });
-      expect(await contentApi.isEnrolled(8, 1)).toBe(true);
+      expect(await contentApi.isEnrolled('00000000-0000-4000-8000-000000000008', 1)).toBe(true);
       expect(http.get).toHaveBeenCalledWith('/enrollments');
     });
 
     test('true for a course the learner already completed', async () => {
       http.get.mockResolvedValue({ data: [{ courseId: 1, status: 'COMPLETED' }] });
-      expect(await contentApi.isEnrolled(8, 1)).toBe(true);
+      expect(await contentApi.isEnrolled('00000000-0000-4000-8000-000000000008', 1)).toBe(true);
     });
 
     test('false when the enrolment was cancelled or is for another course', async () => {
@@ -65,7 +76,7 @@ describe('contentApi', () => {
           { courseId: 2, status: 'ENROLLED' },
         ],
       });
-      expect(await contentApi.isEnrolled(8, 1)).toBe(false);
+      expect(await contentApi.isEnrolled('00000000-0000-4000-8000-000000000008', 1)).toBe(false);
     });
   });
 
@@ -212,7 +223,7 @@ describe('contentApi', () => {
         throw new Error(`unexpected ${url}`);
       });
 
-      expect(await contentApi.getLearnerCourses(8)).toEqual([
+      expect(await contentApi.getLearnerCourses('00000000-0000-4000-8000-000000000008')).toEqual([
         { courseId: 1, title: 'Java Fundamentals', completionPercent: 50 },
         { courseId: 3, title: 'Database Essentials', completionPercent: 100 },
       ]);
@@ -224,14 +235,16 @@ describe('contentApi', () => {
         if (url === '/courses/4') throw new Error('404');
         return { data: { completionPercent: 0, lessons: [] } };
       });
-      expect(await contentApi.getLearnerCourses(8)).toEqual([
+      expect(await contentApi.getLearnerCourses('00000000-0000-4000-8000-000000000008')).toEqual([
         { courseId: 4, title: 'Course 4', completionPercent: 0 },
       ]);
     });
 
     test('fails when the enrolments cannot be loaded', async () => {
       http.get.mockRejectedValue(new Error('500'));
-      await expect(contentApi.getLearnerCourses(8)).rejects.toThrow('500');
+      await expect(
+        contentApi.getLearnerCourses('00000000-0000-4000-8000-000000000008'),
+      ).rejects.toThrow('500');
     });
   });
 

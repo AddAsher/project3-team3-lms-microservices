@@ -9,7 +9,7 @@ export type CourseDraft = {
   objectives: string;
   prerequisites: string;
   status: CourseStatus;
-  trainerId: number;
+  trainerId: string;
   trainerName: string;
 };
 

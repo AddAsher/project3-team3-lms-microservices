@@ -7,7 +7,7 @@ import './CourseEnrollmentAction.css';
 type CourseEnrollmentActionProps = {
   courseId: number;
   courseTitle: string;
-  learnerId?: number;
+  learnerId?: string;
   onEnrollmentChange?: () => void;
 };
 
@@ -83,7 +83,7 @@ export default function CourseEnrollmentAction({
     }
   }
 
-  async function unenroll(enrollmentId: number, currentLearnerId: number) {
+  async function unenroll(enrollmentId: number, currentLearnerId: string) {
     setEnrolling(true);
     setError('');
     setMessage('');

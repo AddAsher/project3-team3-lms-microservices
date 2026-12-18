@@ -10,9 +10,9 @@ let mockIsDev = true;
 let mockUseMockApi = true;
 jest.mock('../../../services/env', () => ({
   __esModule: true,
-  API_BASE_URL: 'http://localhost:8080/api/v1',
+  API_BASE_URL: 'http://localhost:8080',
   MOCK_LATENCY_MS: 0,
-  get USE_MOCK_API() {
+  get MOCK_IDENTITY() {
     return mockUseMockApi;
   },
   get IS_DEV() {
@@ -22,7 +22,7 @@ jest.mock('../../../services/env', () => ({
 
 function WhoAmI() {
   const { user } = useAuth();
-  return <p>Signed in as: {user?.role ?? 'nobody'}</p>;
+  return <p>Signed in as: {user?.roles.join(',') ?? 'nobody'}</p>;
 }
 
 function renderTopbar(role?: Role, menuOpen = false) {
@@ -164,20 +164,20 @@ describe('Topbar', () => {
   });
 
   // Rendered logged out, so no identity request is made whichever implementation is selected.
-  test('shows the "Mock API" badge in dev when the mock is on', () => {
+  test('shows the mock badge in dev when the mock is on', () => {
     renderTopbar();
-    expect(screen.getByText('Mock API')).toBeInTheDocument();
+    expect(screen.getByText('Mock: identity')).toBeInTheDocument();
   });
 
-  test('hides the "Mock API" badge when the real API is used', () => {
+  test('hides the mock badge when the real API is used', () => {
     mockUseMockApi = false;
     renderTopbar();
-    expect(screen.queryByText('Mock API')).not.toBeInTheDocument();
+    expect(screen.queryByText('Mock: identity')).not.toBeInTheDocument();
   });
 
-  test('never shows the "Mock API" badge outside dev', () => {
+  test('never shows the mock badge outside dev', () => {
     mockIsDev = false;
     renderTopbar();
-    expect(screen.queryByText('Mock API')).not.toBeInTheDocument();
+    expect(screen.queryByText('Mock: identity')).not.toBeInTheDocument();
   });
 });

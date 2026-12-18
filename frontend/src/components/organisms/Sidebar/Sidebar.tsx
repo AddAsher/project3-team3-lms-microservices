@@ -3,7 +3,7 @@ import { GraduationCap, LayoutGrid, X } from 'lucide-react';
 import { Link, NavLink } from 'react-router-dom';
 import { useAuth } from '../../../context/AuthContext';
 import { useFocusTrap } from '../../../hooks/useFocusTrap';
-import { navItemsForRole, navItems as registryNavItems } from '../../../routes/routeRegistry';
+import { navItemsForRoles, navItems as registryNavItems } from '../../../routes/routeRegistry';
 import type { NavItem } from '../../../routes/types';
 
 export interface SidebarProps {
@@ -13,7 +13,7 @@ export interface SidebarProps {
   onClose: () => void;
   /** DOM id, so the Topbar's menu button can point at it with aria-controls. */
   id?: string;
-  /** Links to consider; defaults to the route registry. Filtered by the user's role. */
+  /** Links to consider; defaults to the route registry. Filtered by the user's roles. */
   items?: NavItem[];
   /** Link and label for the brand at the top of the sidebar. */
   homePath?: string;
@@ -34,7 +34,7 @@ export const Sidebar = ({
   const closeRef = useRef<HTMLButtonElement>(null);
   useFocusTrap(panelRef, open, { onEscape: onClose, initialFocusRef: closeRef });
 
-  const visibleItems = navItemsForRole(items, user?.role);
+  const visibleItems = navItemsForRoles(items, user?.roles);
 
   return (
     <>
