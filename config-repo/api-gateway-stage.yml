@@ -1,0 +1,12 @@
+# api-gateway, stage profile (ASSUMPTIONS D-22). The browser loads the web app from the TLS edge on
+# https://localhost:5443 and calls the API on https://localhost:8443, so that is the one origin allowed.
+# No wildcards (scripts/check-hardening.ps1). Swagger stays on in stage (D-19).
+spring:
+  cloud:
+    gateway:
+      server:
+        webflux:
+          globalcors:
+            cors-configurations:
+              '[/**]':
+                allowed-origins: https://localhost:5443

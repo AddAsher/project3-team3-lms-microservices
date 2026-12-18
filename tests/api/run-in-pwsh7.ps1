@@ -18,12 +18,24 @@
 .PARAMETER Script
     smoke, identity-flow, gateway-security or swagger-check.
 
+.PARAMETER BaseUrl
+    The gateway as seen from this machine, e.g. https://localhost:8443 (stage, prod-like). Default: dev's gateway.
+    localhost becomes host.docker.internal inside the container.
+
+.PARAMETER SkipCertificateCheck
+    Passed on: accept the self-signed certificate of the stage / prod-like edge (ASSUMPTIONS D-22).
+
 .EXAMPLE
     .\tests\api\run-in-pwsh7.ps1 smoke
+
+.EXAMPLE
+    .\tests\api\run-in-pwsh7.ps1 smoke -BaseUrl https://localhost:8443 -SkipCertificateCheck
 #>
 param(
     [ValidateSet('smoke', 'identity-flow', 'gateway-security', 'swagger-check')]
-    [string] $Script = $(throw '-Script is required: smoke, identity-flow, gateway-security or swagger-check')
+    [string] $Script = $(throw '-Script is required: smoke, identity-flow, gateway-security or swagger-check'),
+    [string] $BaseUrl = '',
+    [switch] $SkipCertificateCheck
 )
 
 Set-StrictMode -Version Latest
@@ -43,7 +55,10 @@ if ($LASTEXITCODE -ne 0) {
     if ($LASTEXITCODE -ne 0) { throw "Could not build $image." }
 }
 
-$scriptArgs = @('-Gateway', "http://${hostName}:8080")
+$gateway = "http://${hostName}:8080"
+if ($BaseUrl) { $gateway = $BaseUrl -replace '://(localhost|127\.0\.0\.1)', "://$hostName" }
+$scriptArgs = @('-Gateway', $gateway)
+if ($SkipCertificateCheck) { $scriptArgs += '-SkipCertificateCheck' }
 switch ($Script) {
     'smoke'         { $scriptArgs += @('-HostName', $hostName) }
     'swagger-check' { $scriptArgs += @('-HostName', $hostName) }

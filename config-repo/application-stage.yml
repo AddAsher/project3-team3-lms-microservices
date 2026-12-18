@@ -1,4 +1,12 @@
-# stage profile, every service.
+# stage profile, every service (and the gateway). ASSUMPTIONS D-22.
 logging:
   level:
     com.syskan.lms: INFO
+  # JSON log lines (P3-ENV-002): Elastic Common Schema, one object per line. The MDC goes in as fields, so
+  # every line carries traceId, spanId and requestId (when the request has them). Dev keeps plain text.
+  structured:
+    format:
+      console: ecs
+    ecs:
+      service:
+        environment: stage

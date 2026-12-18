@@ -1,0 +1,69 @@
+# Prod-like (P3-ENV-002, ASSUMPTIONS D-22). The last of four files:
+#   .\scripts\lms.ps1 up -Env prod-like      (or: make up ENV=prod-like)
+# Raw form, from the repo root (lms.ps1 first creates .env.prod-like, secrets/prod-like/ and secrets/tls/):
+#   docker compose -p lms -f infra/compose/compose.yml -f infra/compose/compose.ha.yml -f infra/compose/compose.stage.yml
+#     -f infra/compose/compose.prod-like.yml --env-file .env.prod-like up -d --wait
+#
+#   compose.yml        the services
+#   compose.ha.yml     two replicas of api-gateway, identity, course and enrolment-assessment (D-18)
+#   compose.stage.yml  the TLS edge (8443 API, 5443 web, 8080 -> HTTPS), docker secrets, no host ports, limits
+#   this file          what prod adds on top of stage:
+#     - profile "prod" (SPRING_PROFILES_ACTIVE in .env.prod-like): no demo seed (no *-prod.yml adds db/seed/dev),
+#       Swagger and the gateway's API-docs routes off, JSON logs, actuator health and prometheus only;
+#     - strict CORS: the gateway's origins come only from CORS_ALLOWED_ORIGINS (https://localhost:5443 in
+#       .env.prod-like); api-gateway-prod.yml has no default, so an unset value stops the gateway;
+#     - the bootstrap admin: identity-service creates one ADMIN from two more secrets when no admin exists;
+#     - its own secrets (secrets/prod-like/) and volumes (pgdata-prod-like, kafkadata-prod-like); the TLS
+#       certificate is shared with stage (secrets/tls/: trust it once).
+
+services:
+  postgres:
+    volumes: !override
+      - pgdata-prod-like:/var/lib/postgresql
+      - ../db/init:/docker-entrypoint-initdb.d:ro
+
+  kafka:
+    volumes: !override
+      - kafkadata-prod-like:/var/lib/kafka/data
+
+  identity-service:
+    secrets:
+      # Files named after the properties application.yml reads (lms.bootstrap-admin.*), through the config tree.
+      - source: bootstrap_admin_email
+        target: LMS_BOOTSTRAP_ADMIN_EMAIL
+      - source: bootstrap_admin_password
+        target: LMS_BOOTSTRAP_ADMIN_PASSWORD
+
+  api-gateway:
+    environment:
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:?Set CORS_ALLOWED_ORIGINS in .env.prod-like (https://localhost:5443)}
+
+  backup:
+    environment:
+      LMS_BACKUP_ENV: prod-like
+
+secrets:
+  jwt_private.pem:
+    file: ../../secrets/prod-like/jwt_private.pem
+  postgres_admin_password:
+    file: ../../secrets/prod-like/postgres_admin_password
+  identity_db_password:
+    file: ../../secrets/prod-like/identity_db_password
+  course_db_password:
+    file: ../../secrets/prod-like/course_db_password
+  content_db_password:
+    file: ../../secrets/prod-like/content_db_password
+  enrolment_db_password:
+    file: ../../secrets/prod-like/enrolment_db_password
+  review_db_password:
+    file: ../../secrets/prod-like/review_db_password
+  notification_db_password:
+    file: ../../secrets/prod-like/notification_db_password
+  bootstrap_admin_email:
+    file: ../../secrets/prod-like/bootstrap_admin_email
+  bootstrap_admin_password:
+    file: ../../secrets/prod-like/bootstrap_admin_password
+
+volumes:
+  pgdata-prod-like:
+  kafkadata-prod-like:
