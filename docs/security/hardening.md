@@ -133,8 +133,11 @@ the Swagger UI. Each is sent exactly once (`SecurityHeadersWebFilter`, `Security
 | `Permissions-Policy` | `accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()` | Pages from the gateway can't ask for the camera, microphone, location, motion sensors, payment or USB |
 | `X-Frame-Options` | `DENY` | Spring Security's default, kept for old browsers that don't read `frame-ancestors` |
 
-**No `Strict-Transport-Security` (HSTS) yet:** HSTS tells a browser "only ever use HTTPS for this site", which only
-makes sense once the site has HTTPS. The stack runs plain HTTP; HSTS comes with TLS in stage.
+**`Strict-Transport-Security` (HSTS) in stage and prod-like only:** HSTS tells a browser "only ever use HTTPS for
+this site", which only makes sense once the site has HTTPS. Dev runs plain HTTP and sends none. Stage and prod-like
+have a TLS edge (ME7, [ENVIRONMENTS.md](../ENVIRONMENTS.md)), which adds `Strict-Transport-Security: max-age=31536000`
+to every HTTPS answer (API on 8443, web app on 5443) and never to plain HTTP (port 8080 only redirects).
+`gateway-security.ps1` check 12 checks both cases.
 
 ## Actuator: health and prometheus only
 
@@ -153,7 +156,6 @@ list of origins (no `*`), and the prod profile turns off Swagger and the API doc
 
 | Item | Why it is not done yet |
 |---|---|
-| **TLS, then HSTS, in stage** | The stack runs on localhost over HTTP; certificates belong to the stage environment (P3-ENV-002) |
 | **Image signing** (e.g. cosign) | Images are not pushed to a registry yet (P3-CI-002); a signature needs a published image to sign |
 | **SBOM per image** (e.g. `trivy image --format cyclonedx`) | Useful once images are published with releases (P3-CI-002) |
 | **Automated dependency update PRs** | Not added in M5 by agreement; until then the weekly scan says when a bump is needed |

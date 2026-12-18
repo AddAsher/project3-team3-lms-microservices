@@ -37,8 +37,16 @@ the port at the same time without an error (Docker on all addresses, Vite on `lo
 browser then reaches either one: check with `curl -I http://localhost:5173` (`Server: nginx` is the
 container).
 
-Vite reads env values at build/start time: restart `npm run dev` after changing `.env.local`; the
-web image bakes `VITE_API_BASE_URL` in as a build arg (`http://localhost:8080`).
+Vite reads env values at build/start time: restart `npm run dev` after changing `.env.local`.
+
+**The web image reads the gateway URL when it starts, not when it is built** (ME7, ASSUMPTIONS
+D-22), so the same image runs in every environment. nginx serves `/config.js`
+(`window.__LMS_CONFIG__ = {"apiBaseUrl": ...}`), written at container start from `LMS_API_BASE_URL`
+(dev: `http://localhost:8080`, the build arg's default; stage and prod-like: `https://localhost:8443`),
+and sets the CSP's `connect-src` to the same origin. `src/services/runtimeConfig.ts` picks the URL:
+`/config.js` first, then the build-time `VITE_API_BASE_URL`, then `http://localhost:8080`. `npm run dev`
+serves an empty `public/config.js`, so it keeps using `.env.local`. In stage and prod-like the app is
+at https://localhost:5443 ([ENVIRONMENTS.md](ENVIRONMENTS.md)).
 
 Sign in with the seed users ([`docs/SEED_USERS.md`](SEED_USERS.md), password `Password123!`).
 **Never lock or change a seed user** (no wrong-password loops, no role or status changes on them):
