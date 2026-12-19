@@ -1,32 +1,20 @@
 // Request/response types shared by identityService and its two implementations (mock and api).
-// They mirror identity-service's DTOs (services/identity-service/.../api/dto). There is no
-// contracts/openapi/identity-service.yaml yet, so they are written by hand (docs/FRONTEND.md).
-import type { SessionTokens } from '../../auth/tokenStorage';
+// The DTOs come from contracts/openapi/identity-service.yaml (generated: `npm run gen:api`);
+// ListUsersParams and IdentityImplementation are the app's own.
+import type { components } from '../../api/types/identity-service';
 import type { PageResponse } from '../../types/api';
 import type { Role, User, UserStatus } from '../../types/auth';
 
+type Schemas = components['schemas'];
+
 /** POST /auth/login and /auth/refresh: a token pair (expiries in epoch ms) and the user. */
-export interface LoginResponse extends SessionTokens {
-  tokenType: string;
-  user: User;
-}
+export type LoginResponse = Schemas['LoginResponse'];
 
-export interface RegisterRequest {
-  firstName: string;
-  lastName: string;
-  email: string;
-  password: string;
-}
+export type RegisterRequest = Schemas['RegisterRequest'];
 
-export interface UpdateProfileRequest {
-  firstName: string;
-  lastName: string;
-}
+export type UpdateProfileRequest = Schemas['UpdateProfileRequest'];
 
-export interface ChangePasswordRequest {
-  currentPassword: string;
-  newPassword: string;
-}
+export type ChangePasswordRequest = Schemas['ChangePasswordRequest'];
 
 /** GET /admin/users query. Unset filters are left out. */
 export interface ListUsersParams {

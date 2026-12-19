@@ -1,3 +1,5 @@
+import { readRuntimeConfig, resolveApiBaseUrl } from './runtimeConfig';
+
 // The ONLY file allowed to read import.meta.env.
 // Jest cannot parse import.meta, so tests map this module to src/__mocks__/envMock.ts.
 //
@@ -6,12 +8,14 @@
 // bundler folds it to true/false, so a module whose mock is off drops its mock code and data.
 
 /**
- * The gateway, without /api/v1 (apiClient adds it). A trailing "/api/v1" (the P2 setting) is
- * dropped, so an old .env.local keeps working.
+ * The gateway, without /api/v1 (apiClient adds it). Read at runtime first (/config.js, written by the
+ * web container from LMS_API_BASE_URL: one image for every environment), else the build-time
+ * VITE_API_BASE_URL (`npm run dev`), else http://localhost:8080. See services/runtimeConfig.ts.
  */
-export const API_BASE_URL: string = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080')
-  .replace(/\/+$/, '')
-  .replace(/\/api\/v1$/, '');
+export const API_BASE_URL: string = resolveApiBaseUrl(
+  readRuntimeConfig(),
+  import.meta.env.VITE_API_BASE_URL,
+);
 export const IS_DEV: boolean = import.meta.env.DEV;
 
 /*

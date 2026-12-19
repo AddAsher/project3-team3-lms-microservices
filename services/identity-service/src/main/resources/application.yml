@@ -61,6 +61,12 @@ lms:
     max-failed-logins: 5
     lock-duration: 15m
     refresh-token-ttl: 7d
+  # The first ADMIN where no demo users are loaded (prod-like, ASSUMPTIONS D-22): created at startup only
+  # when no active admin exists. The values come from secret files in /run/secrets (Spring's config tree),
+  # never from git. The prod profile refuses to start with no admin and no secrets.
+  bootstrap-admin:
+    email: ${LMS_BOOTSTRAP_ADMIN_EMAIL:}
+    password: ${LMS_BOOTSTRAP_ADMIN_PASSWORD:}
   identity:
     kafka:
       # Off in the test profile, so plain tests need no broker (like lms.course.kafka.enabled).

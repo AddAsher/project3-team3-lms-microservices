@@ -23,7 +23,10 @@
     Windows PowerShell 5.1 and PowerShell 7.
 
 .PARAMETER Gateway
-    Gateway base URL. Default http://localhost:8080.
+    Gateway base URL. Default http://localhost:8080. Alias -BaseUrl: https://localhost:8443 in stage and prod-like (ASSUMPTIONS D-22).
+
+.PARAMETER SkipCertificateCheck
+    Accept any TLS certificate (the self-signed one of the stage / prod-like edge). Windows PowerShell 5.1 and 7.
 
 .PARAMETER SkipRateLimitReset
     Don't empty the dev stack's rate-limit buckets first.
@@ -35,7 +38,9 @@
     .\tests\api\identity-flow.ps1
 #>
 param(
+    [Alias('BaseUrl')]
     [string] $Gateway = 'http://localhost:8080',
+    [switch] $SkipCertificateCheck,
     [string] $Identity = 'http://localhost:8081',
     [switch] $SkipRateLimitReset
 )
@@ -47,6 +52,8 @@ $script:failures = 0
 $SeedPassword = 'Password123!'
 
 # Status, headers and body for any status: lib/http.ps1, one code path for PowerShell 5.1 and 7.
+# -SkipCertificateCheck: accept the self-signed certificate of the stage / prod-like edge (D-22).
+$LmsSkipCertificateCheck = [bool] $SkipCertificateCheck
 . ([System.IO.Path]::Combine($PSScriptRoot, 'lib', 'http.ps1'))
 
 function Invoke-Http {

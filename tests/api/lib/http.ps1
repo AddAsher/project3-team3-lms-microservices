@@ -7,11 +7,54 @@
 
 Add-Type -AssemblyName System.Net.Http
 
-if ($null -eq (Get-Variable -Name LmsHttpClient -Scope Script -ErrorAction SilentlyContinue)) {
+# -SkipCertificateCheck (stage and prod-like, ASSUMPTIONS D-22): a script sets $LmsSkipCertificateCheck before it
+# dot-sources this file, and then every client made here accepts any server certificate (the edge's self-signed
+# one). Only when asked: by default certificates are checked as usual.
+#   PowerShell 7 (.NET): HttpClientHandler.DangerousAcceptAnyServerCertificateValidator.
+#   Windows PowerShell 5.1 (.NET Framework 4.8): a small compiled callback. A PowerShell script block can't be
+#   the callback: HttpClient calls it on a thread-pool thread, which has no PowerShell runspace.
+$script:LmsSkipCertificateCheck = [bool] (Get-Variable -Name LmsSkipCertificateCheck -ValueOnly -ErrorAction SilentlyContinue)
+if ($PSVersionTable.PSEdition -ne 'Core') {
+    # .NET Framework uses a process-wide protocol list: make sure TLS 1.2 is in it (the edge allows 1.2 and 1.3).
+    [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor [System.Net.SecurityProtocolType]::Tls12
+    if ($script:LmsSkipCertificateCheck -and -not ('LmsAcceptAnyCertificate' -as [type])) {
+        Add-Type -ReferencedAssemblies System.Net.Http -TypeDefinition @'
+using System.Net.Http;
+using System.Net.Security;
+using System.Security.Cryptography.X509Certificates;
+
+public static class LmsAcceptAnyCertificate {
+    public static void Apply(HttpClientHandler handler) {
+        handler.ServerCertificateCustomValidationCallback = Accept;
+    }
+
+    private static bool Accept(HttpRequestMessage request, X509Certificate2 certificate, X509Chain chain,
+            SslPolicyErrors errors) {
+        return true;
+    }
+}
+'@
+    }
+}
+
+# A handler for every HttpClient of the API scripts: redirects followed (like Invoke-WebRequest, e.g.
+# /swagger-ui.html -> the UI page), no cookies, and the certificate check skipped only with -SkipCertificateCheck.
+function New-LmsHttpHandler {
     $handler = New-Object System.Net.Http.HttpClientHandler
-    $handler.AllowAutoRedirect = $true          # like Invoke-WebRequest (e.g. /swagger-ui.html -> the UI page)
+    $handler.AllowAutoRedirect = $true
     $handler.UseCookies = $false
-    $script:LmsHttpClient = New-Object System.Net.Http.HttpClient($handler)
+    if ($script:LmsSkipCertificateCheck) {
+        if ($PSVersionTable.PSEdition -eq 'Core') {
+            $handler.ServerCertificateCustomValidationCallback = [System.Net.Http.HttpClientHandler]::DangerousAcceptAnyServerCertificateValidator
+        } else {
+            [LmsAcceptAnyCertificate]::Apply($handler)
+        }
+    }
+    return $handler
+}
+
+if ($null -eq (Get-Variable -Name LmsHttpClient -Scope Script -ErrorAction SilentlyContinue)) {
+    $script:LmsHttpClient = New-Object System.Net.Http.HttpClient((New-LmsHttpHandler))
     $script:LmsHttpClient.Timeout = [TimeSpan]::FromSeconds(30)
 }
 

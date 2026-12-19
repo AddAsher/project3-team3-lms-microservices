@@ -1,0 +1,266 @@
+# Stage (P3-ENV-002, ASSUMPTIONS D-22). An override on top of compose.yml:
+#   .\scripts\lms.ps1 up -Env stage          (or: make up ENV=stage)
+# Raw form, from the repo root (lms.ps1 first creates .env.stage, secrets/stage/ and secrets/tls/):
+#   docker compose -p lms -f infra/compose/compose.yml -f infra/compose/compose.stage.yml --env-file .env.stage up -d --wait
+# prod-like reuses this file: compose.yml + compose.ha.yml + compose.stage.yml + compose.prod-like.yml.
+#
+# What changes compared with dev:
+#   - profile "stage" everywhere (SPRING_PROFILES_ACTIVE in .env.stage): JSON logs, CORS for https://localhost:5443,
+#     the demo seed (synthetic: fake names, @lms.test emails), Swagger on (config-repo/*-stage.yml);
+#   - one way in: an nginx "edge" with TLS (infra/edge/nginx.tls.conf). https://localhost:8443 is the API,
+#     https://localhost:5443 the web app, http://localhost:8080 redirects to 8443. Nothing else is published on the
+#     host: not the services, not the gateway, not Postgres, Kafka, Redis or config-server (D-09's follow-up), and not
+#     5173. Scripts reach a container directly with docker exec;
+#   - secrets are docker secrets (files under /run/secrets), never environment variables: the Postgres passwords and
+#     the JWT signing key, from secrets/stage/ (git-ignored, made by lms.ps1). Postgres reads them through *_FILE
+#     variables; the services through Spring's config tree (SPRING_CONFIG_IMPORT below): the file LMS_DB_PASSWORD
+#     becomes the property LMS_DB_PASSWORD, so application.yml's ${LMS_DB_PASSWORD} resolves unchanged;
+#   - the *_PASSWORD keys of .env.stage only say "docker-secret" (compose.yml requires them to be set). This file
+#     removes them from every container (!reset), so no password is in any container's environment;
+#   - CPU and memory limits (deploy.resources.limits) on every container, instead of dev's mem_limit;
+#   - its own volumes (pgdata-stage, kafkadata-stage): dev's data is never touched.
+# Needs Docker Compose 2.24 or later (for "!reset" and "!override").
+
+x-stage-java-limits: &java-limits
+  mem_limit: !reset null
+  deploy:
+    resources:
+      limits: {cpus: "1.5", memory: 768m}
+
+# Spring's config tree: every file in /run/secrets becomes a property named after the file.
+x-stage-configtree: &configtree
+  SPRING_CONFIG_IMPORT: optional:configtree:/run/secrets/
+  LMS_DB_PASSWORD: !reset null
+
+services:
+
+  # ---- Infrastructure -----------------------------------------------------------------------
+  postgres:
+    mem_limit: !reset null
+    deploy:
+      resources:
+        limits: {cpus: "2.0", memory: 1g}
+    environment:
+      POSTGRES_PASSWORD: !reset null
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_admin_password
+      IDENTITY_DB_PASSWORD: !reset null
+      COURSE_DB_PASSWORD: !reset null
+      CONTENT_DB_PASSWORD: !reset null
+      ENROLMENT_DB_PASSWORD: !reset null
+      REVIEW_DB_PASSWORD: !reset null
+      NOTIFICATION_DB_PASSWORD: !reset null
+      # Read by infra/db/init/01-create-databases.sh on the first start (empty volume) only.
+      IDENTITY_DB_PASSWORD_FILE: /run/secrets/identity_db_password
+      COURSE_DB_PASSWORD_FILE: /run/secrets/course_db_password
+      CONTENT_DB_PASSWORD_FILE: /run/secrets/content_db_password
+      ENROLMENT_DB_PASSWORD_FILE: /run/secrets/enrolment_db_password
+      REVIEW_DB_PASSWORD_FILE: /run/secrets/review_db_password
+      NOTIFICATION_DB_PASSWORD_FILE: /run/secrets/notification_db_password
+    secrets:
+      - postgres_admin_password
+      - identity_db_password
+      - course_db_password
+      - content_db_password
+      - enrolment_db_password
+      - review_db_password
+      - notification_db_password
+    volumes: !override
+      - pgdata-stage:/var/lib/postgresql
+      - ../db/init:/docker-entrypoint-initdb.d:ro
+    ports: !reset []
+
+  kafka:
+    mem_limit: !reset null
+    deploy:
+      resources:
+        limits: {cpus: "1.0", memory: 1g}
+    volumes: !override
+      - kafkadata-stage:/var/lib/kafka/data
+    ports: !reset []
+
+  kafka-init:
+    mem_limit: !reset null
+    deploy:
+      resources:
+        limits: {cpus: "0.5", memory: 768m}
+
+  redis:
+    mem_limit: !reset null
+    deploy:
+      resources:
+        limits: {cpus: "0.5", memory: 256m}
+    ports: !reset []
+
+  config-server:
+    <<: *java-limits
+    environment:
+      # config-server reads no config-repo profile file for itself: JSON logs set here.
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
+    ports: !reset []
+
+  # ---- Services -----------------------------------------------------------------------------
+  identity-service:
+    <<: *java-limits
+    environment:
+      <<: *configtree
+      LMS_JWT_PRIVATE_KEY_PATH: /run/secrets/jwt_private.pem
+    secrets:
+      - source: identity_db_password
+        target: LMS_DB_PASSWORD
+    ports: !reset []
+
+  course-service:
+    <<: *java-limits
+    environment: *configtree
+    secrets:
+      - source: course_db_password
+        target: LMS_DB_PASSWORD
+    ports: !reset []
+
+  content-service:
+    <<: *java-limits
+    environment: *configtree
+    secrets:
+      - source: content_db_password
+        target: LMS_DB_PASSWORD
+    ports: !reset []
+
+  enrolment-assessment-service:
+    <<: *java-limits
+    environment: *configtree
+    secrets:
+      - source: enrolment_db_password
+        target: LMS_DB_PASSWORD
+    ports: !reset []
+
+  review-service:
+    <<: *java-limits
+    environment: *configtree
+    secrets:
+      - source: review_db_password
+        target: LMS_DB_PASSWORD
+    ports: !reset []
+
+  notification-reporting-service:
+    <<: *java-limits
+    environment: *configtree
+    secrets:
+      - source: notification_db_password
+        target: LMS_DB_PASSWORD
+    ports: !reset []
+
+  # ---- Edge ---------------------------------------------------------------------------------
+  api-gateway:
+    <<: *java-limits
+    ports: !reset []
+    networks: [lms-net, edge-net]
+    environment:
+      # X-Forwarded-For is believed only from the edge's fixed address (D-18).
+      LMS_TRUSTED_PROXIES: ${LMS_EDGE_IP:-10.89.0.200}
+
+  # The browser calls the API through the edge, over HTTPS. Same image as dev (build once): the URL is runtime
+  # config (frontend/nginx/40-lms-config.sh). Reached only through the edge on https://localhost:5443.
+  web:
+    mem_limit: !reset null
+    deploy:
+      resources:
+        limits: {cpus: "0.5", memory: 64m}
+    environment:
+      LMS_API_BASE_URL: https://localhost:8443
+    networks: [lms-net, edge-net]
+    ports: !reset []
+
+  edge:
+    image: nginx:1.30-alpine
+    restart: unless-stopped
+    stop_grace_period: 10s
+    mem_limit: !reset null
+    deploy:
+      resources:
+        limits: {cpus: "0.5", memory: 64m}
+    networks:
+      edge-net:
+        ipv4_address: ${LMS_EDGE_IP:-10.89.0.200}
+    volumes:
+      - ../edge/nginx.tls.conf:/etc/nginx/nginx.conf:ro
+    secrets:
+      - tls.crt
+      - tls.key
+    ports: !override
+      - "8080:8080"
+      - "8443:8443"
+      - "5443:5443"
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/edge-health || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  # ---- Backups (NFR-002, HLD §4.14): .\scripts\lms.ps1 backup | restore <timestamp> ---------------------------
+  # Not started by "up" (profile "tools"): lms.ps1 runs it once with "docker compose run --rm".
+  # pg_dump of the six databases into the pgbackups volume (a folder per environment, then one per run), the
+  # last 7 runs kept. infra/backup/backup.sh.
+  backup:
+    image: postgres:18-alpine
+    profiles: [tools]
+    restart: "no"
+    networks: [lms-net]
+    deploy:
+      resources:
+        limits: {cpus: "1.0", memory: 256m}
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGPASSFILE_SOURCE: /run/secrets/postgres_admin_password
+      LMS_BACKUP_ENV: stage
+      LMS_BACKUP_KEEP: "7"
+    secrets:
+      - postgres_admin_password
+    volumes:
+      - pgbackups:/backups
+      - ../backup:/scripts:ro
+    entrypoint: ["/bin/sh", "/scripts/backup.sh"]
+    command: ["backup"]
+
+# Files mounted read-only at /run/secrets/<name> (or the target given above). Created by lms.ps1 in secrets/stage/
+# and secrets/tls/ (git-ignored). compose.prod-like.yml points the same names at secrets/prod-like/.
+secrets:
+  jwt_private.pem:
+    file: ../../secrets/stage/jwt_private.pem
+  postgres_admin_password:
+    file: ../../secrets/stage/postgres_admin_password
+  identity_db_password:
+    file: ../../secrets/stage/identity_db_password
+  course_db_password:
+    file: ../../secrets/stage/course_db_password
+  content_db_password:
+    file: ../../secrets/stage/content_db_password
+  enrolment_db_password:
+    file: ../../secrets/stage/enrolment_db_password
+  review_db_password:
+    file: ../../secrets/stage/review_db_password
+  notification_db_password:
+    file: ../../secrets/stage/notification_db_password
+  tls.crt:
+    file: ../../secrets/tls/tls.crt
+  tls.key:
+    file: ../../secrets/tls/tls.key
+
+networks:
+  # The edge and the gateway(s) only, as in compose.ha.yml (D-18): the edge has a fixed address the gateways trust.
+  edge-net:
+    name: lms-edge-net
+    ipam:
+      config:
+        - subnet: ${LMS_EDGE_SUBNET:-10.89.0.0/24}
+
+volumes:
+  pgdata-stage:
+  kafkadata-stage:
+  pgbackups:
