@@ -1,0 +1,28 @@
+# Rollback only (P3-CI-002, ASSUMPTIONS D-23, docs/CD.md). Added by scripts/deploy.ps1 when it puts the previous
+# version back after a failed smoke test (lms.ps1 up -Tag <previous sha> -Rollback); never on a normal deploy.
+#
+# Migrations only go forward, so after a rollback an OLDER image runs on a NEWER database. Flyway's validation
+# refuses that when the database has a migration the image doesn't know: e.g. an image built before a service's
+# R__ seed file existed stops with "Detected applied migration not resolved locally" (found in content-service's
+# runbook drill, docs/runbook/content-service.md). Telling Flyway to ignore migrations it doesn't have (missing) or
+# that are newer than its own (future) lets the old image start on the schema it can read. Never use this for a
+# normal start: it would also hide a migration that really went missing.
+#
+# The pattern needs a type before the colon ("*" = versioned and repeatable); Flyway rejects ":missing".
+
+x-rollback-environment: &rollback-environment
+  SPRING_FLYWAY_IGNOREMIGRATIONPATTERNS: "*:missing,*:future"
+
+services:
+  identity-service:
+    environment: *rollback-environment
+  course-service:
+    environment: *rollback-environment
+  content-service:
+    environment: *rollback-environment
+  enrolment-assessment-service:
+    environment: *rollback-environment
+  review-service:
+    environment: *rollback-environment
+  notification-reporting-service:
+    environment: *rollback-environment

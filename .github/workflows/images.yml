@@ -1,0 +1,178 @@
+# Images (P3-CI-002, NFR-015; ASSUMPTIONS D-23, docs/CD.md). Build once, promote the same digest.
+#
+# - build (<name>): on every push to dev (a merged PR), builds the nine images (eight Java apps and web) ONCE and
+#   pushes them to GHCR as ghcr.io/addasher/lms-<name>:<full git SHA>, plus the moving tag :dev. Docker Buildx with
+#   the GitHub Actions cache (one cache scope per image). Every digest goes in the job summary. cd.yml deploys them
+#   to dev when this workflow succeeds.
+# - promote: on a version tag v* (e.g. v1.0.0), NOTHING is built: the tag is added to the digests the tagged commit's
+#   SHA tag already points to (scripts/image-source.sh finds that commit; buildx imagetools copies the manifest, so
+#   the digest stays the same, and the step checks it). Stage and prod-like run exactly what dev ran.
+#
+# Never runs on pull requests: only code merged into dev (or a tag Albert pushes) is built and published. Only
+# GitHub's own GITHUB_TOKEN is used (packages: write, in these two jobs only). The packages are public (docs/CD.md),
+# so deploying needs no login. The images hold no secret: keys and passwords are mounted at run time (D-22), and the
+# web image's bundle check runs in its build.
+name: Images
+
+on:
+  push:
+    branches: [dev]
+    tags: ['v*']
+  workflow_dispatch:   # run on dev to rebuild its last commit (e.g. after a failed push to GHCR)
+
+# One run per ref at a time, never cancelled half-way (a half-pushed set of images is worse than a late one).
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  REGISTRY: ghcr.io/addasher/lms-   # GHCR names must be lower case
+
+jobs:
+  build:
+    name: build (${{ matrix.name }})
+    if: github.repository == 'AddAsher/project3-team3-lms-microservices' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: config-server, context: platform/config-server }
+          - { name: api-gateway, context: platform/api-gateway }
+          - { name: identity-service, context: services/identity-service }
+          - { name: course-service, context: services/course-service }
+          - { name: content-service, context: services/content-service }
+          - { name: enrolment-assessment-service, context: services/enrolment-assessment-service }
+          - { name: review-service, context: services/review-service }
+          - { name: notification-reporting-service, context: services/notification-reporting-service }
+          # The API URL is runtime config (LMS_API_BASE_URL, D-22): the build arg's default stays dev's.
+          - { name: web, context: frontend }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # provenance and sbom off: a plain image manifest, whose digest is the one "docker pull" reports and the one
+      # deploy-state.json records. The source label links the package to this repository.
+      - name: Build and push
+        id: push
+        continue-on-error: true   # Maven Central sometimes answers with HTTP 429 (D-20): one more try below
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          push: true
+          provenance: false
+          sbom: false
+          tags: |
+            ${{ env.REGISTRY }}${{ matrix.name }}:${{ github.sha }}
+            ${{ env.REGISTRY }}${{ matrix.name }}:dev
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.title=lms-${{ matrix.name }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+
+      - name: Wait before the second try
+        if: steps.push.outcome == 'failure'
+        run: |
+          echo "::warning::The first build of ${{ matrix.name }} failed; trying once more in 60 s."
+          sleep 60
+
+      - name: Build and push (second try)
+        id: retry
+        if: steps.push.outcome == 'failure'
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          push: true
+          provenance: false
+          sbom: false
+          tags: |
+            ${{ env.REGISTRY }}${{ matrix.name }}:${{ github.sha }}
+            ${{ env.REGISTRY }}${{ matrix.name }}:dev
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.title=lms-${{ matrix.name }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+
+      - name: Digest in the job summary
+        env:
+          DIGEST: ${{ steps.push.outputs.digest || steps.retry.outputs.digest }}
+          NAME: ${{ matrix.name }}
+        run: |
+          {
+            echo "### ${REGISTRY}${NAME}"
+            echo
+            echo "| tag | digest |"
+            echo "|---|---|"
+            echo "| \`${GITHUB_SHA}\` | \`${DIGEST}\` |"
+            echo "| \`dev\` | \`${DIGEST}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  promote:
+    name: promote (${{ github.ref_name }})
+    if: github.repository == 'AddAsher/project3-team3-lms-microservices' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2   # the tagged commit's parents, for scripts/image-source.sh
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Which commit's images
+        id: source
+        env:
+          LMS_REGISTRY: ${{ env.REGISTRY }}
+        run: echo "sha=$(bash scripts/image-source.sh "$GITHUB_SHA")" >> "$GITHUB_OUTPUT"
+
+      # No build: the version tag is added to the existing manifest (--prefer-index=false: a carbon copy, so the
+      # digest cannot change), and the step fails if the tag's digest is not the SHA tag's.
+      - name: Add the version tag to the same digests (NFR-015)
+        env:
+          SOURCE: ${{ steps.source.outputs.sha }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          {
+            echo "### ${VERSION}: same digests as \`${SOURCE}\`"
+            echo
+            echo "| image | digest |"
+            echo "|---|---|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          for name in config-server api-gateway identity-service course-service content-service \
+              enrolment-assessment-service review-service notification-reporting-service web; do
+            digest=$(docker buildx imagetools inspect "${REGISTRY}${name}:${SOURCE}" --format '{{json .Manifest}}' | jq -r .digest)
+            docker buildx imagetools create --prefer-index=false --tag "${REGISTRY}${name}:${VERSION}" "${REGISTRY}${name}@${digest}"
+            tagged=$(docker buildx imagetools inspect "${REGISTRY}${name}:${VERSION}" --format '{{json .Manifest}}' | jq -r .digest)
+            if [ "$tagged" != "$digest" ]; then
+              echo "::error::${name}:${VERSION} is ${tagged}, not ${digest}"
+              exit 1
+            fi
+            echo "| \`${REGISTRY}${name}:${VERSION}\` | \`${digest}\` |" >> "$GITHUB_STEP_SUMMARY"
+          done

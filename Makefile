@@ -14,13 +14,32 @@
 #   make backup        stage / prod-like: pg_dump of the six databases into the pgbackups volume (last 7 kept)
 #   make restore TS=20261218T221500Z   stage / prod-like: restore one backup (stops the six services meanwhile)
 #   make smoke         run tests/api/smoke.ps1 (needs PowerShell 7: pwsh)
+#   make up ENV=stage TAG=<git sha>   pull the images CI built for that commit from GHCR instead of building
+#                      (P3-CI-002, docs/CD.md; REGISTRY= changes the prefix ghcr.io/addasher/lms-)
 # Only one environment runs at a time (same host ports). Without ENV=, every target uses the running one (compose
 # records its files on the containers), else dev. Every target refuses an ENV= other than the running one.
+# Likewise every target keeps the images that run (lms/<name>:dev built here, or the registry's), unless TAG= is given.
 
 # The running stack's compose files, from the label compose puts on every container (empty: nothing runs).
 RUNNING_FILES := $(shell id=$$(docker ps -a -q --filter label=com.docker.compose.project=lms 2>/dev/null | head -n 1); \
 	[ -n "$$id" ] && docker inspect --format '{{index .Config.Labels "com.docker.compose.project.config_files"}}' $$id 2>/dev/null)
 RUNNING_ENV := $(if $(findstring compose.prod-like.yml,$(RUNNING_FILES)),prod-like,$(if $(findstring compose.stage.yml,$(RUNNING_FILES)),stage,$(if $(RUNNING_FILES),dev,)))
+
+# Which images: TAG= pulls <REGISTRY><name>:<TAG>; else the running stack's (config-server's image, same prefix and
+# tag for every app image); else lms/<name>:dev, built here. compose.yml reads LMS_REGISTRY and LMS_IMAGE_TAG.
+REGISTRY ?= ghcr.io/addasher/lms-
+RUNNING_IMAGE := $(shell id=$$(docker ps -a -q --filter label=com.docker.compose.project=lms \
+	--filter label=com.docker.compose.service=config-server 2>/dev/null | head -n 1); \
+	[ -n "$$id" ] && docker inspect --format '{{.Config.Image}}' $$id 2>/dev/null)
+ifneq ($(TAG),)
+export LMS_REGISTRY := $(REGISTRY)
+export LMS_IMAGE_TAG := $(TAG)
+else ifneq ($(filter-out lms/config-server:dev,$(RUNNING_IMAGE)),)
+export LMS_REGISTRY := $(shell echo '$(RUNNING_IMAGE)' | sed -n 's/^\(.*\)config-server:.*$$/\1/p')
+export LMS_IMAGE_TAG := $(shell echo '$(RUNNING_IMAGE)' | sed -n 's/^.*config-server:\(.*\)$$/\1/p')
+endif
+# Registry images are never built here: up and restore start them with --no-build, rebuild refuses.
+NO_BUILD := $(if $(LMS_REGISTRY),--no-build,)
 
 ENV ?= $(or $(RUNNING_ENV),dev)
 ENV_FILE := .env.$(ENV)
@@ -65,8 +84,8 @@ not-other-env:
 
 up: not-other-env env-file jwt-key
 	@test -z "$(HA_RUNNING)" || { echo "The HA stack is running. Use make up-ha, or make down first." >&2; exit 1; }
-	$(COMPOSE_NORMAL) build
-	$(COMPOSE_NORMAL) up -d --wait --wait-timeout 420
+	$(if $(NO_BUILD),$(COMPOSE_NORMAL) pull --quiet,$(COMPOSE_NORMAL) build)
+	$(COMPOSE_NORMAL) up -d --wait --wait-timeout 420 $(NO_BUILD)
 
 up-ha: not-other-env env-file jwt-key
 	@test "$(ENV)" = "dev" || { echo "up-ha is dev's HA mode. prod-like is always HA: make up ENV=prod-like" >&2; exit 1; }
@@ -85,6 +104,7 @@ logs: not-other-env env-file
 
 rebuild: not-other-env env-file jwt-key
 	@test -n "$(NAME)" || { echo "Usage: make rebuild NAME=<container>" >&2; exit 1; }
+	@test -z "$(NO_BUILD)" || { echo "The stack runs registry images ($(LMS_REGISTRY)<name>:$(LMS_IMAGE_TAG)). make down, then make up without TAG=." >&2; exit 1; }
 	$(COMPOSE) build $(NAME)
 	$(COMPOSE) up -d --no-deps --wait --wait-timeout 300 $(NAME)
 
@@ -108,7 +128,7 @@ restore: not-other-env env-file
 		[ "$$answer" = "RESTORE" ] || { echo "Cancelled. Nothing was changed."; exit 1; }
 	$(COMPOSE) stop $(APP_SERVICES)
 	$(COMPOSE) run --rm --no-deps backup restore $(TS)
-	$(COMPOSE) up -d --wait --wait-timeout 420
+	$(COMPOSE) up -d --wait --wait-timeout 420 $(NO_BUILD)
 
 smoke:
 	pwsh -NoProfile -File tests/api/smoke.ps1

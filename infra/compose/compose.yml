@@ -154,7 +154,7 @@ services:
 
   config-server:
     <<: *java-service
-    image: lms/config-server:dev
+    image: ${LMS_REGISTRY:-lms/}config-server:${LMS_IMAGE_TAG:-dev}
     build: ../../platform/config-server
     environment:
       CONFIG_REPO_PATH: file:/config-repo
@@ -169,7 +169,7 @@ services:
   # ---- Services -----------------------------------------------------------------------------
   identity-service:
     <<: *java-service
-    image: lms/identity-service:dev
+    image: ${LMS_REGISTRY:-lms/}identity-service:${LMS_IMAGE_TAG:-dev}
     build: ../../services/identity-service
     environment:
       <<: *service-environment
@@ -189,7 +189,7 @@ services:
 
   course-service:
     <<: *java-service
-    image: lms/course-service:dev
+    image: ${LMS_REGISTRY:-lms/}course-service:${LMS_IMAGE_TAG:-dev}
     build: ../../services/course-service
     environment:
       <<: *service-environment
@@ -205,7 +205,7 @@ services:
 
   content-service:
     <<: *java-service
-    image: lms/content-service:dev
+    image: ${LMS_REGISTRY:-lms/}content-service:${LMS_IMAGE_TAG:-dev}
     build: ../../services/content-service
     environment:
       <<: *service-environment
@@ -221,7 +221,7 @@ services:
 
   enrolment-assessment-service:
     <<: *java-service
-    image: lms/enrolment-assessment-service:dev
+    image: ${LMS_REGISTRY:-lms/}enrolment-assessment-service:${LMS_IMAGE_TAG:-dev}
     build: ../../services/enrolment-assessment-service
     environment:
       <<: *service-environment
@@ -242,7 +242,7 @@ services:
 
   review-service:
     <<: *java-service
-    image: lms/review-service:dev
+    image: ${LMS_REGISTRY:-lms/}review-service:${LMS_IMAGE_TAG:-dev}
     build: ../../services/review-service
     environment:
       <<: *service-environment
@@ -258,7 +258,7 @@ services:
 
   notification-reporting-service:
     <<: *java-service
-    image: lms/notification-reporting-service:dev
+    image: ${LMS_REGISTRY:-lms/}notification-reporting-service:${LMS_IMAGE_TAG:-dev}
     build: ../../services/notification-reporting-service
     environment:
       <<: *service-environment
@@ -277,7 +277,7 @@ services:
   # kafka-init so the topic it reads (lms.identity.events) exists.
   api-gateway:
     <<: *java-service
-    image: lms/api-gateway:dev
+    image: ${LMS_REGISTRY:-lms/}api-gateway:${LMS_IMAGE_TAG:-dev}
     build: ../../platform/api-gateway
     environment:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
@@ -318,7 +318,7 @@ services:
   # the image's default for it, so dev needs no setting. Port 5173 is the origin the gateway's CORS allows: don't run
   # "npm run dev" at the same time. After a frontend change: .\scripts\lms.ps1 rebuild web
   web:
-    image: lms/web:dev
+    image: ${LMS_REGISTRY:-lms/}web:${LMS_IMAGE_TAG:-dev}
     build:
       context: ../../frontend
       args:
@@ -343,7 +343,7 @@ services:
 # git-ignored). Dev only: stage and prod mount the key from their own secret store.
 secrets:
   jwt_private.pem:
-    file: ../../secrets/jwt_private.pem
+    file: ${LMS_SECRETS_DIR:-../../secrets}/jwt_private.pem
 
 networks:
   lms-net:

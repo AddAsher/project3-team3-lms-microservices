@@ -232,25 +232,25 @@ services:
 # and secrets/tls/ (git-ignored). compose.prod-like.yml points the same names at secrets/prod-like/.
 secrets:
   jwt_private.pem:
-    file: ../../secrets/stage/jwt_private.pem
+    file: ${LMS_SECRETS_DIR:-../../secrets}/stage/jwt_private.pem
   postgres_admin_password:
-    file: ../../secrets/stage/postgres_admin_password
+    file: ${LMS_SECRETS_DIR:-../../secrets}/stage/postgres_admin_password
   identity_db_password:
-    file: ../../secrets/stage/identity_db_password
+    file: ${LMS_SECRETS_DIR:-../../secrets}/stage/identity_db_password
   course_db_password:
-    file: ../../secrets/stage/course_db_password
+    file: ${LMS_SECRETS_DIR:-../../secrets}/stage/course_db_password
   content_db_password:
-    file: ../../secrets/stage/content_db_password
+    file: ${LMS_SECRETS_DIR:-../../secrets}/stage/content_db_password
   enrolment_db_password:
-    file: ../../secrets/stage/enrolment_db_password
+    file: ${LMS_SECRETS_DIR:-../../secrets}/stage/enrolment_db_password
   review_db_password:
-    file: ../../secrets/stage/review_db_password
+    file: ${LMS_SECRETS_DIR:-../../secrets}/stage/review_db_password
   notification_db_password:
-    file: ../../secrets/stage/notification_db_password
+    file: ${LMS_SECRETS_DIR:-../../secrets}/stage/notification_db_password
   tls.crt:
-    file: ../../secrets/tls/tls.crt
+    file: ${LMS_SECRETS_DIR:-../../secrets}/tls/tls.crt
   tls.key:
-    file: ../../secrets/tls/tls.key
+    file: ${LMS_SECRETS_DIR:-../../secrets}/tls/tls.key
 
 networks:
   # The edge and the gateway(s) only, as in compose.ha.yml (D-18): the edge has a fixed address the gateways trust.
