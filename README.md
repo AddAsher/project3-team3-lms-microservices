@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/AddAsher/project3-team3-lms-microservices/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/AddAsher/project3-team3-lms-microservices/actions/workflows/ci.yml?query=branch%3Adev)
 [![Security](https://github.com/AddAsher/project3-team3-lms-microservices/actions/workflows/security.yml/badge.svg?branch=dev)](https://github.com/AddAsher/project3-team3-lms-microservices/actions/workflows/security.yml?query=branch%3Adev)
+[![Images](https://github.com/AddAsher/project3-team3-lms-microservices/actions/workflows/images.yml/badge.svg?branch=dev)](https://github.com/AddAsher/project3-team3-lms-microservices/actions/workflows/images.yml?query=branch%3Adev)
+[![CD](https://github.com/AddAsher/project3-team3-lms-microservices/actions/workflows/cd.yml/badge.svg)](https://github.com/AddAsher/project3-team3-lms-microservices/actions/workflows/cd.yml)
 
 Revature Project 3: converting the P2 LMS modular monolith into independently deployable Spring Boot microservices.
 
@@ -63,13 +65,14 @@ From the repo root:
 - `.\scripts\security-scan.ps1` runs the same security scans as CI in Docker: committed secrets, vulnerable dependencies and images, actuator/CORS/Swagger settings ([`docs/security/hardening.md`](docs/security/hardening.md)).
 - `.\tests\perf\run.ps1 -Test smoke|load|stress [-Ha]` runs the k6 performance tests in Docker against the running stack (load and smoke need the raised rate limits, stress the normal ones): [`tests/perf/README.md`](tests/perf/README.md); latest results: [`docs/perf/REPORT.md`](docs/perf/REPORT.md).
 - `.\scripts\check-template.ps1` checks that the template files are identical in the six services ([`docs/SERVICE_TEMPLATE.md`](docs/SERVICE_TEMPLATE.md)).
-- Every PR into `dev` or `main` runs CI and the security scans on GitHub; what runs, how to read a red check and how to rerun: [`docs/CI.md`](docs/CI.md).
+- Every PR into `dev` or `main` runs CI and the security scans on GitHub; what runs, how to read a red check and how to rerun: [`docs/CI.md`](docs/CI.md). After the merge, images and deployment: [`docs/CD.md`](docs/CD.md).
 
 | Command | What it does |
 |---|---|
 | `.\scripts\lms.ps1 up` | Build what changed, start everything, wait until healthy |
 | `.\scripts\lms.ps1 up -Ha` | The same in HA mode: two replicas of the gateway, identity, course and enrolment-assessment behind an nginx edge (see below) |
 | `.\scripts\lms.ps1 up -Env stage` | Stage or prod-like (`-Env prod-like`) instead of dev: HTTPS edge, docker secrets, JSON logs (see below). The other commands find the running environment by themselves |
+| `.\scripts\lms.ps1 up -Env stage -Tag <sha>` | Pull that commit's images from GHCR instead of building ([CD](docs/CD.md)) |
 | `.\scripts\lms.ps1 ps` | Status and health of every container |
 | `.\scripts\lms.ps1 logs course-service` | Follow one container's logs (no name: all of them) |
 | `.\scripts\lms.ps1 rebuild course-service` | Rebuild and restart one service after a code change (`rebuild web` after a frontend change) |
@@ -129,6 +132,20 @@ environment), JSON logs, CPU and memory limits, and the same synthetic demo data
 data (one bootstrap admin from a secret) and backups. Each has its own volumes, env file and `secrets/<env>/`, all
 git-ignored and created on first use. The browser warns about the self-signed certificate: that is expected. The
 full comparison, how to trust the certificate, backups and the drill results: [`docs/ENVIRONMENTS.md`](docs/ENVIRONMENTS.md).
+
+### Images and deployment (CD)
+
+Every merge into `dev` builds the nine images **once** and pushes them to GHCR as
+`ghcr.io/addasher/lms-<name>:<git sha>`; the CD workflow then deploys exactly those images to dev on a self-hosted
+runner (pull by SHA, `up --wait`, smoke test, rollback to the previous SHA if it fails). A `v*` release promotes the
+same digests to stage and, after approval, to prod-like. To run a commit's images instead of building:
+
+```powershell
+.\scripts\lms.ps1 up -Env stage -Tag <full git sha>      # pulls ghcr.io/addasher/lms-<name>:<sha>, builds nothing
+.\scripts\deploy.ps1 -Env stage -Sha <full git sha>      # the same, plus smoke test, deploy-state.json and rollback
+```
+
+The pipeline, the runner setup (Albert), GHCR visibility, rollback and releases: [`docs/CD.md`](docs/CD.md).
 
 ### Common problems
 
