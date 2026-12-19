@@ -32,6 +32,16 @@
                          or list the backups (NFR-002, D-22).
       restore <stamp>    stage and prod-like: stop the six services, restore that backup, start them again.
 
+    Images from the registry (P3-CI-002, D-23, docs\CD.md): "up -Tag <git sha>" pulls the images CI built for that
+    commit (ghcr.io/addasher/lms-<name>:<sha>, or -Registry <prefix>) and starts them without building anything:
+      .\scripts\lms.ps1 up -Env stage -Tag 3f2c9d1e...      (scripts\deploy.ps1 and the CD workflow use this)
+    Setting LMS_REGISTRY (and LMS_IMAGE_TAG) in the environment does the same. Without them nothing changes: dev
+    builds lms/<name>:dev from the source as before. The other commands see which images run and keep using them;
+    rebuild refuses while registry images run. -Rollback (with -Tag) adds compose.rollback.yml (Flyway ignores
+    migrations the older image doesn't know); only deploy.ps1's rollback uses it.
+    LMS_CONFIG_DIR: a folder holding .env.<env> and secrets\ instead of the repo root (the CD runner's checkout is
+    wiped on every run, so its passwords and keys live in %USERPROFILE%\lms-deploy). Unset: the repo root, as before.
+
     Only one environment runs at a time (they share the host ports). down, ps, logs, rebuild, restart, reset, backup
     and restore find the running one by themselves (compose records its files on every container), so -Env is only
     needed for up, or for reset when nothing runs. up refuses to start another environment, or another mode,
@@ -56,6 +66,15 @@
 .PARAMETER EnvName
     Environment (alias -Env): dev (default), stage or prod-like. Reads .env.<EnvName> from the repo root.
 
+.PARAMETER Tag
+    up only: pull the images tagged with this git SHA (or another tag) from the registry instead of building them.
+
+.PARAMETER Registry
+    With -Tag: the image name prefix. Default $env:LMS_REGISTRY, else ghcr.io/addasher/lms- (lower case).
+
+.PARAMETER Rollback
+    With -Tag: also use compose.rollback.yml (scripts\deploy.ps1's rollback only, D-23).
+
 .EXAMPLE
     .\scripts\lms.ps1 up
 
@@ -67,6 +86,9 @@
 
 .EXAMPLE
     .\scripts\lms.ps1 restore 20261218T221500Z
+
+.EXAMPLE
+    .\scripts\lms.ps1 up -Env stage -Tag 0123456789abcdef0123456789abcdef01234567
 #>
 # A plain param block (no [CmdletBinding]), like new-service.ps1.
 param(
@@ -76,7 +98,10 @@ param(
     [switch] $Yes,
     [ValidateSet('dev', 'stage', 'prod-like')]
     [Alias('Env')]
-    [string] $EnvName = 'dev'
+    [string] $EnvName = 'dev',
+    [string] $Tag = '',
+    [string] $Registry = '',
+    [switch] $Rollback
 )
 
 Set-StrictMode -Version Latest
@@ -85,10 +110,23 @@ $ErrorActionPreference = 'Stop'
 $repoRoot    = Split-Path -Parent $PSScriptRoot
 $composeDir  = [System.IO.Path]::Combine($repoRoot, 'infra', 'compose')
 $envExample  = [System.IO.Path]::Combine($repoRoot, '.env.example')
-$secretsDir  = [System.IO.Path]::Combine($repoRoot, 'secrets')
+# .env.<env> and secrets\ live in the repo root, or in LMS_CONFIG_DIR (the CD runner, D-23). Compose finds the secret
+# files through LMS_SECRETS_DIR (its default, ../../secrets, is the repo root's).
+# Variables for docker compose only (LMS_SECRETS_DIR, LMS_REGISTRY, LMS_IMAGE_TAG): Invoke-Compose sets them for each
+# call and puts the old values back, so nothing is left in the PowerShell window that ran this script (a later
+# "up" in the same window must not inherit the registry images that "down" found).
+$script:composeEnv = @{}
+$configRoot  = $repoRoot
+if (-not [string]::IsNullOrWhiteSpace($env:LMS_CONFIG_DIR)) {
+    $configRoot = [System.IO.Path]::GetFullPath($env:LMS_CONFIG_DIR)
+    New-Item -ItemType Directory -Force -Path $configRoot | Out-Null
+    $script:composeEnv['LMS_SECRETS_DIR'] = ([System.IO.Path]::Combine($configRoot, 'secrets')).Replace('\', '/')
+}
+$secretsDir  = [System.IO.Path]::Combine($configRoot, 'secrets')
 $jwtKeyFile  = [System.IO.Path]::Combine($secretsDir, 'jwt_private.pem')
 $tlsDir      = [System.IO.Path]::Combine($secretsDir, 'tls')
 $project     = 'lms'
+$defaultRegistry = 'ghcr.io/addasher/lms-'
 $appServices = @('identity-service', 'course-service', 'content-service', 'enrolment-assessment-service',
     'review-service', 'notification-reporting-service')
 
@@ -101,6 +139,7 @@ function Get-ComposeFiles([string] $mode) {
         'stage'     { @('compose.yml', 'compose.stage.yml') }
         'prod-like' { @('compose.yml', 'compose.ha.yml', 'compose.stage.yml', 'compose.prod-like.yml') }
     }
+    if ($script:rollback) { $names = @($names) + 'compose.rollback.yml' }
     return @($names | ForEach-Object { [System.IO.Path]::Combine($composeDir, $_) })
 }
 
@@ -123,10 +162,23 @@ function Get-RunningMode {
     }
     if ($found.Count -eq 0) { return $null }
     $files = $found -join ','
+    $script:runningRollback = $files -match 'compose\.rollback\.yml'
     if ($files -match 'compose\.prod-like\.yml') { return 'prod-like' }
     if ($files -match 'compose\.stage\.yml') { return 'stage' }
     if ($files -match 'compose\.ha\.yml') { return 'dev-ha' }
     return 'dev'
+}
+
+# The registry prefix and tag of the running stack's images (config-server's: every app image of a stack has the same
+# prefix and tag), or $null when they are the locally built lms/<name>:dev.
+function Get-RunningImageSource {
+    $ErrorActionPreference = 'Continue'
+    $ids = @(& docker ps -a -q --filter "label=com.docker.compose.project=$project" --filter 'label=com.docker.compose.service=config-server' 2>$null)
+    if ($LASTEXITCODE -ne 0 -or $ids.Count -eq 0) { return $null }
+    $image = [string] (@(& docker inspect --format '{{.Config.Image}}' $ids[0] 2>$null) | Select-Object -First 1)
+    if ($image -notmatch '^(.*)config-server:(.+)$') { return $null }
+    if ($Matches[1] -eq 'lms/' -and $Matches[2] -eq 'dev') { return $null }
+    return @{ Registry = $Matches[1]; Tag = $Matches[2] }
 }
 
 function Get-ModeLabel([string] $mode) {
@@ -146,9 +198,19 @@ function Invoke-Compose {
     # docker compose writes progress to stderr. When output is redirected, Windows PowerShell 5.1 turns
     # each stderr line into an error record, which "Stop" would treat as fatal. Judge by the exit code.
     $ErrorActionPreference = 'Continue'
-    & docker @allArgs
-    if ($LASTEXITCODE -ne 0) {
-        throw "docker compose $($ComposeArgs -join ' ') failed (exit code $LASTEXITCODE)."
+    $saved = @{}
+    foreach ($k in $script:composeEnv.Keys) {
+        $saved[$k] = [System.Environment]::GetEnvironmentVariable($k)
+        [System.Environment]::SetEnvironmentVariable($k, $script:composeEnv[$k])
+    }
+    try {
+        & docker @allArgs
+        $code = $LASTEXITCODE
+    } finally {
+        foreach ($k in $saved.Keys) { [System.Environment]::SetEnvironmentVariable($k, $saved[$k]) }
+    }
+    if ($code -ne 0) {
+        throw "docker compose $($ComposeArgs -join ' ') failed (exit code $code)."
     }
 }
 
@@ -270,11 +332,16 @@ function Assert-EnvSecrets {
             $password = New-RandomPassword
             Write-SecretFile $emailFile $email
             Write-SecretFile $passwordFile $password
+            if ($env:GITHUB_ACTIONS -eq 'true') {
+                # The repository is public, and so are its Actions logs: never print the password there.
+                Write-Host "Created the prod-like bootstrap admin ($email). Its password is in secrets\prod-like\bootstrap_admin_password under $configRoot (not printed: Actions logs are public)."
+                return
+            }
             Write-Host ''
             Write-Host 'prod-like bootstrap admin (shown ONCE; identity-service creates it when no admin exists):' -ForegroundColor Yellow
             Write-Host "  email:    $email" -ForegroundColor Yellow
             Write-Host "  password: $password" -ForegroundColor Yellow
-            Write-Host "  Stored in secrets\prod-like\bootstrap_admin_email and bootstrap_admin_password (git-ignored)." -ForegroundColor Yellow
+            Write-Host "  Stored in secrets\prod-like\bootstrap_admin_email and bootstrap_admin_password under $configRoot (git-ignored)." -ForegroundColor Yellow
             Write-Host ''
         }
     }
@@ -297,8 +364,35 @@ function Assert-BackupEnv {
 $requestedMode = $EnvName
 if ($EnvName -eq 'dev' -and $Ha) { $requestedMode = 'dev-ha' }
 if ($Ha -and $EnvName -eq 'stage') { throw 'stage has no HA mode. Use -Env prod-like for the HA replicas behind the TLS edge.' }
+$script:runningRollback = $false
 $runningMode = $null
 if ($Command -ne '') { $runningMode = Get-RunningMode }
+
+# Which images: built here (lms/<name>:dev, the default) or pulled from the registry (-Tag, or LMS_REGISTRY set).
+if (($Rollback -or $Registry -ne '') -and $Tag -eq '') { throw '-Registry and -Rollback go with -Tag <git sha>.' }
+if ($Tag -ne '' -and $Command -ne 'up') { throw "-Tag is for 'up' only. The other commands keep using the images that run." }
+$script:imageRegistry = [string] $env:LMS_REGISTRY
+$script:imageTag = [string] $env:LMS_IMAGE_TAG
+if ($Tag -ne '') {
+    if ($Registry -eq '') { $Registry = $script:imageRegistry }
+    if ([string]::IsNullOrWhiteSpace($Registry)) { $Registry = $defaultRegistry }
+    $script:imageRegistry = $Registry.ToLowerInvariant()
+    $script:imageTag = $Tag
+} elseif ($Command -ne 'up' -and [string]::IsNullOrWhiteSpace($script:imageRegistry)) {
+    # Keep what runs: without this, compose would see lms/<name>:dev and replace (or build) the pulled images.
+    $source = Get-RunningImageSource
+    if ($null -ne $source) {
+        $script:imageRegistry = $source.Registry
+        $script:imageTag = $source.Tag
+    }
+}
+$script:fromRegistry = -not [string]::IsNullOrWhiteSpace($script:imageRegistry)
+if ($script:fromRegistry) {
+    $script:composeEnv['LMS_REGISTRY'] = $script:imageRegistry
+    $script:composeEnv['LMS_IMAGE_TAG'] = $script:imageTag
+}
+# compose.rollback.yml: asked for (up -Rollback), or already part of the running stack (every other command).
+$script:rollback = [bool] $Rollback -or ($Command -ne 'up' -and $script:runningRollback)
 
 if ($Command -eq 'up' -or $null -eq $runningMode) {
     $script:mode = $requestedMode
@@ -311,10 +405,17 @@ if ($Command -eq 'up' -or $null -eq $runningMode) {
     $script:mode = $runningMode
 }
 $script:envName = Get-EnvOfMode $script:mode
-$script:envFile = [System.IO.Path]::Combine($repoRoot, ".env.$($script:envName)")
-if ($script:mode -ne 'dev' -and $Command -ne '') {
+$script:envFile = [System.IO.Path]::Combine($configRoot, ".env.$($script:envName)")
+if (($script:mode -ne 'dev' -or $script:fromRegistry) -and $Command -ne '') {
     Write-Host "Environment: $(Get-ModeLabel $script:mode) ($((Get-ComposeFiles $script:mode | ForEach-Object { Split-Path -Leaf $_ }) -join ' + '))."
 }
+if ($script:fromRegistry -and $Command -ne '') {
+    $tagShown = if ([string]::IsNullOrWhiteSpace($script:imageTag)) { 'dev' } else { $script:imageTag }
+    Write-Host "Images: $($script:imageRegistry)<name>:$tagShown (from the registry, never built here)."
+}
+# "up --wait" with registry images must never fall back to a build.
+$upWait = @('up', '-d', '--wait', '--wait-timeout', '420')
+if ($script:fromRegistry) { $upWait += '--no-build' }
 
 switch ($Command) {
     'up' {
@@ -330,12 +431,18 @@ switch ($Command) {
             Assert-TlsCertificate
         }
         $timer = [System.Diagnostics.Stopwatch]::StartNew()
-        # Build first, then start: "up --wait" times out if it has to wait for a long first build.
-        Invoke-Compose @('build')
+        if ($script:fromRegistry) {
+            # Build once (P3-CI-002): the images CI built for this commit, pulled by tag. A missing image fails here.
+            Invoke-Compose @('pull', '--quiet')
+        } else {
+            # Build first, then start: "up --wait" times out if it has to wait for a long first build.
+            Invoke-Compose @('build')
+        }
         $built = $timer.Elapsed
-        Invoke-Compose @('up', '-d', '--wait', '--wait-timeout', '420')
+        Invoke-Compose $upWait
         $timer.Stop()
-        Write-Host ("Build {0:mm\:ss}, start {1:mm\:ss}, total {2:mm\:ss}." -f $built, ($timer.Elapsed - $built), $timer.Elapsed)
+        $verb = if ($script:fromRegistry) { 'Pull' } else { 'Build' }
+        Write-Host ("{0} {1:mm\:ss}, start {2:mm\:ss}, total {3:mm\:ss}." -f $verb, $built, ($timer.Elapsed - $built), $timer.Elapsed)
         switch ($script:mode) {
             'dev'       { Write-Host 'Stack is up. Web app: http://localhost:5173   Gateway: http://localhost:8080   Smoke test: .\tests\api\smoke.ps1' }
             'dev-ha'    { Write-Host 'HA stack is up. Edge (to the two gateways): http://localhost:8080   Web app: http://localhost:5173   Drill: .\tests\api\ha-drill.ps1' }
@@ -363,6 +470,9 @@ switch ($Command) {
     }
     'rebuild' {
         Assert-Name 'rebuild' 'course-service'
+        if ($script:fromRegistry) {
+            throw "The stack runs registry images ($($script:imageRegistry)<name>:$($script:imageTag)). rebuild builds from the source: 'down', then 'up' without -Tag."
+        }
         Assert-Docker
         Assert-EnvFile
         if ($script:envName -eq 'dev') { Assert-JwtKey } else { Assert-EnvSecrets; Assert-TlsCertificate }
@@ -412,11 +522,11 @@ switch ($Command) {
         # The services hold connections and caches: stop them, restore, start them again.
         Invoke-Compose (@('stop') + $appServices)
         Invoke-Compose @('run', '--rm', '--no-deps', 'backup', 'restore', $Name)
-        Invoke-Compose @('up', '-d', '--wait', '--wait-timeout', '420')
+        Invoke-Compose $upWait
         Write-Host ("Restored {0} and the stack is healthy again ({1:N1} s)." -f $Name, $timer.Elapsed.TotalSeconds)
     }
     default {
-        Write-Host 'Usage: .\scripts\lms.ps1 up [-Env dev|stage|prod-like] [-Ha] | down | ps | logs [name] | rebuild <name> | restart <name> | reset | backup [list] | restore <timestamp>'
+        Write-Host 'Usage: .\scripts\lms.ps1 up [-Env dev|stage|prod-like] [-Ha] [-Tag <git sha>] | down | ps | logs [name] | rebuild <name> | restart <name> | reset | backup [list] | restore <timestamp>'
         Write-Host 'Details: Get-Help .\scripts\lms.ps1 -Detailed'
         if ($Command -ne '') { exit 1 }
     }

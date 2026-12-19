@@ -44,25 +44,25 @@ services:
 
 secrets:
   jwt_private.pem:
-    file: ../../secrets/prod-like/jwt_private.pem
+    file: ${LMS_SECRETS_DIR:-../../secrets}/prod-like/jwt_private.pem
   postgres_admin_password:
-    file: ../../secrets/prod-like/postgres_admin_password
+    file: ${LMS_SECRETS_DIR:-../../secrets}/prod-like/postgres_admin_password
   identity_db_password:
-    file: ../../secrets/prod-like/identity_db_password
+    file: ${LMS_SECRETS_DIR:-../../secrets}/prod-like/identity_db_password
   course_db_password:
-    file: ../../secrets/prod-like/course_db_password
+    file: ${LMS_SECRETS_DIR:-../../secrets}/prod-like/course_db_password
   content_db_password:
-    file: ../../secrets/prod-like/content_db_password
+    file: ${LMS_SECRETS_DIR:-../../secrets}/prod-like/content_db_password
   enrolment_db_password:
-    file: ../../secrets/prod-like/enrolment_db_password
+    file: ${LMS_SECRETS_DIR:-../../secrets}/prod-like/enrolment_db_password
   review_db_password:
-    file: ../../secrets/prod-like/review_db_password
+    file: ${LMS_SECRETS_DIR:-../../secrets}/prod-like/review_db_password
   notification_db_password:
-    file: ../../secrets/prod-like/notification_db_password
+    file: ${LMS_SECRETS_DIR:-../../secrets}/prod-like/notification_db_password
   bootstrap_admin_email:
-    file: ../../secrets/prod-like/bootstrap_admin_email
+    file: ${LMS_SECRETS_DIR:-../../secrets}/prod-like/bootstrap_admin_email
   bootstrap_admin_password:
-    file: ../../secrets/prod-like/bootstrap_admin_password
+    file: ${LMS_SECRETS_DIR:-../../secrets}/prod-like/bootstrap_admin_password
 
 volumes:
   pgdata-prod-like:

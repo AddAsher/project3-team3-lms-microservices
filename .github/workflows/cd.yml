@@ -1,0 +1,249 @@
+# CD (P3-CI-002, HLD §6.1; ASSUMPTIONS D-23, docs/CD.md). Deploys the images images.yml built to this team's one
+# Docker host, Albert's PC, through a self-hosted runner labelled lms-local. Each deploy runs scripts/deploy.ps1:
+# pull the images by SHA (never a build) -> lms.ps1 up --wait (Flyway migrates at service start, the seed applies per
+# profile) -> tests/api/smoke.ps1 -> deploy-state.json on the runner machine; if the smoke test fails, the previous SHA
+# is redeployed and smoke-tested, and the job FAILS either way. The deployed version is in each job's summary.
+#
+#   deploy-dev        when Images succeeds for a push to dev (the commit it built)
+#   deploy-stage      when Release succeeds for a v* tag (the release's commit; same images as dev)
+#   deploy-prod-like  after deploy-stage, once a required reviewer (Albert) approves the GitHub Environment
+#                     "prod-like"; refuses images whose digests differ from stage's (NFR-015)
+#   by hand           Run workflow: environment (dev, stage, or prod-like = stage then prod-like), an optional SHA,
+#                     and simulate_failure (the smoke step fails on purpose, to prove the rollback)
+#
+# The three environments share the host's ports, so a deploy replaces whatever runs there (docs/CD.md).
+#
+# SAFETY: the repository is public and a self-hosted runner runs a job's code on Albert's PC. So this workflow never
+# runs on pull_request or pull_request_target: only after Images or Release ran for a push to dev or a v* tag (or a
+# manual Images run on dev) (workflow_run, which always uses this file from dev, the default branch, never a PR's
+# copy), or by hand (needs write access). Every self-hosted job checks the repository and the ref again, the SHA
+# is checked to be a full git SHA, and the job's commit is checked out (no code from anywhere else). A release
+# created with GITHUB_TOKEN raises no
+# "release" event, so stage follows the Release workflow's run instead (docs/CD.md, D-23).
+name: CD
+
+on:
+  workflow_run:
+    workflows: [Images, Release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Where to deploy (prod-like deploys stage first, then waits for approval)'
+        type: choice
+        options: [dev, stage, prod-like]
+        default: dev
+      sha:
+        description: 'Full git SHA whose images to deploy (empty: the last commit of the branch or tag picked above)'
+        type: string
+        default: ''
+      simulate_failure:
+        description: 'Fail the smoke step on purpose, so the rollback to the previous SHA runs (the job ends red)'
+        type: boolean
+        default: false
+
+# One deploy at a time on the one Docker host; a deploy is never cancelled half-way.
+concurrency:
+  group: cd-lms-local
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  # On GitHub's runner: what to deploy where. Nothing here runs on Albert's PC.
+  plan:
+    name: plan
+    if: github.repository == 'AddAsher/project3-team3-lms-microservices'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read   # scripts/image-source.sh reads the registry
+    outputs:
+      sha: ${{ steps.plan.outputs.sha }}
+      dev: ${{ steps.plan.outputs.dev }}
+      stage: ${{ steps.plan.outputs.stage }}
+      prodlike: ${{ steps.plan.outputs.prodlike }}
+    env:
+      EVENT: ${{ github.event_name }}
+      REF: ${{ github.ref }}
+      RUN_WORKFLOW: ${{ github.event.workflow_run.name }}
+      RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+      RUN_EVENT: ${{ github.event.workflow_run.event }}
+      RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
+      RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+      RUN_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+      INPUT_ENV: ${{ inputs.environment }}
+      INPUT_SHA: ${{ inputs.sha }}
+      INPUT_SIMULATE: ${{ inputs.simulate_failure }}
+    steps:
+      - name: What triggered this, and is it allowed
+        id: trigger
+        run: |
+          dev=false; stage=false; prodlike=false; sha=''; resolve=false
+          case "$EVENT" in
+            workflow_run)
+              if [ "$RUN_CONCLUSION" != "success" ] || [ "$RUN_REPO" != "$GITHUB_REPOSITORY" ] \
+                 || { [ "$RUN_EVENT" != "push" ] && [ "$RUN_EVENT" != "workflow_dispatch" ]; }; then
+                echo "Nothing to deploy: $RUN_WORKFLOW ended '$RUN_CONCLUSION' for a '$RUN_EVENT' from '$RUN_REPO'."
+              elif [ "$RUN_WORKFLOW" = "Images" ] && [ "$RUN_BRANCH" = "dev" ]; then
+                dev=true; sha="$RUN_SHA"
+              elif [ "$RUN_WORKFLOW" = "Release" ] && [[ "$RUN_BRANCH" == v* ]]; then
+                stage=true; prodlike=true; sha="$RUN_SHA"; resolve=true
+              else
+                echo "Nothing to deploy: $RUN_WORKFLOW ran for '$RUN_BRANCH'."
+              fi
+              ;;
+            workflow_dispatch)
+              case "$REF" in
+                refs/heads/dev|refs/heads/main|refs/tags/v*) ;;
+                *) echo "::error::Deploy by hand only from dev, main or a v* tag, not $REF."; exit 1 ;;
+              esac
+              sha="${INPUT_SHA:-$GITHUB_SHA}"
+              case "$INPUT_ENV" in
+                dev) dev=true ;;
+                stage) stage=true; resolve=true ;;
+                prod-like) stage=true; prodlike=true; resolve=true ;;
+              esac
+              ;;
+          esac
+          if [ -n "$sha" ] && ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::'$sha' is not a full 40-character git SHA."
+            exit 1
+          fi
+          {
+            echo "sha=$sha"; echo "dev=$dev"; echo "stage=$stage"; echo "prodlike=$prodlike"; echo "resolve=$resolve"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        if: steps.trigger.outputs.resolve == 'true'
+        with:
+          ref: ${{ steps.trigger.outputs.sha }}
+          fetch-depth: 2   # the commit's parents, for scripts/image-source.sh
+
+      - uses: docker/login-action@v3
+        if: steps.trigger.outputs.resolve == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # A release's commit may be the dev -> main merge commit, which images.yml never built: use the dev commit with
+      # the same files instead (scripts/image-source.sh). dev deploys exactly the commit Images built.
+      - name: Plan
+        id: plan
+        env:
+          SHA: ${{ steps.trigger.outputs.sha }}
+          RESOLVE: ${{ steps.trigger.outputs.resolve }}
+          DEV: ${{ steps.trigger.outputs.dev }}
+          STAGE: ${{ steps.trigger.outputs.stage }}
+          PRODLIKE: ${{ steps.trigger.outputs.prodlike }}
+        run: |
+          if [ "$RESOLVE" = "true" ]; then SHA=$(bash scripts/image-source.sh "$SHA"); fi
+          { echo "sha=$SHA"; echo "dev=$DEV"; echo "stage=$STAGE"; echo "prodlike=$PRODLIKE"; } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Plan"
+            echo
+            echo "- trigger: $EVENT ${RUN_WORKFLOW:+($RUN_WORKFLOW, $RUN_BRANCH)}"
+            echo "- images: \`ghcr.io/addasher/lms-<name>:${SHA:-none}\`"
+            echo "- dev: $DEV, stage: $STAGE, prod-like: $PRODLIKE (after approval)"
+            if [ "$INPUT_SIMULATE" = "true" ]; then echo "- **simulate_failure**: the smoke step fails on purpose"; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy-dev:
+    name: deploy-dev
+    needs: plan
+    if: >-
+      github.repository == 'AddAsher/project3-team3-lms-microservices'
+      && needs.plan.outputs.dev == 'true'
+      && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: [self-hosted, lms-local]
+    environment:
+      name: dev
+      url: http://localhost:5173
+    timeout-minutes: 45
+    defaults:
+      run:
+        # Windows PowerShell 5.1, which every Windows has; -File: the script's exit code is the step's.
+        shell: powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File {0}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+
+      - name: Deploy dev (pull, up --wait, smoke test; rollback on failure)
+        id: deploy
+        env:
+          SHA: ${{ needs.plan.outputs.sha }}
+          SIMULATE: ${{ inputs.simulate_failure }}
+        run: |
+          $arguments = @{ EnvName = 'dev'; Sha = $env:SHA }
+          if ($env:SIMULATE -eq 'true') { $arguments.SimulateFailure = $true }
+          & .\scripts\deploy.ps1 @arguments
+          exit $LASTEXITCODE
+
+  deploy-stage:
+    name: deploy-stage
+    needs: plan
+    if: >-
+      github.repository == 'AddAsher/project3-team3-lms-microservices'
+      && needs.plan.outputs.stage == 'true'
+      && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: [self-hosted, lms-local]
+    environment:
+      name: stage
+      url: https://localhost:5443
+    timeout-minutes: 45
+    outputs:
+      digests: ${{ steps.deploy.outputs.digests }}
+    defaults:
+      run:
+        shell: powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File {0}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+
+      - name: Deploy stage (pull, up --wait, smoke test over HTTPS; rollback on failure)
+        id: deploy
+        env:
+          SHA: ${{ needs.plan.outputs.sha }}
+          SIMULATE: ${{ inputs.simulate_failure }}
+        run: |
+          $arguments = @{ EnvName = 'stage'; Sha = $env:SHA }
+          if ($env:SIMULATE -eq 'true') { $arguments.SimulateFailure = $true }
+          & .\scripts\deploy.ps1 @arguments
+          exit $LASTEXITCODE
+
+  deploy-prod-like:
+    name: deploy-prod-like
+    needs: [plan, deploy-stage]
+    if: >-
+      github.repository == 'AddAsher/project3-team3-lms-microservices'
+      && needs.plan.outputs.prodlike == 'true'
+      && needs.deploy-stage.result == 'success'
+      && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: [self-hosted, lms-local]
+    # Required reviewers on this GitHub Environment (Settings -> Environments -> prod-like): the job waits here
+    # until Albert approves it (HLD §6.1).
+    environment:
+      name: prod-like
+      url: https://localhost:5443
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File {0}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+
+      - name: Deploy prod-like (stage's digests only; pull, up --wait, smoke test; rollback on failure)
+        id: deploy
+        env:
+          SHA: ${{ needs.plan.outputs.sha }}
+          STAGE_DIGESTS: ${{ needs.deploy-stage.outputs.digests }}
+        run: |
+          & .\scripts\deploy.ps1 -EnvName 'prod-like' -Sha $env:SHA -ExpectDigests $env:STAGE_DIGESTS
+          exit $LASTEXITCODE

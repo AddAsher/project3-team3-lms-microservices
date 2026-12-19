@@ -1,0 +1,94 @@
+# Release (P3-CI-002, HLD §6; ASSUMPTIONS D-23, docs/CD.md). When Albert pushes a version tag (git tag v1.0.0 <sha>;
+# git push origin v1.0.0), this creates the GitHub Release:
+#   - notes from the conventional commits since the previous v* tag, grouped by type (feat, fix, ...);
+#   - the images it ships: ghcr.io/addasher/lms-<name>:<tag> (images.yml adds that tag to the digests dev ran);
+#   - the compose files and .env.example attached, to run that version anywhere.
+# When it succeeds, cd.yml deploys the release to stage, then prod-like after approval. (A release created with
+# GITHUB_TOKEN raises no "release" event for other workflows, so cd.yml follows this workflow's run instead.)
+# If the release already exists (made in the web UI with a new tag), only the files are attached again.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: release (${{ github.ref_name }})
+    if: github.repository == 'AddAsher/project3-team3-lms-microservices'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write   # create the release and upload its files
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # every commit and tag since the previous release
+
+      - name: Notes from the conventional commits
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          previous=$(git describe --tags --abbrev=0 --match 'v*' "${GITHUB_SHA}^" 2>/dev/null || true)
+          range="${previous:+${previous}..}${GITHUB_SHA}"
+          git log --no-merges --format='%s (%h)' "$range" > commits.txt
+          section() {   # title, then a regex for the subject's type: feat, fix(scope), docs!, ...
+            lines=$(grep -E "^($2)(\([^)]*\))?!?: " commits.txt || true)
+            if [ -n "$lines" ]; then printf '### %s\n\n%s\n\n' "$1" "$(echo "$lines" | sed 's/^/- /')"; fi
+          }
+          {
+            echo "## ${TAG}"
+            echo
+            if [ -n "$previous" ]; then echo "Changes since ${previous} ($(wc -l < commits.txt) commits)."; else echo "First release."; fi
+            echo
+            breaking=$(grep -E '^[a-z]+(\([^)]*\))?!: ' commits.txt || true)
+            if [ -n "$breaking" ]; then printf '### Breaking changes\n\n%s\n\n' "$(echo "$breaking" | sed 's/^/- /')"; fi
+            section 'Features' 'feat'
+            section 'Fixes' 'fix'
+            section 'Performance' 'perf'
+            section 'Security' 'sec|security'
+            section 'Refactoring' 'refactor'
+            section 'Tests' 'test'
+            section 'Documentation' 'docs'
+            section 'CI, build and other' 'ci|build|chore|style|revert'
+            other=$(grep -vE '^[a-z]+(\([^)]*\))?!?: ' commits.txt || true)
+            if [ -n "$other" ]; then printf '### Other\n\n%s\n\n' "$(echo "$other" | sed 's/^/- /')"; fi
+            echo "### Images"
+            echo
+            echo "The same digests that ran in dev (NFR-015), no rebuild:"
+            echo
+            for name in config-server api-gateway identity-service course-service content-service \
+                enrolment-assessment-service review-service notification-reporting-service web; do
+              echo "- \`ghcr.io/addasher/lms-${name}:${TAG}\`"
+            done
+            echo
+            echo "Run it: the attached compose files with \`.env.example\`, or \`.\\scripts\\lms.ps1 up -Env stage -Tag <sha>\` from this tag's checkout (docs/CD.md)."
+            if [ -n "$previous" ]; then
+              echo
+              echo "Full diff: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/${previous}...${TAG}"
+            fi
+          } > notes.md
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Create the release (or attach the files to an existing one)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          files=(infra/compose/compose.yml infra/compose/compose.ha.yml infra/compose/compose.stage.yml
+                 infra/compose/compose.prod-like.yml infra/compose/compose.rollback.yml .env.example)
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" --clobber
+            echo "The release $TAG already existed: files attached again." >> "$GITHUB_STEP_SUMMARY"
+          else
+            prerelease=()
+            case "$TAG" in v0.*|*-*) prerelease=(--prerelease) ;; esac   # v0.x and v1.0.0-rc1 are pre-releases
+            gh release create "$TAG" "${files[@]}" --verify-tag --title "$TAG" --notes-file notes.md "${prerelease[@]}"
+          fi
