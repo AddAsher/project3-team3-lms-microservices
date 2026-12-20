@@ -43,6 +43,12 @@ public class ReviewModerationController {
         return reviews.list(id, false);
     }
 
+    @GetMapping("/api/v1/admin/reviews/courses")
+    @PreAuthorize("hasRole('ADMIN')")
+    public List<ReviewModeration.ReviewedCourse> reviewedCourses() {
+        return reviews.reviewedCourses();
+    }
+
     @GetMapping("/api/v1/admin/reviews")
     @PreAuthorize("hasRole('ADMIN')")
     public List<ReviewModeration.ReviewView> listForModeration(@RequestParam UUID courseId) {
