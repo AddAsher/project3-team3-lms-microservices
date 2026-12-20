@@ -11,7 +11,7 @@
  *   markLessonComplete  PUT /lessons/{lessonId}/progress  { status: 'COMPLETED' }
  *   markLessonStarted   PUT /lessons/{lessonId}/progress  { status: 'IN_PROGRESS' }
  *   saveCourseContent   POST new modules/lessons, PUT their order, then GET the saved outline
- *   getLearnerCourses   GET /content/my-courses + GET /courses/{id} (M2, the title)
+ *   getLearnerCourses   GET /content/my-courses (archived left out) + GET /courses/{id} (M2, the title)
  *   getTrainerCourses   GET /courses/manage (M2, every page)
  */
 import type { CourseModule } from '../types/content';

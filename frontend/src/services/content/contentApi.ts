@@ -124,11 +124,12 @@ const getMyCourses = async (): Promise<LearnerCourseResponse[]> =>
   (await apiClient.get<LearnerCourseResponse[]>('/content/my-courses')).data;
 
 /*
- * The learner's courses, each with its title (M2) and percentage (M3). The title falls back to
- * "Untitled course" when course-service won't show the course (for example, it was archived).
+ * The learner's courses, each with its title (M2) and percentage (M3). Archived courses are left
+ * out: course-service no longer shows them to a learner. The title falls back to "Untitled course"
+ * if course-service won't show a course for another reason.
  */
 const getLearnerCourses = async (): Promise<LearnerCourse[]> => {
-  const courses = await getMyCourses();
+  const courses = (await getMyCourses()).filter(({ courseStatus }) => courseStatus !== 'ARCHIVED');
   return Promise.all(
     courses.map(async ({ courseId, percentComplete }) => ({
       courseId,
