@@ -15,6 +15,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -79,6 +80,19 @@ public class AssessmentController {
         return assessments.publish(id, caller);
     }
 
+    @PatchMapping("/assessments/{id}/archive")
+    @PreAuthorize("hasAnyRole('TRAINER','ADMIN')")
+    public AssessmentResponse archive(@PathVariable UUID id, JwtAuthenticationToken caller) {
+        return assessments.archive(id, caller);
+    }
+
+    @DeleteMapping("/assessments/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("hasAnyRole('TRAINER','ADMIN')")
+    public void deleteDraft(@PathVariable UUID id, JwtAuthenticationToken caller) {
+        assessments.deleteDraft(id, caller);
+    }
+
     @PostMapping("/assessments/{id}/attempts")
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasRole('LEARNER')")
@@ -91,5 +105,11 @@ public class AssessmentController {
     @PreAuthorize("hasRole('LEARNER')")
     public List<AttemptResponse> attempts(@PathVariable UUID id, JwtAuthenticationToken caller) {
         return assessments.attempts(id, caller);
+    }
+
+    @GetMapping("/assessments/{id}/results")
+    @PreAuthorize("hasAnyRole('TRAINER','ADMIN')")
+    public List<AttemptResponse> trainerResults(@PathVariable UUID id, JwtAuthenticationToken caller) {
+        return assessments.trainerResults(id, caller);
     }
 }

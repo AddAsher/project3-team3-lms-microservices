@@ -6,6 +6,7 @@ import {
   type AssessmentPaper,
   type AttemptResult,
   type AssessmentSummary,
+  type EntityId,
 } from '../../services/assignmentService';
 
 const options = ['A', 'B', 'C', 'D'] as const;
@@ -14,7 +15,7 @@ export function CourseAssessments({
   courseId,
   learnerId,
 }: {
-  courseId: number;
+  courseId: EntityId;
   learnerId: string;
 }) {
   const [assessments, setAssessments] = useState<AssessmentSummary[]>();
@@ -38,7 +39,7 @@ export function CourseAssessments({
     };
   }, [courseId]);
 
-  async function openAssessment(id: number) {
+  async function openAssessment(id: EntityId) {
     setBusy(true);
     setError('');
     try {

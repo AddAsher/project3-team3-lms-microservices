@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -30,6 +32,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
 import org.springframework.beans.factory.annotation.Autowired;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -134,6 +137,33 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void learnerCanWithdrawConfirmedEnrolmentAndRequestAgain() throws Exception {
+        UUID learner = UUID.randomUUID();
+        UUID course = UUID.randomUUID();
+        String pending = mockMvc.perform(post("/api/v1/courses/{courseId}/enrolments", course)
+                        .with(jwtForLearner(learner)))
+                .andExpect(status().isAccepted())
+                .andReturn().getResponse().getContentAsString();
+        UUID enrolmentId = UUID.fromString(json.readTree(pending).path("id").asString());
+        mockMvc.perform(delete("/api/v1/enrolments/{id}", enrolmentId)
+                        .with(jwtForLearner(learner)))
+                .andExpect(status().isConflict());
+        enrolments.confirm(enrolmentId);
+
+        mockMvc.perform(delete("/api/v1/enrolments/{id}", enrolmentId)
+                        .with(jwtForLearner(learner)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("WITHDRAWN"));
+        mockMvc.perform(delete("/api/v1/enrolments/{id}", enrolmentId)
+                        .with(jwtForLearner(UUID.randomUUID())))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/v1/courses/{courseId}/enrolments", course)
+                        .with(jwtForLearner(learner)))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.status").value("PENDING"));
+    }
+
+    @Test
     void enrolmentSagaConfirmsRejectsAndPreventsDuplicates() {
         UUID learner = UUID.randomUUID();
         UUID course = UUID.randomUUID();
@@ -227,7 +257,7 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
                 "Which answer is correct?",
                 List.of("A", "B", "C", "D"),
                 List.of(1),
-                "SINGLE_CHOICE"), author);
+                "SINGLE_CHOICE", 5), author);
         assertThat(manual.status()).isEqualTo("APPROVED");
         assertThat(assessments.questions(assessment.id(), author)).hasSize(1);
         JwtAuthenticationToken learnerJwt = jwt(learner, "ROLE_LEARNER");
@@ -265,7 +295,8 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
                 new AttemptRequest(List.of(new AttemptRequest.AnswerRequest(manual.id(), List.of(1)))),
                 jwt(learner, "ROLE_LEARNER"));
         assertThat(attempt.passed()).isTrue();
-        assertThat(attempt.score()).isEqualTo(1);
+        assertThat(attempt.score()).isEqualTo(5);
+        assertThat(attempt.maximumScore()).isEqualTo(5);
         assertThat(jdbc.queryForObject(
                 "SELECT enrolment_id FROM assessment_attempts WHERE id = ?", UUID.class, attempt.id()))
                 .isEqualTo(enrolment.id());
@@ -276,6 +307,119 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
                 new AttemptRequest(List.of(new AttemptRequest.AnswerRequest(manual.id(), List.of(1)))),
                 jwt(learner, "ROLE_LEARNER")))
                 .isInstanceOf(ConflictException.class);
+    }
+
+    @Test
+    void trainerAssessmentActionsUsePersistentQuestionBankResultsAndArchiveEndpoints() throws Exception {
+        UUID trainer = UUID.randomUUID();
+        UUID learner = UUID.randomUUID();
+        UUID course = UUID.randomUUID();
+        JwtAuthenticationToken admin = jwt(trainer, "ROLE_ADMIN");
+        assertThatThrownBy(() -> assessments.createQuestionBank(course, null, admin))
+                .isInstanceOf(BadRequestException.class);
+        assertThatThrownBy(() -> assessments.createQuestionBank(course, List.of(), admin))
+                .isInstanceOf(BadRequestException.class);
+
+        String bankResponse = mockMvc.perform(post("/api/v1/courses/{courseId}/question-bank/batch", course)
+                        .with(jwtForAdmin(trainer))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                [{"prompt":"Which option is correct?","options":["A","B","C","D"],
+                                  "correctAnswers":[0],"type":"SINGLE_CHOICE","points":3}]
+                                """))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID questionId = UUID.fromString(json.readTree(bankResponse).get(0).path("id").asString());
+        mockMvc.perform(post("/api/v1/courses/{courseId}/question-bank", course)
+                        .with(jwtForAdmin(trainer))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"prompt":"Unused question","options":["A","B","C","D"],
+                                 "correctAnswers":[0],"points":2}
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.type").value("SINGLE_CHOICE"))
+                .andExpect(jsonPath("$.points").value(2));
+        String bankItems = mockMvc.perform(get("/api/v1/courses/{courseId}/question-bank", course)
+                        .with(jwtForAdmin(trainer)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        UUID unusedQuestionId = UUID.fromString(json.readTree(bankItems).get(1).path("id").asString());
+        mockMvc.perform(delete("/api/v1/question-bank/{questionId}", unusedQuestionId)
+                        .with(jwtForAdmin(trainer)))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(post("/api/v1/courses/{courseId}/question-bank/batch", course)
+                        .with(jwtForAdmin(trainer))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("[]"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(delete("/api/v1/question-bank/{questionId}", UUID.randomUUID())
+                        .with(jwtForAdmin(trainer)))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(get("/api/v1/courses/{courseId}/question-bank", course)
+                        .with(jwtForAdmin(trainer)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].prompt").value("Which option is correct?"));
+
+        String draftResponse = mockMvc.perform(post("/api/v1/courses/{courseId}/assessments", course)
+                        .with(jwtForAdmin(trainer))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title":"Question bank draft","attemptLimit":1,"questionIds":["%s"]}
+                                """.formatted(questionId)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID draftId = UUID.fromString(json.readTree(draftResponse).path("id").asString());
+        mockMvc.perform(delete("/api/v1/question-bank/{questionId}", questionId)
+                        .with(jwtForAdmin(trainer)))
+                .andExpect(status().isConflict());
+        mockMvc.perform(delete("/api/v1/assessments/{id}", draftId).with(jwtForAdmin(trainer)))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/v1/courses/{courseId}/question-bank", course)
+                        .with(jwtForAdmin(trainer)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(questionId.toString()));
+
+        String assessmentResponse = mockMvc.perform(post("/api/v1/courses/{courseId}/assessments", course)
+                        .with(jwtForAdmin(trainer))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"title":"Published quiz","attemptLimit":2,"questionIds":["%s"]}
+                                """.formatted(questionId)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID assessmentId = UUID.fromString(json.readTree(assessmentResponse).path("id").asString());
+        EnrolmentResponse enrolment = enrolments.request(course, jwt(learner, "ROLE_LEARNER"));
+        enrolments.confirm(enrolment.id());
+
+        mockMvc.perform(patch("/api/v1/assessments/{id}/publish", assessmentId)
+                        .with(jwtForAdmin(trainer)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PUBLISHED"));
+        mockMvc.perform(post("/api/v1/assessments/{id}/attempts", assessmentId)
+                        .with(jwtForLearner(learner))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"answers":[{"questionId":"%s","selectedOptions":[0]}]}
+                                """.formatted(questionId)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.score").value(3));
+        mockMvc.perform(get("/api/v1/assessments/{id}/results", assessmentId)
+                        .with(jwtForAdmin(trainer)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].learnerId").value(learner.toString()))
+                .andExpect(jsonPath("$[0].score").value(3));
+        mockMvc.perform(patch("/api/v1/assessments/{id}/archive", assessmentId)
+                        .with(jwtForAdmin(trainer)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ARCHIVED"));
+        mockMvc.perform(patch("/api/v1/assessments/{id}/archive", assessmentId)
+                        .with(jwtForAdmin(trainer)))
+                .andExpect(status().isConflict());
+        mockMvc.perform(delete("/api/v1/assessments/{id}", assessmentId)
+                        .with(jwtForAdmin(trainer)))
+                .andExpect(status().isConflict());
     }
 
     @Test
@@ -357,10 +501,10 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
         UUID availableQuestion = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO questions
-                (id, assessment_id, position, prompt, type, options, correct_answers, source, status)
-                VALUES (?, NULL, 1, 'Available', 'SINGLE_CHOICE', '["A","B","C","D"]'::jsonb,
+                (id, course_id, assessment_id, position, prompt, type, options, correct_answers, source, status)
+                VALUES (?, ?, NULL, 1, 'Available', 'SINGLE_CHOICE', '["A","B","C","D"]'::jsonb,
                         '[0]'::jsonb, 'AI_DRAFT', 'DRAFT')
-                """, availableQuestion);
+                """, availableQuestion, course);
         AssessmentResponse selected = assessments.create(course,
                 new AssessmentRequest("Selection", 75, 1, List.of(availableQuestion)),
                 author);
@@ -376,10 +520,10 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
         UUID draftQuestion = UUID.randomUUID();
         jdbc.update("""
                 INSERT INTO questions
-                (id, assessment_id, position, prompt, type, options, correct_answers, source, status)
-                VALUES (?, ?, 1, 'Draft', 'SINGLE_CHOICE', '["A","B","C","D"]'::jsonb,
+                (id, course_id, assessment_id, position, prompt, type, options, correct_answers, source, status)
+                VALUES (?, ?, ?, 1, 'Draft', 'SINGLE_CHOICE', '["A","B","C","D"]'::jsonb,
                         '[0]'::jsonb, 'AI_DRAFT', 'DRAFT')
-                """, draftQuestion, assessmentId);
+                """, draftQuestion, course, assessmentId);
         assertThat(assessments.approveQuestion(assessmentId, draftQuestion, author).status())
                 .isEqualTo("APPROVED");
         assertThatThrownBy(() -> assessments.approveQuestion(assessmentId, UUID.randomUUID(), author))
@@ -405,7 +549,8 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
                 new QuestionRequest("Q", List.of("A"), List.of(1), "SINGLE_CHOICE"),
                 new QuestionRequest("Q", List.of("A", "B"), List.of(0, 0), "MULTI_CHOICE"),
                 new QuestionRequest("Q", List.of("A", "B"), List.of(0, 1), "SINGLE_CHOICE"),
-                new QuestionRequest("Q", List.of("A", "B", "C"), List.of(0), "TRUE_FALSE"));
+                new QuestionRequest("Q", List.of("A", "B", "C"), List.of(0), "TRUE_FALSE"),
+                new QuestionRequest("Q", List.of("True", "False"), List.of(0, 1), "TRUE_FALSE"));
         for (QuestionRequest request : invalid) {
             assertThatThrownBy(() -> assessments.addQuestion(assessment.id(), request, author))
                     .isInstanceOf(BadRequestException.class);
@@ -597,6 +742,13 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
         return org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt()
                 .jwt(token -> token.subject(subject.toString())
                         .claim(SecurityConfig.ROLES_CLAIM, List.of("LEARNER")))
+                .authorities(SecurityConfig.rolesAuthoritiesConverter());
+    }
+
+    private static RequestPostProcessor jwtForAdmin(UUID subject) {
+        return org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt()
+                .jwt(token -> token.subject(subject.toString())
+                        .claim(SecurityConfig.ROLES_CLAIM, List.of("ADMIN")))
                 .authorities(SecurityConfig.rolesAuthoritiesConverter());
     }
 }

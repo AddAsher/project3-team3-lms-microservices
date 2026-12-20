@@ -9,22 +9,23 @@ import type {
   AssessmentSummary,
   AttemptAnswer,
   AttemptResult,
+  EntityId,
   NewQuestion,
   Question,
 } from '../../services/assignmentService';
 import { enrollmentService } from '../../services/enrollmentService';
 import { liveCourseService } from '../../services/liveCourseService';
-import { MOCK_COURSE } from '../../services/env';
+import { MOCK_COURSE, MOCK_ENROLMENT } from '../../services/env';
 import { mockCourses } from '../../mocks/mockCourses';
 import './AssignmentsPage.css';
 
-type CourseChoice = { id: number; title: string };
+type CourseChoice = { id: EntityId; title: string };
 type LearnerAssessment = AssessmentSummary & {
   courseTitle: string;
   attempts: AttemptResult[];
 };
 type LearnerCourse = {
-  id: number;
+  id: EntityId;
   title: string;
   assessments: LearnerAssessment[];
 };
@@ -102,9 +103,9 @@ export default function AssignmentsPage() {
 
 function LearnerAssessments({ learnerId }: { learnerId: string }) {
   const [courses, setCourses] = useState<LearnerCourse[]>([]);
-  const [selectedCourseId, setSelectedCourseId] = useState<number | null>(null);
+  const [selectedCourseId, setSelectedCourseId] = useState<EntityId | null>(null);
   const [assessmentView, setAssessmentView] = useState<AssessmentView | null>(null);
-  const [answers, setAnswers] = useState<Record<number, AnswerOption>>({});
+  const [answers, setAnswers] = useState<Record<string, AnswerOption>>({});
   const [result, setResult] = useState<AttemptResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -116,15 +117,27 @@ function LearnerAssessments({ learnerId }: { learnerId: string }) {
       try {
         const [enrollments, catalogue] = await Promise.all([
           enrollmentService.listMyEnrollments(learnerId),
-          MOCK_COURSE ? Promise.resolve(mockCourses) : liveCourseService.catalogue(),
+          MOCK_ENROLMENT
+            ? MOCK_COURSE
+              ? Promise.resolve(mockCourses)
+              : liveCourseService.catalogue()
+            : Promise.resolve([]),
         ]);
         const coursesById = new Map(catalogue.map((course) => [course.id, course]));
-        const activeEnrollments = enrollments.filter((item) => item.status === 'ENROLLED');
+        const activeEnrollments = enrollments.filter((item) =>
+          MOCK_ENROLMENT
+            ? item.status === 'ENROLLED'
+            : ['ENROLLED', 'CONFIRMED'].includes(item.status),
+        );
         const courseAssessments = await Promise.all(
           activeEnrollments.map(async (enrollment) => {
-            const course = coursesById.get(enrollment.courseId);
+            const course = MOCK_ENROLMENT
+              ? coursesById.get(Number(enrollment.courseId))
+              : await enrollmentService
+                  .getCourseSummary(String(enrollment.courseId))
+                  .catch(() => undefined);
             if (!course) return null;
-            const available = await assignmentService.listAssessments(enrollment.courseId);
+            const available = await assignmentService.listAssessments(enrollment.courseId, course.title);
             const courseAssessmentsForLearner = await Promise.all(
               available.map(async (assessment) => ({
                 ...assessment,
@@ -158,7 +171,7 @@ function LearnerAssessments({ learnerId }: { learnerId: string }) {
     };
   }, [learnerId]);
 
-  async function openAssessment(assessmentId: number, mode: AssessmentView['mode']) {
+  async function openAssessment(assessmentId: EntityId, mode: AssessmentView['mode']) {
     setError('');
     setResult(null);
     setAnswers({});
@@ -286,10 +299,14 @@ function LearnerAssessments({ learnerId }: { learnerId: string }) {
                             Your answer: {answer.selectedOption} —{' '}
                             {optionText(question, answer.selectedOption)}
                           </p>
-                          <p>
-                            Correct answer: {answer.correctOption} —{' '}
-                            {optionText(question, answer.correctOption)}
-                          </p>
+                          {answer.correctOption ? (
+                            <p>
+                              Correct answer: {answer.correctOption} —{' '}
+                              {optionText(question, answer.correctOption)}
+                            </p>
+                          ) : (
+                            <p>Correct answer information is unavailable for this attempt.</p>
+                          )}
                         </li>
                       );
                     })}
@@ -441,17 +458,17 @@ function LearnerAssessments({ learnerId }: { learnerId: string }) {
 
 function TrainerAssessments() {
   const [courses, setCourses] = useState<CourseChoice[]>([]);
-  const [courseId, setCourseId] = useState<number | null>(null);
+  const [courseId, setCourseId] = useState<EntityId | null>(null);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [assessments, setAssessments] = useState<AssessmentSummary[]>([]);
   const [results, setResults] = useState<
     Awaited<ReturnType<typeof assignmentService.listTrainerResults>>
   >([]);
-  const [selectedAssessmentId, setSelectedAssessmentId] = useState<number | null>(null);
+  const [selectedAssessmentId, setSelectedAssessmentId] = useState<EntityId | null>(null);
   const [title, setTitle] = useState('');
   const [attemptLimit, setAttemptLimit] = useState(1);
   const [questionForms, setQuestionForms] = useState<NewQuestion[]>([emptyQuestion()]);
-  const [selectedQuestionIds, setSelectedQuestionIds] = useState<number[]>([]);
+  const [selectedQuestionIds, setSelectedQuestionIds] = useState<EntityId[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -542,7 +559,7 @@ function TrainerAssessments() {
     }
   }
 
-  async function showResults(assessmentId: number) {
+  async function showResults(assessmentId: EntityId) {
     setSelectedAssessmentId(assessmentId);
     try {
       setResults(await assignmentService.listTrainerResults(assessmentId));
@@ -552,10 +569,12 @@ function TrainerAssessments() {
     }
   }
 
-  async function deleteQuestion(questionId: number) {
+  async function deleteQuestion(questionId: EntityId) {
     try {
       await assignmentService.deleteQuestion(questionId);
-      setSelectedQuestionIds((current) => current.filter((id) => id !== questionId));
+      setSelectedQuestionIds((current) =>
+        current.filter((id) => String(id) !== String(questionId)),
+      );
       setMessage('Question deleted from the course bank.');
       setError('');
     } catch (deleteError) {
@@ -565,7 +584,7 @@ function TrainerAssessments() {
     }
   }
 
-  async function deleteDraft(assessmentId: number) {
+  async function deleteDraft(assessmentId: EntityId) {
     try {
       await assignmentService.deleteDraft(assessmentId);
       setAssessments((current) => current.filter((assessment) => assessment.id !== assessmentId));
@@ -580,7 +599,7 @@ function TrainerAssessments() {
     }
   }
 
-  async function changeStatus(assessmentId: number, status: 'publish' | 'archive') {
+  async function changeStatus(assessmentId: EntityId, status: 'publish' | 'archive') {
     try {
       const updatedAssessment =
         status === 'publish'
@@ -638,7 +657,7 @@ function TrainerAssessments() {
             id="assessment-course"
             value={courseId ?? ''}
             onChange={(event) => {
-              setCourseId(Number(event.target.value));
+              setCourseId(event.target.value);
               setSelectedAssessmentId(null);
               setResults([]);
             }}

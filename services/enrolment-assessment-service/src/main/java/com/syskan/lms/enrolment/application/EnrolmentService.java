@@ -107,6 +107,23 @@ public class EnrolmentService {
         }
     }
 
+    @Transactional
+    public EnrolmentResponse withdraw(UUID enrolmentId, JwtAuthenticationToken caller) {
+        UUID learnerId = subject(caller);
+        EnrolmentResponse current = getOwned(enrolmentId, learnerId, false);
+        if (!"CONFIRMED".equals(current.status())) {
+            throw new ConflictException("Only a confirmed enrolment can be withdrawn");
+        }
+        int updated = jdbc.update("""
+                UPDATE enrolments SET status = 'WITHDRAWN', decided_at = now(), version = version + 1
+                WHERE id = ? AND learner_id = ? AND status = 'CONFIRMED'
+                """, enrolmentId, learnerId);
+        if (updated == 0) throw new ConflictException("The enrolment is no longer active");
+        AUDIT.info("enrolment_withdrawn enrolmentId={} learnerId={} courseId={}",
+                enrolmentId, learnerId, current.courseId());
+        return getOwned(enrolmentId, learnerId, false);
+    }
+
     private EnrolmentResponse getOwned(UUID enrolmentId, UUID learnerId, boolean admin) {
         try {
             EnrolmentResponse response = jdbc.queryForObject("""

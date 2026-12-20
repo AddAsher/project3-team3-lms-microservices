@@ -16,8 +16,7 @@ import { findResumeLesson } from '../../utils/findResumeLesson';
 import { CourseOutline } from '../../components/organisms/CourseOutline/CourseOutline';
 import { LessonViewer } from '../../components/organisms/LessonViewer/LessonViewer';
 import { EnrolmentRequired } from '../../components/molecules/EnrolmentRequired/EnrolmentRequired';
-import { MOCK_CONTENT, MOCK_ENROLMENT } from '../../services/env';
-import { CourseAssessments } from './CourseAssessments';
+import { MOCK_CONTENT } from '../../services/env';
 import '../course/courseLayout.css';
 
 // The learner's course screen (/courses/:courseId/learn): the outline on one side, the chosen lesson on the other.
@@ -173,9 +172,6 @@ function CourseLearning({ courseId }: { courseId: number }) {
           </Card>
         )}
       </div>
-      {!MOCK_ENROLMENT && (
-        <CourseAssessments key={courseId} courseId={courseId} learnerId={learnerId} />
-      )}
     </div>
   );
 }

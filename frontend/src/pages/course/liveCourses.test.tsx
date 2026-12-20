@@ -240,10 +240,10 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-test('learner enrolls from the catalogue details and can complete a lesson and an assessment', async () => {
+test('learner enrolls, completes a lesson, and takes the assessment from Assessments', async () => {
   signIn('LEARNER', '00000000-0000-4000-8000-000000000008');
   stored = { ...course, status: 'PUBLISHED' };
-  open('/courses/42');
+  const page = open('/courses/42');
 
   expect(await screen.findByText('Enrol in this course to see its lessons.')).toBeVisible();
   await userEvent.click(await screen.findByRole('button', { name: 'Enroll in course' }));
@@ -255,10 +255,14 @@ test('learner enrolls from the catalogue details and can complete a lesson and a
   expect(await screen.findByRole('heading', { name: 'First lesson' })).toBeVisible();
   await userEvent.click(screen.getByRole('button', { name: 'Mark as complete' }));
   expect(await screen.findByText('✓ Completed')).toBeVisible();
-  await userEvent.click(screen.getByRole('button', { name: 'Open assessment: Java basics quiz' }));
+  expect(screen.queryByText('Course Assessments')).not.toBeInTheDocument();
+  page.unmount();
+
+  open('/assignments');
+  await userEvent.click(await screen.findByRole('button', { name: 'Start assessment' }));
   await userEvent.click(await screen.findByRole('radio', { name: 'A language' }));
-  await userEvent.click(screen.getByRole('button', { name: 'Submit Assessment' }));
-  expect(await screen.findByText('Score: 1 / 1')).toBeVisible();
+  await userEvent.click(screen.getByRole('button', { name: 'Submit assessment' }));
+  expect(await screen.findByText(/Score: 1 \/ 1 points/)).toBeVisible();
 });
 
 test('learner can unenroll and is then blocked from the live learning page', async () => {

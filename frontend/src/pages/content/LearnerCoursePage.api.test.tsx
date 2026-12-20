@@ -1,5 +1,4 @@
-// LearnerCoursePage against the real backend (MOCK_CONTENT=false): the "Back to course details" links
-// and the assessments section only appear there. Also covers leaving the page while it is loading.
+// LearnerCoursePage against the real backend (MOCK_CONTENT=false). Also covers leaving the page while it is loading.
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { LearnerCoursePage } from './LearnerCoursePage';
@@ -22,12 +21,6 @@ jest.mock('../../services/env', () => ({
 // learner1 (id 8) is logged in.
 jest.mock('../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 8 } }) }));
 
-// The assessments section belongs to M4; here we only check that the page shows it.
-jest.mock('./CourseAssessments', () => ({
-  CourseAssessments: ({ courseId }: { courseId: number }) => (
-    <p>Assessments for course {courseId}</p>
-  ),
-}));
 
 const renderPage = () =>
   render(
@@ -59,14 +52,14 @@ describe('LearnerCoursePage with the real backend', () => {
 
   afterEach(() => jest.restoreAllMocks());
 
-  test('shows a link back to the course details and the course assessments', async () => {
+  test('shows a link back to the course details without an assessment section', async () => {
     renderPage();
     expect(await screen.findByRole('heading', { name: 'Loops' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Back to course details' })).toHaveAttribute(
       'href',
       '/courses/1',
     );
-    expect(screen.getByText('Assessments for course 1')).toBeInTheDocument();
+    expect(screen.queryByText(/Assessments for course/)).not.toBeInTheDocument();
   });
 
   test('links a learner who is not enrolled back to the course details', async () => {
