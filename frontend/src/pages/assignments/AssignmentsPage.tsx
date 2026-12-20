@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { userHasRole } from '../../auth/roles';
 import type { FormEvent } from 'react';
-import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { assignmentService } from '../../services/assignmentService';
 import type {
@@ -19,6 +18,7 @@ import { liveCourseService } from '../../services/liveCourseService';
 import { MOCK_COURSE, MOCK_ENROLMENT } from '../../services/env';
 import { mockCourses } from '../../mocks/mockCourses';
 import './AssignmentsPage.css';
+import LearnerAssessmentsApi from './LearnerAssessmentsApi';
 import TrainerAssessmentsApi from './TrainerAssessmentsApi';
 
 type CourseChoice = { id: number; title: string };
@@ -97,26 +97,16 @@ export default function AssignmentsPage() {
     return MOCK_ENROLMENT ? <TrainerAssessments /> : <TrainerAssessmentsApi />;
   }
   if (user && userHasRole(user, 'LEARNER')) {
-    return MOCK_ENROLMENT ? <LearnerAssessments learnerId={user.id} /> : <LearnerAssessmentsApi />;
+    return MOCK_ENROLMENT ? (
+      <LearnerAssessments learnerId={user.id} />
+    ) : (
+      <LearnerAssessmentsApi learnerId={user.id} />
+    );
   }
   return (
     <div className="assignments-page">
       <h1>Assessments</h1>
       <p>Assessment tools are available to learners and trainers.</p>
-    </div>
-  );
-}
-
-function LearnerAssessmentsApi() {
-  return (
-    <div className="assignments-page">
-      <h1>Assessments</h1>
-      <p>
-        Open a course you are enrolled in to view its assessments. Only confirmed enrolments can
-        submit an attempt.
-      </p>
-      <p>The backend does not yet provide a personal enrolment list for this page.</p>
-      <Link to="/courses">Browse courses</Link>
     </div>
   );
 }

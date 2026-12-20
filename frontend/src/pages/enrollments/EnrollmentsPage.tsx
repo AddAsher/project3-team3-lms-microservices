@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { getPublishedCourseById } from '../../services/courseCatalogue';
+import { getPublishedCourseById, getPublishedCourses } from '../../services/courseCatalogue';
 import { enrollmentService } from '../../services/enrollmentService';
 import { MOCK_ENROLMENT } from '../../services/env';
 import type { Course } from '../../mocks/mockCourses';
 import type { Enrollment } from '../../types/enrollment';
 import './EnrollmentsPage.css';
 
-type EnrolledCourse = Enrollment & { course: Course | null };
+type CourseForEnrollment = Omit<Course, 'id'> & { id: number | string; routeId?: number };
+type EnrolledCourse = Enrollment & { course: CourseForEnrollment | null };
 
 export default function EnrollmentsPage() {
   const { user } = useAuth();
@@ -37,10 +38,28 @@ export default function EnrollmentsPage() {
         Promise.all(
           enrollments.map(async (enrollment) => {
             try {
-              const course =
-                typeof enrollment.courseId === 'number'
-                  ? (getPublishedCourseById(enrollment.courseId) ?? null)
-                  : null;
+              let course: CourseForEnrollment | null = null;
+              if (typeof enrollment.courseId === 'number') {
+                const catalogueCourse = getPublishedCourseById(enrollment.courseId);
+                course = catalogueCourse ? { ...catalogueCourse, routeId: catalogueCourse.id } : null;
+              } else if (!MOCK_ENROLMENT) {
+                const backendCourse = await enrollmentService.getCourseSummary(enrollment.courseId);
+                const catalogueCourse = getPublishedCourses().find(
+                  (item) => item.title.trim().toLowerCase() === backendCourse.title.trim().toLowerCase(),
+                );
+                course = {
+                  id: backendCourse.id,
+                  routeId: catalogueCourse?.id,
+                  title: backendCourse.title,
+                  category: catalogueCourse?.category ?? 'Course',
+                  trainer: catalogueCourse?.trainer ?? 'Not available',
+                  summary: catalogueCourse?.summary ?? backendCourse.description ?? '',
+                  description: catalogueCourse?.description ?? backendCourse.description ?? '',
+                  objectives: catalogueCourse?.objectives ?? '',
+                  prerequisites: catalogueCourse?.prerequisites ?? '',
+                  status: backendCourse.status ?? 'PUBLISHED',
+                };
+              }
               return { ...enrollment, course };
             } catch {
               return { ...enrollment, course: null };
@@ -100,12 +119,6 @@ export default function EnrollmentsPage() {
       <header className="enrollments-header">
         <h1>My enrollments</h1>
         <p>Open an enrolled course to continue learning.</p>
-        {!MOCK_ENROLMENT && (
-          <p role="note">
-            The backend does not yet provide a personal enrolment list or unenrolment action; this
-            view currently shows local demo entries.
-          </p>
-        )}
       </header>
 
       <section className="enrollments-overview" aria-label="Enrollment overview">
@@ -192,10 +205,13 @@ export default function EnrollmentsPage() {
                 {course && <p className="enrollment-summary">{course.summary}</p>}
                 {(course || status === 'ENROLLED') && (
                   <div className="enrollment-card-actions">
-                    {course && ['ENROLLED', 'CONFIRMED', 'COMPLETED'].includes(status) && (
+                    {course &&
+                      course.routeId !== undefined &&
+                      ['ENROLLED', 'CONFIRMED', 'COMPLETED'].includes(status) && (
                       <Link
                         className="enrollment-action"
-                        to={`/courses/${course.id}/learn`}
+                        to={`/courses/${course.routeId}/learn`}
+                        state={{ courseTitle: course.title }}
                         aria-label={`Access ${course.title}`}
                       >
                         Access course

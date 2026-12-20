@@ -1,6 +1,7 @@
 import { getPublishedCourseById } from './courseCatalogue';
 import { apiClient } from '../api/client';
 import { toApiError } from '../api/errors';
+import { getBackendCourseSummary, resolveBackendCourseId } from './courseIdResolver';
 import { MOCK_ENROLMENT } from './env';
 import type { components } from '../api/types/enrolment-assessment-service';
 import type { Enrollment } from '../types/enrollment';
@@ -148,21 +149,30 @@ async function pollPendingEnrolment(
 
 export const enrollmentService = {
   async listMyEnrollments(learnerId: string): Promise<Enrollment[]> {
-    // The backend has no list endpoint yet; this screen intentionally remains on local demo data.
+    if (!MOCK_ENROLMENT) {
+      const { data } = await apiClient.get<ApiEnrolment[]>('/enrolments/me');
+      return data.map(fromApiEnrolment);
+    }
     return readMockEnrollments().filter((enrollment) => enrollment.learnerId === learnerId);
+  },
+
+  async getCourseSummary(courseId: string) {
+    return getBackendCourseSummary(courseId);
   },
 
   async getCurrentEnrollment(
     courseId: number | string,
     learnerId: string,
+    courseTitle?: string,
   ): Promise<Enrollment | undefined> {
     if (MOCK_ENROLMENT) {
       const enrollments = await this.listMyEnrollments(learnerId);
       return enrollments.find((enrollment) => String(enrollment.courseId) === String(courseId));
     }
     try {
+      const backendCourseId = await resolveBackendCourseId(courseId, courseTitle);
       const { data } = await apiClient.get<ApiEnrolment>(
-        `/courses/${encodeURIComponent(String(courseId))}/enrolments/me`,
+        `/courses/${encodeURIComponent(backendCourseId)}/enrolments/me`,
       );
       return fromApiEnrolment(data);
     } catch (error) {
@@ -175,10 +185,12 @@ export const enrollmentService = {
     courseId: number | string,
     learnerId: string,
     onStatus?: (enrollment: Enrollment) => void,
+    courseTitle?: string,
   ): Promise<Enrollment> {
     if (!MOCK_ENROLMENT) {
+      const backendCourseId = await resolveBackendCourseId(courseId, courseTitle);
       const { data } = await apiClient.post<ApiEnrolment>(
-        `/courses/${encodeURIComponent(String(courseId))}/enrolments`,
+        `/courses/${encodeURIComponent(backendCourseId)}/enrolments`,
       );
       const enrollment = fromApiEnrolment(data);
       onStatus?.(enrollment);
@@ -191,8 +203,9 @@ export const enrollmentService = {
     courseId: number | string,
     learnerId: string,
     onStatus?: (enrollment: Enrollment) => void,
+    courseTitle?: string,
   ): Promise<Enrollment | undefined> {
-    const enrollment = await this.getCurrentEnrollment(courseId, learnerId);
+    const enrollment = await this.getCurrentEnrollment(courseId, learnerId, courseTitle);
     if (!enrollment) return undefined;
     onStatus?.(enrollment);
     return MOCK_ENROLMENT ? enrollment : pollPendingEnrolment(enrollment, onStatus);

@@ -8,6 +8,7 @@ import com.syskan.lms.enrolment.common.NotFoundException;
 import java.time.Duration;
 import java.time.Instant;
 import java.sql.Timestamp;
+import java.util.List;
 import java.util.UUID;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
@@ -69,6 +70,25 @@ public class EnrolmentService {
         UUID learnerId = subject(caller);
         boolean admin = caller.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
         return getOwned(enrolmentId, learnerId, admin);
+    }
+
+    @Transactional(readOnly = true)
+    public List<EnrolmentResponse> listMine(JwtAuthenticationToken caller) {
+        UUID learnerId = subject(caller);
+        return jdbc.query("""
+                SELECT id, learner_id, course_id, status, rejection_reason,
+                       requested_at, decided_at, completed_at
+                FROM enrolments WHERE learner_id = ? ORDER BY requested_at DESC
+                """, (row, index) -> new EnrolmentResponse(
+                        row.getObject("id", UUID.class),
+                        row.getObject("learner_id", UUID.class),
+                        row.getObject("course_id", UUID.class),
+                        row.getString("status"),
+                        row.getString("rejection_reason"),
+                        instant(row.getTimestamp("requested_at")),
+                        instant(row.getTimestamp("decided_at")),
+                        instant(row.getTimestamp("completed_at"))),
+                learnerId);
     }
 
     @Transactional(readOnly = true)

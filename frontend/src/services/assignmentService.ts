@@ -1,4 +1,5 @@
 import { apiClient } from '../api/client';
+import { resolveBackendCourseId } from './courseIdResolver';
 import { MOCK_ENROLMENT } from './env';
 import type { components } from '../api/types/enrolment-assessment-service';
 
@@ -282,10 +283,11 @@ export const assignmentService = {
     saveMockState(state);
   },
 
-  async listAssessments(courseId: ResourceId): Promise<AssessmentSummary[]> {
+  async listAssessments(courseId: ResourceId, courseTitle?: string): Promise<AssessmentSummary[]> {
     if (!MOCK_ENROLMENT) {
+      const backendCourseId = await resolveBackendCourseId(courseId, courseTitle);
       const { data } = await apiClient.get<ApiAssessment[]>(
-        `/courses/${encodeURIComponent(String(courseId))}/assessments`,
+        `/courses/${encodeURIComponent(backendCourseId)}/assessments`,
       );
       return data.map(mapApiAssessment);
     }
@@ -320,8 +322,9 @@ export const assignmentService = {
 
   async createAssessment(courseId: ResourceId, request: NewAssessment): Promise<AssessmentSummary> {
     if (!MOCK_ENROLMENT) {
+      const backendCourseId = await resolveBackendCourseId(courseId);
       const { data } = await apiClient.post<ApiAssessment>(
-        `/courses/${encodeURIComponent(String(courseId))}/assessments`,
+        `/courses/${encodeURIComponent(backendCourseId)}/assessments`,
         {
           title: request.title,
           attemptLimit: request.attemptLimit,

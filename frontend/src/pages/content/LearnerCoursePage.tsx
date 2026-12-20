@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { Alert, Card } from '../../components/atoms';
 import type { CourseModule, Lesson, LessonProgress } from '../../types/content';
@@ -23,12 +23,14 @@ import '../course/courseLayout.css';
 // The learner's course screen (/courses/:courseId/learn): the outline on one side, the chosen lesson on the other.
 export const LearnerCoursePage = () => {
   const assessmentCourseId = useParams().courseId ?? '';
+  const courseTitle = (useLocation().state as { courseTitle?: string } | null)?.courseTitle;
   const courseId = Number(assessmentCourseId);
   return (
     <CourseLearning
       key={assessmentCourseId}
       courseId={courseId}
       assessmentCourseId={assessmentCourseId}
+      courseTitle={courseTitle}
     />
   );
 };
@@ -36,9 +38,11 @@ export const LearnerCoursePage = () => {
 function CourseLearning({
   courseId,
   assessmentCourseId,
+  courseTitle,
 }: {
   courseId: number;
   assessmentCourseId: string;
+  courseTitle?: string;
 }) {
   const { user } = useAuth();
   const learnerId = user?.id ?? ''; // the logged-in learner (ProtectedRoute makes sure there is one)
@@ -139,7 +143,11 @@ function CourseLearning({
       <>
         <Alert variant="error">Could not load this course. Please try again.</Alert>
         {!MOCK_ENROLMENT && (
-          <CourseAssessments courseId={assessmentCourseId} learnerId={learnerId} />
+          <CourseAssessments
+            courseId={assessmentCourseId}
+            learnerId={learnerId}
+            courseTitle={courseTitle}
+          />
         )}
       </>
     );
@@ -198,6 +206,7 @@ function CourseLearning({
           key={assessmentCourseId}
           courseId={assessmentCourseId}
           learnerId={learnerId}
+          courseTitle={courseTitle}
         />
       )}
     </div>

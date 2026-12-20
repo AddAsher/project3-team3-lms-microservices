@@ -112,6 +112,28 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void learnerCanListOnlyTheirOwnEnrolments() throws Exception {
+        UUID learner = UUID.randomUUID();
+        UUID otherLearner = UUID.randomUUID();
+        EnrolmentResponse confirmed = enrolments.request(UUID.randomUUID(), jwt(learner, "ROLE_LEARNER"));
+        enrolments.confirm(confirmed.id());
+        EnrolmentResponse rejected = enrolments.request(UUID.randomUUID(), jwt(learner, "ROLE_LEARNER"));
+        enrolments.reject(rejected.id(), "COURSE_NOT_PUBLISHED");
+        EnrolmentResponse other = enrolments.request(UUID.randomUUID(), jwt(otherLearner, "ROLE_LEARNER"));
+
+        String response = mockMvc.perform(get("/api/v1/enrolments/me").with(jwtForLearner(learner)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        var rows = json.readTree(response);
+        assertThat(rows.size()).isEqualTo(2);
+        assertThat(rows.toString()).contains(confirmed.id().toString(), rejected.id().toString())
+                .doesNotContain(other.id().toString());
+
+        mockMvc.perform(get("/api/v1/enrolments/me").with(jwtWithRoles("TRAINER")))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void enrolmentSagaConfirmsRejectsAndPreventsDuplicates() {
         UUID learner = UUID.randomUUID();
         UUID course = UUID.randomUUID();

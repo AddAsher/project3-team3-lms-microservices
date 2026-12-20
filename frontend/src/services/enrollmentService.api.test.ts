@@ -101,12 +101,23 @@ describe('enrollmentService API mode', () => {
     expect(onStatus.mock.calls.map(([row]) => row.status)).toEqual(['PENDING', 'CONFIRMED']);
   });
 
-  test('keeps the aggregate enrolment list mock-only because the API has no list endpoint', async () => {
-    const get = jest.spyOn(apiClient, 'get').mockResolvedValue({ data: [] });
-    const list = await enrollmentService.listMyEnrollments('00000000-0000-4000-8000-000000000008');
+  test('loads the authenticated learner enrolment list from the API', async () => {
+    const get = jest.spyOn(apiClient, 'get').mockResolvedValue({
+      data: [
+        {
+          id: 'd8f81a38-6948-4cf5-b85f-188cb0b0c1a6',
+          learnerId: '00000000-0000-4000-8000-000000000008',
+          courseId: 'c8c0b21c-c7bc-4b67-8f5c-b93d432aef61',
+          status: 'CONFIRMED',
+          requestedAt: '2026-11-24T10:00:00.000Z',
+        },
+      ],
+    });
 
-    expect(list).toHaveLength(1);
-    expect(get).not.toHaveBeenCalled();
+    await expect(
+      enrollmentService.listMyEnrollments('00000000-0000-4000-8000-000000000008'),
+    ).resolves.toMatchObject([{ courseId: 'c8c0b21c-c7bc-4b67-8f5c-b93d432aef61', status: 'CONFIRMED' }]);
+    expect(get).toHaveBeenCalledWith('/enrolments/me');
   });
 
   test('loads the current learner enrolment for a course and treats 404 as no enrolment', async () => {
@@ -134,6 +145,36 @@ describe('enrollmentService API mode', () => {
       enrollmentService.getCurrentEnrollment(courseId, 'learner'),
     ).resolves.toBeUndefined();
     expect(get).toHaveBeenNthCalledWith(1, `/courses/${courseId}/enrolments/me`);
+    expect(get).toHaveBeenNthCalledWith(2, `/courses/${courseId}/enrolments/me`);
+  });
+
+  test('resolves a demo course ID to a backend UUID before loading enrolment status', async () => {
+    const courseId = 'c8c0b21c-c7bc-4b67-8f5c-b93d432aef61';
+    const get = jest
+      .spyOn(apiClient, 'get')
+      .mockResolvedValueOnce({
+        data: { content: [{ id: courseId, title: 'Java Fundamentals' }] },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          id: 'd8f81a38-6948-4cf5-b85f-188cb0b0c1a6',
+          learnerId: '00000000-0000-4000-8000-000000000008',
+          courseId,
+          status: 'CONFIRMED',
+          requestedAt: '2026-11-24T10:00:00.000Z',
+        },
+      });
+
+    await expect(
+      enrollmentService.getCurrentEnrollment(
+        1,
+        '00000000-0000-4000-8000-000000000008',
+        'Java Fundamentals',
+      ),
+    ).resolves.toMatchObject({ courseId, status: 'CONFIRMED' });
+    expect(get).toHaveBeenNthCalledWith(1, '/courses', {
+      params: { q: 'Java Fundamentals', page: 0, size: 100 },
+    });
     expect(get).toHaveBeenNthCalledWith(2, `/courses/${courseId}/enrolments/me`);
   });
 

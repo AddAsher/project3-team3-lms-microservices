@@ -2,6 +2,7 @@ package com.syskan.lms.enrolment.api;
 
 import com.syskan.lms.enrolment.application.EnrolmentService;
 import com.syskan.lms.enrolment.api.dto.EnrolmentResponse;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -33,6 +34,12 @@ public class EnrolmentController {
     @PreAuthorize("hasRole('LEARNER')")
     public EnrolmentResponse getForCourse(@PathVariable UUID courseId, JwtAuthenticationToken caller) {
         return enrolments.getForCourse(courseId, caller);
+    }
+
+    @GetMapping("/enrolments/me")
+    @PreAuthorize("hasRole('LEARNER')")
+    public List<EnrolmentResponse> listMine(JwtAuthenticationToken caller) {
+        return enrolments.listMine(caller);
     }
 
     @GetMapping("/enrolments/{id}")

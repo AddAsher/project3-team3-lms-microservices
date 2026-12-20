@@ -42,6 +42,7 @@ const course = {
   trainerName: 'Marcus Okafor',
   status: 'DRAFT',
 };
+const backendCourseId = 'c8c0b21c-c7bc-4b67-8f5c-b93d432aef61';
 const adapter = apiClient.defaults.adapter;
 let categories: string[];
 let stored: typeof course | undefined;
@@ -52,7 +53,7 @@ function currentApiEnrollment(row: Enrollment) {
   return {
     id: String(row.id),
     learnerId: row.learnerId,
-    courseId: '42',
+    courseId: backendCourseId,
     status: row.status === 'ENROLLED' ? 'CONFIRMED' : row.status,
     requestedAt: row.lastEnrolledAt ?? '2026-12-05T00:00:00Z',
   };
@@ -149,10 +150,27 @@ beforeEach(() => {
         data = stored;
         break;
       case 'get /courses':
-        data = stored?.status === 'PUBLISHED' ? [stored] : [];
+        data =
+          typeof config.params?.q === 'string'
+            ? stored?.status === 'PUBLISHED'
+              ? { content: [{ id: backendCourseId, title: stored.title }] }
+              : { content: [] }
+            : stored?.status === 'PUBLISHED'
+              ? [stored]
+              : [];
         break;
       case 'get /courses/42':
         data = stored;
+        break;
+      case `get /courses/${backendCourseId}`:
+        data = stored
+          ? {
+              id: backendCourseId,
+              title: stored.title,
+              description: stored.description,
+              status: stored.status,
+            }
+          : null;
         break;
       case 'get /enrollments':
         data = enrollment ? [enrollment, { ...enrollment, id: 24, courseId: 99 }] : [];
@@ -167,6 +185,31 @@ beforeEach(() => {
           );
         }
         data = currentApiEnrollment(enrollment);
+        break;
+      case `get /courses/${backendCourseId}/enrolments/me`:
+        if (!enrollment) {
+          throw createApiError(
+            404,
+            'NOT_FOUND',
+            'Enrolment not found',
+            `/courses/${backendCourseId}/enrolments/me`,
+          );
+        }
+        data = currentApiEnrollment(enrollment);
+        break;
+      case 'get /enrolments/me':
+        data = enrollment ? [currentApiEnrollment(enrollment)] : [];
+        break;
+      case `post /courses/${backendCourseId}/enrolments`:
+        enrollment = {
+          id: enrolmentId,
+          courseId: 42,
+          learnerId: '00000000-0000-4000-8000-000000000008',
+          lastEnrolledAt: '2026-12-05T00:00:00Z',
+          status: 'PENDING',
+        };
+        data = currentApiEnrollment(enrollment);
+        responseStatus = 202;
         break;
       case 'post /courses/42/enrolments':
         enrollment = {
@@ -218,11 +261,11 @@ beforeEach(() => {
           status: 'COMPLETED',
         };
         break;
-      case 'get /courses/42/assessments':
+      case `get /courses/${backendCourseId}/assessments`:
         data = [
           {
             id: 11,
-            courseId: '42',
+            courseId: backendCourseId,
             title: 'Java basics quiz',
             status: 'PUBLISHED',
             passMark: 75,
@@ -236,7 +279,7 @@ beforeEach(() => {
       case 'get /assessments/11':
         data = {
           id: 11,
-          courseId: '42',
+          courseId: backendCourseId,
           title: 'Java basics quiz',
           status: 'PUBLISHED',
           passMark: 75,
@@ -325,7 +368,7 @@ test('learner sees confirmed status but no unsupported unenrolment action', asyn
   expect(await screen.findByRole('heading', { name: 'First lesson' })).toBeVisible();
 });
 
-test('the enrollment page explains that the backend has no personal list endpoint', async () => {
+test('the enrollment page displays its authenticated backend enrollment', async () => {
   signIn('LEARNER', '00000000-0000-4000-8000-000000000008');
   stored = { ...course, status: 'PUBLISHED' };
   enrollment = {
@@ -336,13 +379,12 @@ test('the enrollment page explains that the backend has no personal list endpoin
     status: 'ENROLLED',
   };
   open('/enrollments');
-  expect(await screen.findByRole('note')).toHaveTextContent(
-    'does not yet provide a personal enrolment list',
-  );
+  expect(await screen.findByRole('heading', { name: 'Mobile Java' })).toBeVisible();
+  expect(screen.queryByRole('note')).not.toBeInTheDocument();
   expect(screen.queryByRole('link', { name: 'Access Mobile Java' })).not.toBeInTheDocument();
 });
 
-test('the assignments page explains that the backend has no personal enrolment list', async () => {
+test('the assignments page lists assessments only for confirmed backend enrollments', async () => {
   signIn('LEARNER', '00000000-0000-4000-8000-000000000008');
   stored = { ...course, status: 'PUBLISHED' };
   enrollment = {
@@ -353,10 +395,8 @@ test('the assignments page explains that the backend has no personal enrolment l
     status: 'ENROLLED',
   };
   open('/assignments');
-  expect(
-    await screen.findByText(/backend does not yet provide a personal enrolment list/),
-  ).toBeVisible();
-  expect(screen.getByRole('link', { name: 'Browse courses' })).toBeVisible();
+  expect(await screen.findByRole('heading', { name: 'Java basics quiz' })).toBeVisible();
+  expect(screen.getByText('Not attempted yet')).toBeVisible();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 

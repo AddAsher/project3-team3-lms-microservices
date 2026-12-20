@@ -13,6 +13,7 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 @Component
@@ -44,8 +45,12 @@ public class CourseOwnershipClient {
                 .exchange((request, response) -> {
                     HttpStatusCode status = response.getStatusCode();
                     if (status.is5xxServerError()) throw new DownstreamCourseException();
-                    CourseOwner owner = status.is2xxSuccessful() && status.value() != 204
-                            ? json.readValue(response.getBody(), CourseOwner.class) : null;
+                    CourseOwner owner = null;
+                    if (status.is2xxSuccessful() && status.value() != 204) {
+                        JsonNode course = json.readTree(response.getBody());
+                        JsonNode trainerId = course.path("trainerId");
+                        if (trainerId.isTextual()) owner = new CourseOwner(UUID.fromString(trainerId.asText()));
+                    }
                     return new CourseLookup(status.value(), owner);
                 });
         CourseLookup result;

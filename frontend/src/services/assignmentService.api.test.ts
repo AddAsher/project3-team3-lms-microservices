@@ -13,6 +13,22 @@ import { assignmentService } from './assignmentService';
 describe('assignmentService API mode', () => {
   afterEach(() => jest.restoreAllMocks());
 
+  test('resolves a demo course ID before listing its backend assessments', async () => {
+    const courseId = 'c8c0b21c-c7bc-4b67-8f5c-b93d432aef61';
+    const get = jest
+      .spyOn(apiClient, 'get')
+      .mockResolvedValueOnce({
+        data: { content: [{ id: courseId, title: 'Java Fundamentals' }] },
+      })
+      .mockResolvedValueOnce({ data: [] });
+
+    await expect(assignmentService.listAssessments(1)).resolves.toEqual([]);
+    expect(get).toHaveBeenNthCalledWith(1, '/courses', {
+      params: { q: 'Java Fundamentals', page: 0, size: 100 },
+    });
+    expect(get).toHaveBeenNthCalledWith(2, `/courses/${courseId}/assessments`);
+  });
+
   test('uses the M4 assessment, question, publish, and learner-attempt contract', async () => {
     const courseId = 'c8c0b21c-c7bc-4b67-8f5c-b93d432aef61';
     const assessmentId = 'd8f81a38-6948-4cf5-b85f-188cb0b0c1a6';

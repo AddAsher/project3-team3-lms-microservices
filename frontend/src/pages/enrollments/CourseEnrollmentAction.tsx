@@ -40,7 +40,7 @@ export default function CourseEnrollmentAction({
           .then((enrollments) =>
             enrollments.find((row) => String(row.courseId) === String(courseId)),
           )
-      : enrollmentService.getCurrentEnrollment(courseId, learnerId);
+      : enrollmentService.getCurrentEnrollment(courseId, learnerId, courseTitle);
 
     statusRequest
       .then(
@@ -63,7 +63,7 @@ export default function CourseEnrollmentAction({
     return () => {
       active = false;
     };
-  }, [courseId, learnerId]);
+  }, [courseId, courseTitle, learnerId]);
 
   if (!learnerId) return null;
   const loading = statusLoading;
@@ -74,7 +74,12 @@ export default function CourseEnrollmentAction({
     setError('');
     setMessage('');
     try {
-      const enrollment = await enrollmentService.enroll(courseId, learnerId, setEnrollment);
+      const enrollment = await enrollmentService.enroll(
+        courseId,
+        learnerId,
+        setEnrollment,
+        courseTitle,
+      );
       setEnrollment(enrollment);
       setConfirming(false);
       if (enrollment.status === 'PENDING') {
@@ -122,6 +127,7 @@ export default function CourseEnrollmentAction({
         courseId,
         learnerId,
         setEnrollment,
+        courseTitle,
       );
       setEnrollment(current);
       setStatusLoaded(true);
@@ -179,7 +185,11 @@ export default function CourseEnrollmentAction({
         <div className="details-enrollment">
           <p>You are enrolled in this course.</p>
           <div className="details-enrollment-actions">
-            <Link className="course-enrollment-button" to={`/courses/${courseId}/learn`}>
+            <Link
+              className="course-enrollment-button"
+              to={`/courses/${courseId}/learn`}
+              state={{ courseTitle }}
+            >
               Access course
             </Link>
             {MOCK_ENROLMENT && enrollment && (

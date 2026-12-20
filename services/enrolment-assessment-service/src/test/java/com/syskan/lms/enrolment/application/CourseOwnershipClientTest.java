@@ -19,8 +19,30 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 class CourseOwnershipClientTest {
+    @Test
+    void acceptsCourseServiceResponseWithAdditionalFields() {
+        UUID courseId = UUID.randomUUID();
+        UUID ownerId = UUID.randomUUID();
+        RestClient.Builder builder = RestClient.builder().baseUrl("http://courses");
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        CourseOwnershipClient client = new CourseOwnershipClient(builder.build(), null,
+                JsonMapper.builder().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build());
+
+        server.expect(requestTo("http://courses/api/v1/courses/" + courseId))
+                .andRespond(withSuccess("""
+                        {"id":"%s","trainerId":"%s","categoryId":"%s","title":"Java Fundamentals",
+                         "description":"Course description","level":"BEGINNER","status":"PUBLISHED",
+                         "publishedAt":"2026-12-13T21:47:20.913551Z"}
+                        """.formatted(courseId, ownerId, UUID.randomUUID()), MediaType.APPLICATION_JSON));
+
+        client.requireOwner(courseId, caller(ownerId, "ROLE_TRAINER"));
+        server.verify();
+    }
+
     @Test
     void allowsTheCourseOwnerAndRejectsAnotherTrainer() {
         UUID courseId = UUID.randomUUID();

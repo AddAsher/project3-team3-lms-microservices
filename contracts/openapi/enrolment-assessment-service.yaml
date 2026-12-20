@@ -26,6 +26,18 @@ paths:
         '401': {description: Authentication required}
         '403': {description: Learner role required}
         '404': {description: No enrolment exists for this course}
+  /api/v1/enrolments/me:
+    get:
+      operationId: listMyEnrolments
+      description: Returns all enrolments belonging to the authenticated learner.
+      responses:
+        '200':
+          description: The authenticated learner's enrolments
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Enrolment'}}
+        '401': {description: Authentication required}
+        '403': {description: Learner role required}
   /api/v1/enrolments/{id}:
     parameters:
       - {name: id, in: path, required: true, schema: {type: string, format: uuid}}

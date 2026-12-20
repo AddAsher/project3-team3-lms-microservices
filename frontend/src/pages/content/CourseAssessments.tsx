@@ -8,16 +8,25 @@ import {
   type AssessmentSummary,
   type ResourceId,
 } from '../../services/assignmentService';
+import { getPublishedCourseById } from '../../services/courseCatalogue';
 
 const options = ['A', 'B', 'C', 'D'] as const;
 
 export function CourseAssessments({
   courseId,
   learnerId,
+  courseTitle,
 }: {
   courseId: ResourceId;
   learnerId: string;
+  courseTitle?: string;
 }) {
+  const numericCourseId = Number(courseId);
+  const resolvedCourseTitle =
+    courseTitle ??
+    (Number.isSafeInteger(numericCourseId)
+      ? getPublishedCourseById(numericCourseId)?.title
+      : undefined);
   const [assessments, setAssessments] = useState<AssessmentSummary[]>();
   const [paper, setPaper] = useState<AssessmentPaper>();
   const [attempts, setAttempts] = useState<AttemptResult[]>([]);
@@ -27,7 +36,7 @@ export function CourseAssessments({
 
   useEffect(() => {
     let active = true;
-    void assignmentService.listAssessments(courseId).then(
+    void assignmentService.listAssessments(courseId, resolvedCourseTitle).then(
       (rows) => {
         if (active) setAssessments(rows);
       },
@@ -38,7 +47,7 @@ export function CourseAssessments({
     return () => {
       active = false;
     };
-  }, [courseId]);
+  }, [courseId, resolvedCourseTitle]);
 
   async function openAssessment(id: ResourceId) {
     setBusy(true);
