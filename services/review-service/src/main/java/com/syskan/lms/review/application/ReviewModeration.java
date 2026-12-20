@@ -60,6 +60,17 @@ public class ReviewModeration {
     }
 
     @Transactional(readOnly = true)
+    public List<ReviewedCourse> reviewedCourses() {
+        // Include hidden reviews so administrators can always restore them.
+        return jdbc.query("""
+                SELECT e.course_id, count(r.id) AS review_count
+                FROM reviews r JOIN eligibility_projection e ON e.enrolment_id = r.enrolment_id
+                GROUP BY e.course_id ORDER BY e.course_id
+                """, (row, index) -> new ReviewedCourse(row.getObject("course_id", UUID.class),
+                row.getLong("review_count")));
+    }
+
+    @Transactional(readOnly = true)
     public RatingSummary rating(UUID courseId) {
         // No cross-service database access: course IDs are known through completed enrolments.
         // LEFT JOIN keeps known courses with no visible reviews in the result with count=0 and average=null.
@@ -84,6 +95,8 @@ public class ReviewModeration {
 
     public record ReviewView(UUID id, UUID courseId, int rating, String comment,
             ModerationStatus moderationStatus, Instant createdAt) {}
+
+    public record ReviewedCourse(UUID courseId, long reviewCount) {}
 
     public record RatingSummary(UUID courseId, long reviewCount, BigDecimal averageRating) {}
 }

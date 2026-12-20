@@ -23,7 +23,7 @@ export const IS_DEV: boolean = import.meta.env.DEV;
  * browser-storage data; false = the real API through the gateway. Only the exact strings 'true'
  * and 'false' count. VITE_USE_MOCK_API=true (the P2 switch) turns every module's mock on, and so
  * does Vite's test mode (`vite --mode test`, used by the Cypress mock run).
- * Defaults: identity real, everything else mocked until its owner wires it.
+ * Defaults: identity and review real; other modules mocked until their owners wire them.
  */
 const MOCK_ALL: boolean =
   import.meta.env.VITE_USE_MOCK_API === 'true' || import.meta.env.MODE === 'test';
@@ -32,7 +32,7 @@ export const MOCK_IDENTITY: boolean = MOCK_ALL || import.meta.env.VITE_MOCK_IDEN
 export const MOCK_COURSE: boolean = MOCK_ALL || import.meta.env.VITE_MOCK_COURSE !== 'false';
 export const MOCK_CONTENT: boolean = MOCK_ALL || import.meta.env.VITE_MOCK_CONTENT !== 'false';
 export const MOCK_ENROLMENT: boolean = MOCK_ALL || import.meta.env.VITE_MOCK_ENROLMENT !== 'false';
-export const MOCK_REVIEW: boolean = MOCK_ALL || import.meta.env.VITE_MOCK_REVIEW !== 'false';
+export const MOCK_REVIEW: boolean = MOCK_ALL || import.meta.env.VITE_MOCK_REVIEW === 'true';
 export const MOCK_NOTIFICATION: boolean =
   MOCK_ALL || import.meta.env.VITE_MOCK_NOTIFICATION !== 'false';
 

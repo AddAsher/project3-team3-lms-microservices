@@ -18,7 +18,7 @@ beforeEach(() => {
 
   jest
     .mocked(reviewService.getCompletedEnrolments)
-    .mockResolvedValue([{ id: 1, courseId: 101, status: 'COMPLETED' }]);
+    .mockResolvedValue([{ id: '1', courseId: '101', status: 'COMPLETED' }]);
   jest.mocked(reviewService.create).mockResolvedValue(undefined);
   jest.mocked(reviewService.listForCourse).mockResolvedValue({
     content: [],
@@ -28,7 +28,7 @@ beforeEach(() => {
     totalPages: 0,
   });
   jest.mocked(reviewService.getSummary).mockResolvedValue({
-    courseId: 101,
+    courseId: '101',
     reviewCount: 0,
     averageRating: null,
   });
@@ -70,7 +70,7 @@ test('saves a review and clears its text and rating', async () => {
   await user.click(screen.getByRole('button', { name: 'Submit Review' }));
 
   await waitFor(() => {
-    expect(reviewService.create).toHaveBeenCalledWith(1, {
+    expect(reviewService.create).toHaveBeenCalledWith('1', {
       rating: 4,
       reviewText: 'Helpful examples.',
       whatHelpedMost: 'Helpful examples.',
@@ -134,7 +134,7 @@ test('displays saved review text and its rating', async () => {
   jest.mocked(reviewService.listForCourse).mockResolvedValue({
     content: [
       {
-        id: 7,
+        id: '7',
         rating: 4,
         reviewText: 'Clear explanations and useful exercises.',
         createdAt: '2026-12-05T01:00:00',
@@ -166,7 +166,7 @@ test('refreshes saved reviews after submitting', async () => {
     .mockResolvedValueOnce({
       content: [
         {
-          id: 8,
+          id: '8',
           rating: 4,
           reviewText: 'My newly saved review.',
           createdAt: '2026-12-05T01:00:00',
@@ -186,14 +186,14 @@ test('refreshes saved reviews after submitting', async () => {
 
   expect(await screen.findByText('My newly saved review.')).toBeInTheDocument();
   expect(reviewService.listForCourse).toHaveBeenCalledTimes(2);
-  expect(reviewService.listForCourse).toHaveBeenLastCalledWith(101, 0);
+  expect(reviewService.listForCourse).toHaveBeenLastCalledWith('101', 0);
 });
 
 test('loads the next and previous pages', async () => {
   jest.mocked(reviewService.listForCourse).mockImplementation(async (_courseId, page = 0) => ({
     content: [
       {
-        id: page + 1,
+        id: String(page + 1),
         rating: 5,
         reviewText: page === 0 ? 'First page review.' : 'Second page review.',
         createdAt: '2026-12-05T01:00:00',
@@ -216,13 +216,13 @@ test('loads the next and previous pages', async () => {
   expect(await screen.findByText('Second page review.')).toBeInTheDocument();
   expect(screen.getByText('Page 2 of 2')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
-  expect(reviewService.listForCourse).toHaveBeenLastCalledWith(101, 1);
+  expect(reviewService.listForCourse).toHaveBeenLastCalledWith('101', 1);
 
   await user.click(screen.getByRole('button', { name: 'Previous' }));
 
   expect(await screen.findByText('First page review.')).toBeInTheDocument();
   expect(screen.getByText('Page 1 of 2')).toBeInTheDocument();
-  expect(reviewService.listForCourse).toHaveBeenLastCalledWith(101, 0);
+  expect(reviewService.listForCourse).toHaveBeenLastCalledWith('101', 0);
 });
 
 test('shows a loading state while reviews are requested', async () => {
@@ -287,7 +287,7 @@ test('retries after a review-list failure', async () => {
 
 test('displays average rating and total review count', async () => {
   jest.mocked(reviewService.getSummary).mockResolvedValue({
-    courseId: 101,
+    courseId: '101',
     reviewCount: 12,
     averageRating: 4.25,
   });
@@ -310,12 +310,12 @@ test('refreshes the summary after submission', async () => {
   jest
     .mocked(reviewService.getSummary)
     .mockResolvedValueOnce({
-      courseId: 101,
+      courseId: '101',
       reviewCount: 0,
       averageRating: null,
     })
     .mockResolvedValueOnce({
-      courseId: 101,
+      courseId: '101',
       reviewCount: 1,
       averageRating: 4,
     });
@@ -333,7 +333,7 @@ test('displays verified completion and both structured answers', async () => {
   jest.mocked(reviewService.listForCourse).mockResolvedValue({
     content: [
       {
-        id: 99,
+        id: '99',
         rating: 5,
         reviewText: 'Fallback',
         createdAt: '2026-12-06T12:00:00',
@@ -359,7 +359,7 @@ test('keeps older feedback readable without a verified badge', async () => {
   jest.mocked(reviewService.listForCourse).mockResolvedValue({
     content: [
       {
-        id: 98,
+        id: '98',
         rating: 4,
         reviewText: 'Older unverified feedback.',
         createdAt: '2026-12-01T12:00:00',
@@ -394,7 +394,7 @@ test('displays the course title in the dropdown', async () => {
   jest
     .mocked(reviewService.getCompletedEnrolments)
     .mockResolvedValue([
-      { id: 7, courseId: 13, status: 'COMPLETED', courseTitle: 'Data Analytics' },
+      { id: '7', courseId: '13', status: 'COMPLETED', courseTitle: 'Data Analytics' },
     ]);
   render(<ReviewsPage />);
   expect(await screen.findByRole('option', { name: 'Data Analytics' })).toHaveValue('7');
