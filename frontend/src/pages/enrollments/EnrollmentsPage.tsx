@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { getPublishedCourseById, getPublishedCourses } from '../../services/courseCatalogue';
+import { getPublishedCourseById } from '../../services/courseCatalogue';
 import { enrollmentService } from '../../services/enrollmentService';
-import { MOCK_ENROLMENT } from '../../services/env';
+import { liveCourseService } from '../../services/liveCourseService';
+import { MOCK_COURSE } from '../../services/env';
 import type { Course } from '../../mocks/mockCourses';
 import type { Enrollment } from '../../types/enrollment';
 import './EnrollmentsPage.css';
 
-type CourseForEnrollment = Omit<Course, 'id'> & { id: number | string; routeId?: number };
-type EnrolledCourse = Enrollment & { course: CourseForEnrollment | null };
+type EnrolledCourse = Enrollment & { course: Course | null };
 
 export default function EnrollmentsPage() {
   const { user } = useAuth();
@@ -19,7 +19,7 @@ export default function EnrollmentsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const [updatingEnrollmentId, setUpdatingEnrollmentId] = useState<number | string | null>(null);
+  const [updatingEnrollmentId, setUpdatingEnrollmentId] = useState<number | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -38,28 +38,9 @@ export default function EnrollmentsPage() {
         Promise.all(
           enrollments.map(async (enrollment) => {
             try {
-              let course: CourseForEnrollment | null = null;
-              if (typeof enrollment.courseId === 'number') {
-                const catalogueCourse = getPublishedCourseById(enrollment.courseId);
-                course = catalogueCourse ? { ...catalogueCourse, routeId: catalogueCourse.id } : null;
-              } else if (!MOCK_ENROLMENT) {
-                const backendCourse = await enrollmentService.getCourseSummary(enrollment.courseId);
-                const catalogueCourse = getPublishedCourses().find(
-                  (item) => item.title.trim().toLowerCase() === backendCourse.title.trim().toLowerCase(),
-                );
-                course = {
-                  id: backendCourse.id,
-                  routeId: catalogueCourse?.id,
-                  title: backendCourse.title,
-                  category: catalogueCourse?.category ?? 'Course',
-                  trainer: catalogueCourse?.trainer ?? 'Not available',
-                  summary: catalogueCourse?.summary ?? backendCourse.description ?? '',
-                  description: catalogueCourse?.description ?? backendCourse.description ?? '',
-                  objectives: catalogueCourse?.objectives ?? '',
-                  prerequisites: catalogueCourse?.prerequisites ?? '',
-                  status: backendCourse.status ?? 'PUBLISHED',
-                };
-              }
+              const course = MOCK_COURSE
+                ? (getPublishedCourseById(enrollment.courseId) ?? null)
+                : await liveCourseService.published(enrollment.courseId);
               return { ...enrollment, course };
             } catch {
               return { ...enrollment, course: null };
@@ -92,12 +73,10 @@ export default function EnrollmentsPage() {
     });
   }, [courses, search, statusFilter]);
 
-  const activeCount = courses.filter(
-    ({ status }) => status === 'ENROLLED' || status === 'CONFIRMED',
-  ).length;
+  const activeCount = courses.filter(({ status }) => status === 'ENROLLED').length;
   const completedCount = courses.filter(({ status }) => status === 'COMPLETED').length;
 
-  async function handleUnenroll(enrollmentId: number | string) {
+  async function handleUnenroll(enrollmentId: number) {
     if (!user) return;
     setUpdatingEnrollmentId(enrollmentId);
     setMessage('');
@@ -162,9 +141,6 @@ export default function EnrollmentsPage() {
               >
                 <option value="ALL">All enrollments</option>
                 <option value="ENROLLED">Enrolled</option>
-                <option value="PENDING">Pending</option>
-                <option value="CONFIRMED">Confirmed</option>
-                <option value="REJECTED">Rejected</option>
                 <option value="UNENROLLED">Unenrolled</option>
                 <option value="COMPLETED">Completed</option>
               </select>
@@ -191,33 +167,24 @@ export default function EnrollmentsPage() {
                   <span className={`enrollment-status enrollment-status-${status.toLowerCase()}`}>
                     {status === 'ENROLLED'
                       ? 'Enrolled'
-                      : status === 'CONFIRMED'
-                        ? 'Confirmed'
-                        : status === 'PENDING'
-                          ? 'Pending'
-                          : status === 'REJECTED'
-                            ? 'Rejected'
-                            : status === 'COMPLETED'
-                              ? 'Completed'
-                              : 'Unenrolled'}
+                      : status === 'COMPLETED'
+                        ? 'Completed'
+                        : 'Unenrolled'}
                   </span>
                 </div>
                 {course && <p className="enrollment-summary">{course.summary}</p>}
                 {(course || status === 'ENROLLED') && (
                   <div className="enrollment-card-actions">
-                    {course &&
-                      course.routeId !== undefined &&
-                      ['ENROLLED', 'CONFIRMED', 'COMPLETED'].includes(status) && (
+                    {course && status !== 'UNENROLLED' && (
                       <Link
                         className="enrollment-action"
-                        to={`/courses/${course.routeId}/learn`}
-                        state={{ courseTitle: course.title }}
+                        to={`/courses/${course.id}/learn`}
                         aria-label={`Access ${course.title}`}
                       >
                         Access course
                       </Link>
                     )}
-                    {MOCK_ENROLMENT && status === 'ENROLLED' && (
+                    {status === 'ENROLLED' && (
                       <button
                         className="enrollment-action enrollment-action-secondary"
                         type="button"
@@ -227,7 +194,7 @@ export default function EnrollmentsPage() {
                         {updatingEnrollmentId === id ? 'Unenrolling…' : 'Unenroll'}
                       </button>
                     )}
-                    {MOCK_ENROLMENT && course && status === 'UNENROLLED' && (
+                    {course && status === 'UNENROLLED' && (
                       <Link className="enrollment-action" to={`/courses/${course.id}`}>
                         Enroll again
                       </Link>

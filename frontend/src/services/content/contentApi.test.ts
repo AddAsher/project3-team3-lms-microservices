@@ -57,22 +57,25 @@ describe('contentApi', () => {
     expect(http.put).toHaveBeenCalledWith('/lessons/102/progress', { status: 'IN_PROGRESS' });
   });
 
-  describe('isEnrolled (GET current course enrolment from M4)', () => {
-    test('true when the learner has a confirmed enrolment for the course', async () => {
-      http.get.mockResolvedValue({ data: { status: 'CONFIRMED' } });
+  describe('isEnrolled (GET /enrollments from M4)', () => {
+    test('true when the learner has an active enrolment for the course', async () => {
+      http.get.mockResolvedValue({ data: [{ courseId: 1, status: 'ENROLLED' }] });
       expect(await contentApi.isEnrolled('00000000-0000-4000-8000-000000000008', 1)).toBe(true);
-      expect(http.get).toHaveBeenCalledWith('/courses/1/enrolments/me');
+      expect(http.get).toHaveBeenCalledWith('/enrollments');
     });
 
     test('true for a course the learner already completed', async () => {
-      http.get.mockResolvedValue({ data: { status: 'COMPLETED' } });
+      http.get.mockResolvedValue({ data: [{ courseId: 1, status: 'COMPLETED' }] });
       expect(await contentApi.isEnrolled('00000000-0000-4000-8000-000000000008', 1)).toBe(true);
     });
 
-    test('false while pending or after rejection', async () => {
-      http.get.mockResolvedValueOnce({ data: { status: 'PENDING' } });
-      expect(await contentApi.isEnrolled('00000000-0000-4000-8000-000000000008', 1)).toBe(false);
-      http.get.mockResolvedValueOnce({ data: { status: 'REJECTED' } });
+    test('false when the enrolment was cancelled or is for another course', async () => {
+      http.get.mockResolvedValue({
+        data: [
+          { courseId: 1, status: 'UNENROLLED' },
+          { courseId: 2, status: 'ENROLLED' },
+        ],
+      });
       expect(await contentApi.isEnrolled('00000000-0000-4000-8000-000000000008', 1)).toBe(false);
     });
   });

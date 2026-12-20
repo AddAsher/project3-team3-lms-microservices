@@ -11,15 +11,12 @@ import type {
   AttemptResult,
   NewQuestion,
   Question,
-  ResourceId,
 } from '../../services/assignmentService';
 import { enrollmentService } from '../../services/enrollmentService';
 import { liveCourseService } from '../../services/liveCourseService';
-import { MOCK_COURSE, MOCK_ENROLMENT } from '../../services/env';
+import { MOCK_COURSE } from '../../services/env';
 import { mockCourses } from '../../mocks/mockCourses';
 import './AssignmentsPage.css';
-import LearnerAssessmentsApi from './LearnerAssessmentsApi';
-import TrainerAssessmentsApi from './TrainerAssessmentsApi';
 
 type CourseChoice = { id: number; title: string };
 type LearnerAssessment = AssessmentSummary & {
@@ -93,16 +90,8 @@ function summarizeLearnerResults(
 export default function AssignmentsPage() {
   const { user } = useAuth();
 
-  if (userHasRole(user, 'TRAINER')) {
-    return MOCK_ENROLMENT ? <TrainerAssessments /> : <TrainerAssessmentsApi />;
-  }
-  if (user && userHasRole(user, 'LEARNER')) {
-    return MOCK_ENROLMENT ? (
-      <LearnerAssessments learnerId={user.id} />
-    ) : (
-      <LearnerAssessmentsApi learnerId={user.id} />
-    );
-  }
+  if (userHasRole(user, 'TRAINER')) return <TrainerAssessments />;
+  if (user && userHasRole(user, 'LEARNER')) return <LearnerAssessments learnerId={user.id} />;
   return (
     <div className="assignments-page">
       <h1>Assessments</h1>
@@ -115,7 +104,7 @@ function LearnerAssessments({ learnerId }: { learnerId: string }) {
   const [courses, setCourses] = useState<LearnerCourse[]>([]);
   const [selectedCourseId, setSelectedCourseId] = useState<number | null>(null);
   const [assessmentView, setAssessmentView] = useState<AssessmentView | null>(null);
-  const [answers, setAnswers] = useState<Record<string, AnswerOption>>({});
+  const [answers, setAnswers] = useState<Record<number, AnswerOption>>({});
   const [result, setResult] = useState<AttemptResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -133,7 +122,7 @@ function LearnerAssessments({ learnerId }: { learnerId: string }) {
         const activeEnrollments = enrollments.filter((item) => item.status === 'ENROLLED');
         const courseAssessments = await Promise.all(
           activeEnrollments.map(async (enrollment) => {
-            const course = coursesById.get(Number(enrollment.courseId));
+            const course = coursesById.get(enrollment.courseId);
             if (!course) return null;
             const available = await assignmentService.listAssessments(enrollment.courseId);
             const courseAssessmentsForLearner = await Promise.all(
@@ -169,7 +158,7 @@ function LearnerAssessments({ learnerId }: { learnerId: string }) {
     };
   }, [learnerId]);
 
-  async function openAssessment(assessmentId: ResourceId, mode: AssessmentView['mode']) {
+  async function openAssessment(assessmentId: number, mode: AssessmentView['mode']) {
     setError('');
     setResult(null);
     setAnswers({});
@@ -188,7 +177,7 @@ function LearnerAssessments({ learnerId }: { learnerId: string }) {
     const submission: AttemptAnswer[] = paper.questions
       .map((question) => ({
         questionId: question.id,
-        selectedOption: answers[String(question.id)],
+        selectedOption: answers[question.id],
       }))
       .filter((answer) => answer.selectedOption !== undefined);
     if (submission.length !== paper.questions.length) {
@@ -458,11 +447,11 @@ function TrainerAssessments() {
   const [results, setResults] = useState<
     Awaited<ReturnType<typeof assignmentService.listTrainerResults>>
   >([]);
-  const [selectedAssessmentId, setSelectedAssessmentId] = useState<ResourceId | null>(null);
+  const [selectedAssessmentId, setSelectedAssessmentId] = useState<number | null>(null);
   const [title, setTitle] = useState('');
   const [attemptLimit, setAttemptLimit] = useState(1);
   const [questionForms, setQuestionForms] = useState<NewQuestion[]>([emptyQuestion()]);
-  const [selectedQuestionIds, setSelectedQuestionIds] = useState<ResourceId[]>([]);
+  const [selectedQuestionIds, setSelectedQuestionIds] = useState<number[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -553,7 +542,7 @@ function TrainerAssessments() {
     }
   }
 
-  async function showResults(assessmentId: ResourceId) {
+  async function showResults(assessmentId: number) {
     setSelectedAssessmentId(assessmentId);
     try {
       setResults(await assignmentService.listTrainerResults(assessmentId));
@@ -563,7 +552,7 @@ function TrainerAssessments() {
     }
   }
 
-  async function deleteQuestion(questionId: ResourceId) {
+  async function deleteQuestion(questionId: number) {
     try {
       await assignmentService.deleteQuestion(questionId);
       setSelectedQuestionIds((current) => current.filter((id) => id !== questionId));
@@ -576,7 +565,7 @@ function TrainerAssessments() {
     }
   }
 
-  async function deleteDraft(assessmentId: ResourceId) {
+  async function deleteDraft(assessmentId: number) {
     try {
       await assignmentService.deleteDraft(assessmentId);
       setAssessments((current) => current.filter((assessment) => assessment.id !== assessmentId));
@@ -591,7 +580,7 @@ function TrainerAssessments() {
     }
   }
 
-  async function changeStatus(assessmentId: ResourceId, status: 'publish' | 'archive') {
+  async function changeStatus(assessmentId: number, status: 'publish' | 'archive') {
     try {
       const updatedAssessment =
         status === 'publish'

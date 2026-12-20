@@ -6,7 +6,7 @@ import '../../../styles/components.css';
 import { useCourseCategories } from '../useCourseCategories';
 import { getPublishedCourses } from '../../../services/courseCatalogue';
 import { liveCourseService } from '../../../services/liveCourseService';
-import { MOCK_COURSE, MOCK_ENROLMENT } from '../../../services/env';
+import { MOCK_COURSE } from '../../../services/env';
 import { enrollmentService } from '../../../services/enrollmentService';
 import type { EnrollmentStatus } from '../../../types/enrollment';
 
@@ -20,30 +20,17 @@ export default function CourseCataloguePage({ onViewDetails, learnerId }: Course
   const [publishedCourses, setPublishedCourses] = useState<Course[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [enrollmentStatuses, setEnrollmentStatuses] = useState<Record<string, EnrollmentStatus>>(
+  const [enrollmentStatuses, setEnrollmentStatuses] = useState<Record<number, EnrollmentStatus>>(
     {},
   );
   const [enrollmentLoadError, setEnrollmentLoadError] = useState('');
 
-  const loadEnrollmentStatuses = useCallback(
-    async (id: string) => {
-      if (MOCK_ENROLMENT) {
-        const enrollments = await enrollmentService.listMyEnrollments(id);
-        return Object.fromEntries(
-          enrollments.map((enrollment) => [String(enrollment.courseId), enrollment.status]),
-        );
-      }
-      const enrollments = await Promise.all(
-        publishedCourses.map((course) => enrollmentService.getCurrentEnrollment(course.id, id)),
-      );
-      const statuses: Record<string, EnrollmentStatus> = {};
-      enrollments.forEach((enrollment) => {
-        if (enrollment) statuses[String(enrollment.courseId)] = enrollment.status;
-      });
-      return statuses;
-    },
-    [publishedCourses],
-  );
+  const loadEnrollmentStatuses = useCallback(async (id: string) => {
+    const enrollments = await enrollmentService.listMyEnrollments(id);
+    return Object.fromEntries(
+      enrollments.map((enrollment) => [enrollment.courseId, enrollment.status]),
+    );
+  }, []);
 
   // Remember what the user searches for.
   const [search, setSearch] = useState('');
@@ -224,7 +211,7 @@ export default function CourseCataloguePage({ onViewDetails, learnerId }: Course
             key={course.id}
             course={course}
             onViewDetails={onViewDetails}
-            enrollmentStatus={enrollmentStatuses[String(course.id)]}
+            enrollmentStatus={enrollmentStatuses[course.id]}
           />
         ))}
       </section>

@@ -21,42 +21,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/courses/{courseId}/enrolments/me": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                courseId: string;
-            };
-            cookie?: never;
-        };
-        /** @description Returns the authenticated learner's most recent enrolment for this course. */
-        get: operations["getCurrentCourseEnrolment"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/enrolments/me": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** @description Returns all enrolments belonging to the authenticated learner. */
-        get: operations["listMyEnrolments"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/enrolments/{id}": {
         parameters: {
             query?: never;
@@ -120,7 +84,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        get: operations["listAssessmentQuestions"];
+        get?: never;
         put?: never;
         post: operations["addAssessmentQuestion"];
         delete?: never;
@@ -237,20 +201,10 @@ export interface components {
             /** @enum {string} */
             status: "DRAFT" | "PUBLISHED";
             passMark: number;
-            attemptLimit: number;
             /** Format: date-time */
             createdAt?: string | null;
             /** Format: date-time */
             publishedAt?: string | null;
-        };
-        AssessmentQuestion: {
-            /** Format: uuid */
-            id: string;
-            position: number;
-            prompt: string;
-            /** @enum {string} */
-            type: "SINGLE_CHOICE" | "MULTI_CHOICE" | "TRUE_FALSE";
-            options: string[];
         };
         QuestionRequest: {
             prompt: string;
@@ -353,83 +307,6 @@ export interface operations {
             };
             /** @description Learner already has an active enrolment */
             409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    getCurrentCourseEnrolment: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                courseId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Current enrolment status */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Enrolment"];
-                };
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Learner role required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description No enrolment exists for this course */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    listMyEnrolments: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The authenticated learner's enrolments */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Enrolment"][];
-                };
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Learner role required */
-            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -581,42 +458,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Assessment"];
-                };
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Assessment not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    listAssessmentQuestions: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Assessment questions without answer keys */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AssessmentQuestion"][];
                 };
             };
             /** @description Authentication required */

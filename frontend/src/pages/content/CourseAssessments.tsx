@@ -6,37 +6,26 @@ import {
   type AssessmentPaper,
   type AttemptResult,
   type AssessmentSummary,
-  type ResourceId,
 } from '../../services/assignmentService';
-import { getPublishedCourseById } from '../../services/courseCatalogue';
 
 const options = ['A', 'B', 'C', 'D'] as const;
 
 export function CourseAssessments({
   courseId,
   learnerId,
-  courseTitle,
 }: {
-  courseId: ResourceId;
+  courseId: number;
   learnerId: string;
-  courseTitle?: string;
 }) {
-  const numericCourseId = Number(courseId);
-  const resolvedCourseTitle =
-    courseTitle ??
-    (Number.isSafeInteger(numericCourseId)
-      ? getPublishedCourseById(numericCourseId)?.title
-      : undefined);
   const [assessments, setAssessments] = useState<AssessmentSummary[]>();
   const [paper, setPaper] = useState<AssessmentPaper>();
-  const [attempts, setAttempts] = useState<AttemptResult[]>([]);
   const [result, setResult] = useState<AttemptResult>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     let active = true;
-    void assignmentService.listAssessments(courseId, resolvedCourseTitle).then(
+    void assignmentService.listAssessments(courseId).then(
       (rows) => {
         if (active) setAssessments(rows);
       },
@@ -47,18 +36,13 @@ export function CourseAssessments({
     return () => {
       active = false;
     };
-  }, [courseId, resolvedCourseTitle]);
+  }, [courseId]);
 
-  async function openAssessment(id: ResourceId) {
+  async function openAssessment(id: number) {
     setBusy(true);
     setError('');
     try {
-      const [assessment, learnerAttempts] = await Promise.all([
-        assignmentService.getAssessment(id),
-        assignmentService.listMyAttempts(id, learnerId),
-      ]);
-      setPaper(assessment);
-      setAttempts(learnerAttempts);
+      setPaper(await assignmentService.getAssessment(id));
       setResult(undefined);
     } catch (cause) {
       setError(toApiError(cause).message);
@@ -77,17 +61,13 @@ export function CourseAssessments({
     setBusy(true);
     setError('');
     try {
-      const submitted = await assignmentService.submitAttempt(assessment.id, answers, learnerId);
-      setResult(submitted);
-      setAttempts((current) => [...current, submitted]);
+      setResult(await assignmentService.submitAttempt(assessment.id, answers, learnerId));
     } catch (cause) {
       setError(toApiError(cause).message);
     } finally {
       setBusy(false);
     }
   }
-
-  const attemptsRemaining = paper ? Math.max(paper.attemptLimit - attempts.length, 0) : 0;
 
   return (
     <section
@@ -123,45 +103,11 @@ export function CourseAssessments({
       )}
       {paper && (
         <div className="space-y-3">
-          <button
-            type="button"
-            className="lms-btn lms-btn-secondary"
-            disabled={busy}
-            onClick={() => {
-              setPaper(undefined);
-              setResult(undefined);
-              setAttempts([]);
-            }}
-          >
-            Back to assessments
-          </button>
           <h3 className="font-semibold">{paper.title}</h3>
-          <p>
-            Attempts remaining: {attemptsRemaining} of {paper.attemptLimit}
-          </p>
-          {attempts.length > 0 && (
-            <section aria-label="Previous attempts">
-              <h4>Previous attempts</h4>
-              <ul>
-                {attempts.map((attempt) => (
-                  <li key={attempt.id}>
-                    Attempt {attempt.attemptNumber}: {attempt.scorePoints} / {attempt.maximumPoints}
-                    {attempt.passed === undefined
-                      ? ''
-                      : attempt.passed
-                        ? ' — Passed'
-                        : ' — Not passed'}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
           {result ? (
             <p role="status">
               Score: {result.scorePoints} / {result.maximumPoints}
             </p>
-          ) : attemptsRemaining === 0 ? (
-            <p role="status">You have used all attempts for this assessment.</p>
           ) : (
             <form
               key={paper.id}
@@ -171,18 +117,12 @@ export function CourseAssessments({
               {paper.questions.map((question) => (
                 <fieldset className="course-assessment-question" key={question.id} disabled={busy}>
                   <legend className="font-medium">{question.prompt}</legend>
-                  {(question.options ?? options.map((option) => question[`option${option}`])).map(
-                    (answer, index) => {
-                      const option = options[index];
-                      if (!option) return null;
-                      return (
-                        <label key={option} className="flex items-center gap-2">
-                          <input type="radio" name={String(question.id)} value={option} required />
-                          {answer}
-                        </label>
-                      );
-                    },
-                  )}
+                  {options.map((option) => (
+                    <label key={option} className="flex items-center gap-2">
+                      <input type="radio" name={String(question.id)} value={option} required />
+                      {question[`option${option}`]}
+                    </label>
+                  ))}
                 </fieldset>
               ))}
               <button type="submit" className="lms-btn lms-btn-primary" disabled={busy}>

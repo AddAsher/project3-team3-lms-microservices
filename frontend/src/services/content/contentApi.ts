@@ -1,6 +1,5 @@
 import type { CourseModule, Lesson, LessonProgress } from '../../types/content';
 import { apiClient } from '../../api/client';
-import { toApiError } from '../../api/errors';
 import type { ContentImplementation } from './contentTypes';
 
 /** GET /courses/{id}/progress: the learner's rows plus the backend's own percentage. */
@@ -21,10 +20,6 @@ type CourseSummary = {
 type EnrolmentResponse = {
   courseId: number;
   status: 'ENROLLED' | 'UNENROLLED' | 'COMPLETED';
-};
-
-type CurrentCourseEnrolmentResponse = {
-  status: 'PENDING' | 'CONFIRMED' | 'REJECTED' | 'COMPLETED';
 };
 
 /** Items in the order the trainer arranged them. */
@@ -133,17 +128,12 @@ export const contentApi: ContentImplementation = {
   getLearnerProgress: async (_learnerId, courseId) =>
     (await apiClient.get<CourseProgressResponse>(`/courses/${courseId}/progress`)).data.lessons,
 
-  // Asks M4 whether the current learner has access to this course.
+  // Asks M4: is there an enrolment for this course that hasn't been cancelled?
   isEnrolled: async (_learnerId, courseId) => {
-    try {
-      const { data } = await apiClient.get<CurrentCourseEnrolmentResponse>(
-        `/courses/${courseId}/enrolments/me`,
-      );
-      return data.status === 'CONFIRMED' || data.status === 'COMPLETED';
-    } catch (error) {
-      if (toApiError(error).status === 404) return false;
-      throw error;
-    }
+    const { data } = await apiClient.get<EnrolmentResponse[]>('/enrollments');
+    return data.some(
+      (enrolment) => enrolment.courseId === courseId && enrolment.status !== 'UNENROLLED',
+    );
   },
 
   markLessonComplete: async (_learnerId, lessonId) =>

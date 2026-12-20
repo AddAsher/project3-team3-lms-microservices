@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { enrollmentService } from '../../services/enrollmentService';
-import { MOCK_ENROLMENT } from '../../services/env';
 import type { Enrollment } from '../../types/enrollment';
 import './CourseEnrollmentAction.css';
 
 type CourseEnrollmentActionProps = {
-  courseId: number | string;
+  courseId: number;
   courseTitle: string;
   learnerId?: string;
   onEnrollmentChange?: () => void;
@@ -34,19 +33,13 @@ export default function CourseEnrollmentAction({
         active = false;
       };
     }
-    const statusRequest = MOCK_ENROLMENT
-      ? enrollmentService
-          .listMyEnrollments(learnerId)
-          .then((enrollments) =>
-            enrollments.find((row) => String(row.courseId) === String(courseId)),
-          )
-      : enrollmentService.getCurrentEnrollment(courseId, learnerId, courseTitle);
 
-    statusRequest
+    enrollmentService
+      .listMyEnrollments(learnerId)
       .then(
-        (currentEnrollment) => {
+        (enrollments) => {
           if (active) {
-            setEnrollment(currentEnrollment);
+            setEnrollment(enrollments.find((row) => row.courseId === courseId));
             setStatusLoaded(true);
             setError('');
           }
@@ -63,7 +56,7 @@ export default function CourseEnrollmentAction({
     return () => {
       active = false;
     };
-  }, [courseId, courseTitle, learnerId]);
+  }, [courseId, learnerId]);
 
   if (!learnerId) return null;
   const loading = statusLoading;
@@ -74,23 +67,10 @@ export default function CourseEnrollmentAction({
     setError('');
     setMessage('');
     try {
-      const enrollment = await enrollmentService.enroll(
-        courseId,
-        learnerId,
-        setEnrollment,
-        courseTitle,
-      );
+      const enrollment = await enrollmentService.enroll(courseId, learnerId);
       setEnrollment(enrollment);
       setConfirming(false);
-      if (enrollment.status === 'PENDING') {
-        setMessage('Enrolment is still processing. Check back later for the result.');
-      } else if (enrollment.status === 'REJECTED') {
-        setMessage(
-          `Enrolment was rejected${enrollment.rejectionReason ? `: ${enrollment.rejectionReason}` : '.'}`,
-        );
-      } else {
-        setMessage(`You are enrolled in ${courseTitle}.`);
-      }
+      setMessage(`You are enrolled in ${courseTitle}.`);
       onEnrollmentChange?.();
     } catch (enrollmentError) {
       setError(
@@ -103,7 +83,7 @@ export default function CourseEnrollmentAction({
     }
   }
 
-  async function unenroll(enrollmentId: number | string, currentLearnerId: string) {
+  async function unenroll(enrollmentId: number, currentLearnerId: string) {
     setEnrolling(true);
     setError('');
     setMessage('');
@@ -112,41 +92,6 @@ export default function CourseEnrollmentAction({
       onEnrollmentChange?.();
     } catch {
       setError('Unenrollment failed. Please try again.');
-    } finally {
-      setEnrolling(false);
-    }
-  }
-
-  async function checkStatus() {
-    if (!learnerId) return;
-    setEnrolling(true);
-    setError('');
-    setMessage('');
-    try {
-      const current = await enrollmentService.pollCurrentEnrollment(
-        courseId,
-        learnerId,
-        setEnrollment,
-        courseTitle,
-      );
-      setEnrollment(current);
-      setStatusLoaded(true);
-      if (current?.status === 'PENDING') {
-        setMessage('Enrolment is still processing. Check back later for the result.');
-      } else if (current?.status === 'REJECTED') {
-        setMessage(
-          `Enrolment was rejected${current.rejectionReason ? `: ${current.rejectionReason}` : '.'}`,
-        );
-      } else if (current?.status === 'CONFIRMED') {
-        setMessage(`You are enrolled in ${courseTitle}.`);
-        onEnrollmentChange?.();
-      }
-    } catch (statusError) {
-      setError(
-        statusError instanceof Error
-          ? statusError.message
-          : 'Enrollment status could not be loaded. Please try again.',
-      );
     } finally {
       setEnrolling(false);
     }
@@ -166,67 +111,41 @@ export default function CourseEnrollmentAction({
           {message}
         </p>
       )}
-      {!loading && statusLoaded && status === 'PENDING' && (
-        <div>
-          <p role="status">Enrolment requested. Waiting for confirmation…</p>
-          {!MOCK_ENROLMENT && (
-            <button type="button" disabled={enrolling} onClick={() => void checkStatus()}>
-              Check status
-            </button>
-          )}
-        </div>
-      )}
-      {!loading && statusLoaded && status === 'REJECTED' && (
-        <p role="alert">
-          Enrolment rejected{enrollment?.rejectionReason ? `: ${enrollment.rejectionReason}` : '.'}
-        </p>
-      )}
-      {!loading && statusLoaded && (status === 'ENROLLED' || status === 'CONFIRMED') && (
+      {!loading && statusLoaded && enrollment?.status === 'ENROLLED' && (
         <div className="details-enrollment">
           <p>You are enrolled in this course.</p>
           <div className="details-enrollment-actions">
-            <Link
-              className="course-enrollment-button"
-              to={`/courses/${courseId}/learn`}
-              state={{ courseTitle }}
-            >
+            <Link className="course-enrollment-button" to={`/courses/${courseId}/learn`}>
               Access course
             </Link>
-            {MOCK_ENROLMENT && enrollment && (
-              <button
-                type="button"
-                className="course-enrollment-button course-enrollment-secondary"
-                disabled={enrolling}
-                onClick={() => void unenroll(enrollment.id, learnerId)}
-              >
-                Unenroll
-              </button>
-            )}
+            <button
+              type="button"
+              className="course-enrollment-button course-enrollment-secondary"
+              disabled={enrolling}
+              onClick={() => void unenroll(enrollment.id, learnerId)}
+            >
+              Unenroll
+            </button>
           </div>
         </div>
       )}
       {!loading && statusLoaded && status === 'COMPLETED' && <p>You have completed this course.</p>}
-      {!loading &&
-        statusLoaded &&
-        (!status || status === 'UNENROLLED' || status === 'REJECTED') &&
-        !confirming && (
-          <>
-            <p>
-              {status === 'UNENROLLED'
-                ? 'You may enroll in this course again.'
-                : 'Enroll to add this course to your learning.'}
-            </p>
-            <button
-              type="button"
-              className="course-enrollment-button"
-              onClick={() => setConfirming(true)}
-            >
-              {status === 'UNENROLLED' || status === 'REJECTED'
-                ? 'Enroll again'
-                : 'Enroll in course'}
-            </button>
-          </>
-        )}
+      {!loading && statusLoaded && (!status || status === 'UNENROLLED') && !confirming && (
+        <>
+          <p>
+            {status === 'UNENROLLED'
+              ? 'You may enroll in this course again.'
+              : 'Enroll to add this course to your learning.'}
+          </p>
+          <button
+            type="button"
+            className="course-enrollment-button"
+            onClick={() => setConfirming(true)}
+          >
+            {status === 'UNENROLLED' ? 'Enroll again' : 'Enroll in course'}
+          </button>
+        </>
+      )}
       {statusLoaded && confirming && (
         <div className="course-enrollment-confirmation">
           <p>Enroll in {courseTitle}?</p>
