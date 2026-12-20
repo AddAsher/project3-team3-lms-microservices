@@ -145,6 +145,13 @@ beforeEach(() => {
       case 'get /enrollments':
         data = enrollment ? [enrollment, { ...enrollment, id: 24, courseId: 99 }] : [];
         break;
+      // M3: the courses the learner may study (content-service's own copy of the enrolments)
+      case 'get /content/my-courses':
+        data =
+          enrollment && enrollment.status !== 'UNENROLLED'
+            ? [{ courseId: '42', percentComplete: 0 }]
+            : [];
+        break;
       case 'post /courses/42/enrollments':
         enrollment = {
           id: 23,

@@ -2,8 +2,8 @@ import { calculateMinutesLeft, formatMinutes } from './calculateMinutesLeft';
 import type { CourseModule, Lesson, LessonProgress } from '../types/content';
 
 const lesson = (id: number, durationMinutes: number | undefined, required = true): Lesson => ({
-  id,
-  moduleId: 1,
+  id: String(id),
+  moduleId: '1',
   title: `Lesson ${id}`,
   lessonType: 'VIDEO',
   resourceUrl: `https://example.com/${id}`,
@@ -13,10 +13,10 @@ const lesson = (id: number, durationMinutes: number | undefined, required = true
 });
 
 const modules: CourseModule[] = [
-  { id: 1, courseId: 1, title: 'One', position: 1, lessons: [lesson(1, 10), lesson(2, 20)] },
+  { id: '1', courseId: '1', title: 'One', position: 1, lessons: [lesson(1, 10), lesson(2, 20)] },
   {
-    id: 2,
-    courseId: 1,
+    id: '2',
+    courseId: '1',
     title: 'Two',
     position: 2,
     lessons: [lesson(3, 30), lesson(4, 99, false), lesson(5, undefined)],
@@ -24,7 +24,7 @@ const modules: CourseModule[] = [
 ];
 
 const completed = (lessonId: number): LessonProgress => ({
-  lessonId,
+  lessonId: String(lessonId),
   learnerId: '00000000-0000-4000-8000-000000000008',
   status: 'COMPLETED',
   completedAt: '2026-12-01T10:00:00Z',

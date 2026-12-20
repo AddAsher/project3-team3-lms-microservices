@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: LMS content-service API
-  version: 0.2.0
+  version: 0.3.0
   summary: Modules, lessons, lesson progress and course completion.
   description: |
     Owns the learning content of a course (modules and ordered lessons) and each
@@ -426,6 +426,34 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /api/v1/content/my-courses:
+    get:
+      tags: [Progress]
+      operationId: getMyCourses
+      summary: The caller's courses with their progress
+      description: |
+        New in P3. Every course the learner may study (enrolment CONFIRMED or
+        COMPLETED, as content-service last heard from enrolment-assessment-service),
+        most recently changed enrolment first, with the learner's completion. P2's
+        learner page asked the enrolment API for this list; P3 has no such list
+        there. Archived courses stay in the list (they can still be read). The
+        title is not included: it is course-service's (`GET /api/v1/courses/{id}`).
+
+        Roles: LEARNER.
+      responses:
+        '200':
+          description: The caller's courses (an empty list when there are none)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LearnerCourse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -690,6 +718,38 @@ components:
           properties:
             course:
               $ref: '#/components/schemas/CourseCompletion'
+
+    LearnerCourse:
+      type: object
+      description: New in P3. One course in the learner's list (GET /api/v1/content/my-courses).
+      required: [courseId, courseStatus, enrolmentStatus, requiredLessons, completedRequiredLessons,
+        percentComplete, courseCompleted]
+      properties:
+        courseId:
+          type: string
+          format: uuid
+        courseStatus:
+          type: string
+          enum: [DRAFT, PUBLISHED, ARCHIVED]
+        enrolmentStatus:
+          type: string
+          enum: [CONFIRMED, COMPLETED]
+        requiredLessons:
+          type: integer
+          minimum: 0
+        completedRequiredLessons:
+          type: integer
+          minimum: 0
+        percentComplete:
+          type: integer
+          minimum: 0
+          maximum: 100
+        courseCompleted:
+          type: boolean
+        completedAt:
+          type: [string, 'null']
+          format: date-time
+          description: When the last required lesson was completed; null until the course is complete.
 
     CourseProgress:
       type: object

@@ -24,7 +24,7 @@ jest.mock('../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 8 
 
 // The assessments section belongs to M4; here we only check that the page shows it.
 jest.mock('./CourseAssessments', () => ({
-  CourseAssessments: ({ courseId }: { courseId: number }) => (
+  CourseAssessments: ({ courseId }: { courseId: string }) => (
     <p>Assessments for course {courseId}</p>
   ),
 }));
@@ -86,7 +86,7 @@ describe('LearnerCoursePage with the real backend', () => {
     unmount();
     enrolled.resolve(true);
     await enrolled.promise;
-    expect(contentService.getCourseContent).toHaveBeenCalledWith(1);
+    expect(contentService.getCourseContent).toHaveBeenCalledWith('1');
   });
 
   test('ignores a load that fails after the learner left the page', async () => {

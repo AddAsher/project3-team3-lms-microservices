@@ -32,12 +32,12 @@ describe('CourseOutline', () => {
     const onSelectLesson = jest.fn();
     render(<CourseOutline modules={mockModules} onSelectLesson={onSelectLesson} />);
     await userEvent.click(screen.getByRole('button', { name: /Classes/ }));
-    expect(onSelectLesson).toHaveBeenCalledWith(201);
+    expect(onSelectLesson).toHaveBeenCalledWith('201');
   });
 
   test('marks completed lessons with a check mark', () => {
     render(
-      <CourseOutline modules={mockModules} onSelectLesson={noop} completedLessonIds={[101]} />,
+      <CourseOutline modules={mockModules} onSelectLesson={noop} completedLessonIds={['101']} />,
     );
     expect(screen.getByRole('button', { name: /Variables/ })).toHaveTextContent('✓');
     expect(screen.getByRole('button', { name: /Loops/ })).not.toHaveTextContent('✓');

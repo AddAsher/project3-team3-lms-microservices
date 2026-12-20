@@ -1,7 +1,10 @@
 package com.syskan.lms.content.infrastructure;
 
 import com.syskan.lms.content.domain.CourseEnrolment;
+import com.syskan.lms.content.domain.EnrolmentStatus;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -12,6 +15,10 @@ import org.springframework.data.repository.query.Param;
 public interface CourseEnrolmentRepository extends JpaRepository<CourseEnrolment, CourseEnrolment.Key> {
 
     Optional<CourseEnrolment> findByCourseIdAndLearnerId(UUID courseId, UUID learnerId);
+
+    /** The learner's enrolments with one of these statuses, most recently changed first. */
+    List<CourseEnrolment> findByLearnerIdAndStatusInOrderByUpdatedAtDescCourseIdAsc(UUID learnerId,
+            Collection<EnrolmentStatus> statuses);
 
     /**
      * Inserts or updates the learner's enrolment in the course, unless a newer change is already

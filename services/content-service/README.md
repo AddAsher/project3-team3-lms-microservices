@@ -78,6 +78,7 @@ Same paths and bodies as the P2 monolith's M3 module (ids are UUIDs). Full contr
 | `PUT /api/v1/lessons/{lessonId}`, `DELETE /api/v1/lessons/{lessonId}` | owning TRAINER, ADMIN |
 | `PUT /api/v1/lessons/{lessonId}/progress` | enrolled LEARNER |
 | `GET /api/v1/courses/{courseId}/progress` | enrolled LEARNER (own progress) |
+| `GET /api/v1/content/my-courses` (new in P3, for the Learn page) | LEARNER: own CONFIRMED and COMPLETED enrolments with progress, most recently changed first |
 | `GET /api/v1/content/info` | any valid token (template sample endpoint) |
 | `GET /actuator/health/readiness`, `/actuator/health/liveness` | public (readiness includes the database) |
 | `GET /actuator/prometheus`, `/swagger-ui.html`, `/v3/api-docs` | public |

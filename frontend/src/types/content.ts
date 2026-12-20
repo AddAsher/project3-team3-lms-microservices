@@ -2,8 +2,8 @@ export type LessonType = 'VIDEO' | 'ARTICLE' | 'PDF' | 'LINK';
 export type ProgressStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED';
 
 export type Lesson = {
-  id: number;
-  moduleId: number;
+  id: string;
+  moduleId: string;
   title: string;
   lessonType: LessonType;
   description?: string;
@@ -14,8 +14,8 @@ export type Lesson = {
 };
 
 export type CourseModule = {
-  id: number;
-  courseId: number;
+  id: string;
+  courseId: string;
   title: string;
   description?: string;
   position: number;
@@ -23,7 +23,7 @@ export type CourseModule = {
 };
 
 export type LessonProgress = {
-  lessonId: number;
+  lessonId: string;
   learnerId: string;
   status: ProgressStatus;
   completedAt: string | null;

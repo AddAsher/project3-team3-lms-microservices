@@ -6,7 +6,8 @@ import { getCourseContent } from '../../../services/contentService';
 import type { CourseModule } from '../../../types/content';
 
 type CourseCurriculumProps = {
-  courseId: number;
+  /** M2's course id: a UUID string in P3 (M2's own mock ids are still numbers). */
+  courseId: number | string;
   courseTitle: string;
 };
 
@@ -26,7 +27,7 @@ export const CourseCurriculum = ({ courseId, courseTitle }: CourseCurriculumProp
   const [state, setState] = useState<LoadState>('loading');
 
   useEffect(() => {
-    getCourseContent(courseId).then(
+    getCourseContent(String(courseId)).then(
       (loaded) => {
         setModules(loaded);
         setState('loaded');
