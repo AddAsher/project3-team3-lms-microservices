@@ -1,5 +1,6 @@
 import { apiClient } from '../api/client';
 import { isBackendCourseUuid, resolveBackendCourseId } from './courseIdResolver';
+import { getCourseContent } from './contentService';
 import { MOCK_ENROLMENT } from './env';
 
 export type EntityId = number | string;
@@ -74,6 +75,20 @@ export interface NewAssessment {
   description?: string;
   attemptLimit?: number;
   questionIds: EntityId[];
+}
+
+export interface DraftLessonChoice {
+  id: EntityId;
+  title: string;
+}
+
+export interface AIDraftQuestion {
+  id: EntityId;
+  position: number;
+  prompt: string;
+  options: string[];
+  correctIndex: number;
+  status: 'DRAFT' | 'APPROVED';
 }
 
 interface MockState {
@@ -184,6 +199,24 @@ type ApiAssessment = {
 
 type ApiAssessmentQuestion = ApiQuestion;
 
+type ApiDraftQuestion = {
+  id: EntityId;
+  position: number;
+  prompt: string;
+  options: string[];
+  correctIndex: number;
+  status: 'DRAFT' | 'APPROVED';
+};
+
+type ApiReviewedQuestion = {
+  id: EntityId;
+  position: number;
+  prompt: string;
+  options: string[];
+  correctAnswers: number[];
+  status: 'DRAFT' | 'APPROVED';
+};
+
 type ApiAttemptAnswer = {
   questionId: string;
   selectedOptions: number[];
@@ -278,6 +311,10 @@ function toQuestionRequest(question: NewQuestion) {
 }
 
 export const assignmentService = {
+  isAIDraftingAvailable(): boolean {
+    return !MOCK_ENROLMENT;
+  },
+
   async listQuestionBank(courseId: EntityId): Promise<Question[]> {
     if (!MOCK_ENROLMENT) {
       const backendCourseId = await resolveBackendCourseId(courseId);
@@ -392,9 +429,13 @@ export const assignmentService = {
     };
   },
 
-  async createAssessment(courseId: EntityId, request: NewAssessment): Promise<AssessmentSummary> {
+  async createAssessment(
+    courseId: EntityId,
+    request: NewAssessment,
+    courseTitle?: string,
+  ): Promise<AssessmentSummary> {
     if (!MOCK_ENROLMENT) {
-      const backendCourseId = await resolveBackendCourseId(courseId);
+      const backendCourseId = await resolveBackendCourseId(courseId, courseTitle);
       const { data } = await apiClient.post<ApiAssessment>(
         `/courses/${encodeURIComponent(backendCourseId)}/assessments`,
         { title: request.title, attemptLimit: request.attemptLimit, questionIds: request.questionIds },
@@ -423,6 +464,60 @@ export const assignmentService = {
     return summaryOf(assessment);
   },
 
+  async listAIDraftLessons(courseId: EntityId, courseTitle?: string): Promise<DraftLessonChoice[]> {
+    if (MOCK_ENROLMENT) {
+      const numericCourseId = Number(courseId);
+      if (!Number.isSafeInteger(numericCourseId)) return [];
+      const modules = await getCourseContent(numericCourseId);
+      return modules.flatMap((module) =>
+        module.lessons.map((lesson) => ({ id: lesson.id, title: lesson.title })),
+      );
+    }
+
+    const backendCourseId = await resolveBackendCourseId(courseId, courseTitle);
+    const { data } = await apiClient.get<Array<{ lessons: DraftLessonChoice[] }>>(
+      `/courses/${encodeURIComponent(backendCourseId)}/modules`,
+    );
+    return data.flatMap((module) => module.lessons);
+  },
+
+  async draftAssessmentQuestions(
+    assessmentId: EntityId,
+    lessonId: EntityId,
+    count: number,
+  ): Promise<AIDraftQuestion[]> {
+    if (MOCK_ENROLMENT) {
+      throw new Error('AI quiz drafting requires the live enrolment-assessment service.');
+    }
+    const { data } = await apiClient.post<ApiDraftQuestion[]>(
+      `/assessments/${encodeURIComponent(String(assessmentId))}/questions/ai-draft`,
+      { lessonId, count },
+    );
+    return data;
+  },
+
+  async approveAIDraftQuestion(
+    assessmentId: EntityId,
+    questionId: EntityId,
+  ): Promise<AIDraftQuestion> {
+    if (MOCK_ENROLMENT) {
+      throw new Error('AI quiz review requires the live enrolment-assessment service.');
+    }
+    const { data } = await apiClient.patch<ApiReviewedQuestion>(
+      `/assessments/${encodeURIComponent(String(assessmentId))}/questions/${encodeURIComponent(
+        String(questionId),
+      )}/approve`,
+    );
+    return {
+      id: data.id,
+      position: data.position,
+      prompt: data.prompt,
+      options: data.options,
+      correctIndex: data.correctAnswers[0] ?? 0,
+      status: data.status,
+    };
+  },
+
   async publishAssessment(assessmentId: EntityId): Promise<AssessmentSummary> {
     if (!MOCK_ENROLMENT) {
       const { data } = await apiClient.patch<ApiAssessment>(
@@ -449,7 +544,9 @@ export const assignmentService = {
       return;
     }
     const state = readMockState();
-    const assessment = state.assessments.find((item) => String(item.id) === String(assessmentId));
+    const assessment = state.assessments.find(
+      (item) => String(item.id) === String(assessmentId),
+    );
     if (!assessment) throw new Error('Assessment was not found.');
     if (assessment.status !== 'DRAFT') throw new Error('Only draft assessments can be deleted.');
     state.assessments = state.assessments.filter((item) => String(item.id) !== String(assessmentId));
@@ -599,9 +696,7 @@ function changeMockAssessmentStatus(
   status: AssessmentStatus,
 ): AssessmentSummary {
   const state = readMockState();
-  const assessment = state.assessments.find(
-    (item) => String(item.id) === String(assessmentId),
-  );
+  const assessment = state.assessments.find((item) => String(item.id) === String(assessmentId));
   if (!assessment) return mockNotFound();
   if (
     (status === 'PUBLISHED' && assessment.status !== 'DRAFT') ||

@@ -64,9 +64,7 @@ describe('assignmentService API mode', () => {
       .mockResolvedValueOnce({ data: [question] })
       .mockResolvedValueOnce({ data: [assessment] })
       .mockResolvedValueOnce({ data: assessment })
-      .mockResolvedValueOnce({
-        data: [{ id: questionId, position: 1, prompt: 'Question?', type: 'SINGLE_CHOICE', options: question.options, points: 3 }],
-      })
+      .mockResolvedValueOnce({ data: [{ id: questionId, position: 1, prompt: 'Question?', type: 'SINGLE_CHOICE', options: question.options, points: 3 }] })
       .mockResolvedValueOnce({ data: [attempt] })
       .mockResolvedValueOnce({ data: [attempt] });
     const post = jest
@@ -186,5 +184,60 @@ describe('assignmentService API mode', () => {
     await expect(
       assignmentService.listMyAttempts(assessmentId, '00000000-0000-4000-8000-000000000008'),
     ).resolves.toMatchObject([{ answers: [{ selectedOption: 'B', correctOption: undefined }] }]);
+  });
+
+  test('loads lesson choices and calls the enrolment-assessment AI draft and approval endpoints', async () => {
+    const courseId = 'c8c0b21c-c7bc-4b67-8f5c-b93d432aef61';
+    const assessmentId = 'd8f81a38-6948-4cf5-b85f-188cb0b0c1a6';
+    const questionId = 'b6f2502b-3ca4-46ef-a4f5-c4ee4aebf581';
+    const lessonId = 'f7f2502b-3ca4-46ef-a4f5-c4ee4aebf580';
+    const get = jest.spyOn(apiClient, 'get').mockResolvedValue({
+      data: [{ lessons: [{ id: lessonId, title: 'Variables' }] }],
+    });
+    const post = jest.spyOn(apiClient, 'post').mockResolvedValue({
+      data: [
+        {
+          id: questionId,
+          position: 1,
+          prompt: 'What is a variable?',
+          options: ['A named value', 'A loop'],
+          correctIndex: 0,
+          status: 'DRAFT',
+        },
+      ],
+    });
+    const patch = jest.spyOn(apiClient, 'patch').mockResolvedValue({
+      data: {
+        id: questionId,
+        position: 1,
+        prompt: 'What is a variable?',
+        options: ['A named value', 'A loop'],
+        correctAnswers: [0],
+        status: 'APPROVED',
+      },
+    });
+
+    await expect(assignmentService.listAIDraftLessons(courseId, 'Java')).resolves.toEqual([
+      { id: lessonId, title: 'Variables' },
+    ]);
+    await expect(
+      assignmentService.draftAssessmentQuestions(assessmentId, lessonId, 5),
+    ).resolves.toMatchObject([{ id: questionId, correctIndex: 0, status: 'DRAFT' }]);
+    await expect(
+      assignmentService.approveAIDraftQuestion(assessmentId, questionId),
+    ).resolves.toMatchObject({
+      id: questionId,
+      correctIndex: 0,
+      status: 'APPROVED',
+    });
+
+    expect(get).toHaveBeenCalledWith(`/courses/${courseId}/modules`);
+    expect(post).toHaveBeenCalledWith(`/assessments/${assessmentId}/questions/ai-draft`, {
+      lessonId,
+      count: 5,
+    });
+    expect(patch).toHaveBeenCalledWith(
+      `/assessments/${assessmentId}/questions/${questionId}/approve`,
+    );
   });
 });

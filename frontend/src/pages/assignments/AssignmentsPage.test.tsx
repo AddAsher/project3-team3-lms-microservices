@@ -178,6 +178,68 @@ describe('AssignmentsPage', () => {
     expect(screen.getByText('No draft assessments.')).toBeInTheDocument();
   }, 15000);
 
+  test('trainers can create an AI draft, review its answers, and approve generated questions', async () => {
+    const user = userEvent.setup();
+    const generated = {
+      id: 'b6f2502b-3ca4-46ef-a4f5-c4ee4aebf581',
+      position: 1,
+      prompt: 'What is a variable?',
+      options: ['A named value', 'A loop', 'A method', 'A package'],
+      correctIndex: 0,
+      status: 'DRAFT' as const,
+    };
+    jest.spyOn(assignmentService, 'isAIDraftingAvailable').mockReturnValue(true);
+    jest.spyOn(assignmentService, 'draftAssessmentQuestions').mockResolvedValue([generated]);
+    jest.spyOn(assignmentService, 'approveAIDraftQuestion').mockResolvedValue({
+      ...generated,
+      status: 'APPROVED',
+    });
+    signInAs('TRAINER');
+    render(
+      <AuthProvider>
+        <AssignmentsPage />
+      </AuthProvider>,
+    );
+
+    await user.type(await screen.findByLabelText('Assessment title'), 'Variables AI quiz');
+    await user.selectOptions(await screen.findByLabelText('Lesson for AI draft'), '101');
+    await user.click(screen.getByRole('button', { name: 'Create AI Draft' }));
+
+    expect(
+      await screen.findByText(/Review and approve them before publishing/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Variables AI quiz' })).toBeInTheDocument();
+    expect(screen.getByText('A. A named value (correct answer)')).toBeInTheDocument();
+    const publish = screen.getByRole('button', { name: 'Publish Variables AI quiz' });
+    expect(publish).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Approve question' }));
+    expect(await screen.findByText('Status: APPROVED')).toBeInTheDocument();
+    expect(publish).toBeEnabled();
+    expect(assignmentService.draftAssessmentQuestions).toHaveBeenCalledWith(
+      expect.any(Number),
+      '101',
+      5,
+    );
+    expect(assignmentService.approveAIDraftQuestion).toHaveBeenCalledWith(
+      expect.any(Number),
+      generated.id,
+    );
+  });
+
+  test('AI drafting is clearly unavailable when the enrolment backend is mocked', async () => {
+    signInAs('TRAINER');
+    render(
+      <AuthProvider>
+        <AssignmentsPage />
+      </AuthProvider>,
+    );
+
+    expect(await screen.findByText('Connect to the live assessment backend to use AI drafting.'))
+      .toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create AI Draft' })).toBeDisabled();
+  });
+
   test('trainers see a learner attempt count and highest score', async () => {
     localStorage.clear();
     const draft = await assignmentService.createAssessment(1, {
