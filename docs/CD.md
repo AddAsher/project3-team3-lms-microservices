@@ -3,6 +3,8 @@
 P3-CI-002 (NFR-015, NFR-008, NFR-019; HLD §6). The decisions and why: [ASSUMPTIONS D-23](ASSUMPTIONS.md#d-23-delivery).
 The environments themselves (what dev, stage and prod-like are): [`ENVIRONMENTS.md`](ENVIRONMENTS.md). CI and the
 security scans that run before any of this: [`CI.md`](CI.md).
+What to do when a deploy is red, the runner, releases and rollback by hand, step by step:
+[runbook/platform.md](runbook/platform.md#cd-and-the-runner) (all runbooks: [runbook/README.md](runbook/README.md)).
 
 **In one sentence:** every merge into `dev` is built **once** into nine images tagged with the commit's SHA, those
 exact images are deployed to dev, and a release promotes **the same images** (same digests) to stage and, after

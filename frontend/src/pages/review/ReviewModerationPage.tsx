@@ -1,28 +1,56 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Alert, Badge, Button, Label } from '../../components/atoms';
 import { isApiError } from '../../api/errors';
 import { reviewService } from '../../services/reviewService';
-import type { ReviewItem } from '../../services/reviewService';
+import type { ModerationCourse, ReviewItem } from '../../services/reviewService';
 
 export default function ReviewModerationPage() {
   const [courseInput, setCourseInput] = useState('');
-  const [courseId, setCourseId] = useState<number | null>(null);
+  const [courseOptions, setCourseOptions] = useState<ModerationCourse[]>([]);
+  const [coursesLoading, setCoursesLoading] = useState(true);
+  const [coursesError, setCoursesError] = useState('');
+  const [refreshCount, setRefreshCount] = useState(0);
+  const [courseId, setCourseId] = useState<string | null>(null);
   const [items, setItems] = useState<ReviewItem[]>([]);
   const [page, setPage] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const [confirmId, setConfirmId] = useState<number | null>(null);
+  const [confirmId, setConfirmId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
 
-  async function fetchPage(id: number, requestedPage: number) {
-    let result = await reviewService.listForCourse(id, requestedPage);
+  useEffect(() => {
+    let cancelled = false;
+    reviewService.listReviewedCourses()
+      .then((courses) => {
+        if (!cancelled) setCourseOptions(courses);
+      })
+      .catch((failure: unknown) => {
+        if (!cancelled) setCoursesError(isApiError(failure) ? failure.message : 'Could not load courses.');
+      })
+      .finally(() => {
+        if (!cancelled) setCoursesLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [refreshCount]);
+
+  function refreshCourses() {
+    setCoursesError('');
+    setCoursesLoading(true);
+    setRefreshCount((count) => count + 1);
+  }
+
+  const courseName = courseOptions.find((course) => course.courseId === courseId)?.courseTitle
+    ?? ('Course ' + courseId);
+
+  async function fetchPage(id: string, requestedPage: number) {
+    let result = await reviewService.listForModeration(id, requestedPage);
 
     // After hiding the last item on a page, return to the previous page.
     if (requestedPage > 0 && result.content.length === 0) {
-      result = await reviewService.listForCourse(id, requestedPage - 1);
+      result = await reviewService.listForModeration(id, requestedPage - 1);
     }
 
     setItems(result.content);
@@ -32,7 +60,7 @@ export default function ReviewModerationPage() {
     setLoaded(true);
   }
 
-  async function load(id: number, requestedPage: number) {
+  async function load(id: string, requestedPage: number) {
     setBusy(true);
     setError('');
     setMessage('');
@@ -51,37 +79,37 @@ export default function ReviewModerationPage() {
 
   function handleLoad(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const id = Number(courseInput);
+    const id = courseInput.trim();
 
-    if (!Number.isSafeInteger(id) || id <= 0) {
-      setError('Enter a positive whole-number course ID.');
+    if (!id) {
+      setError('Choose a course.');
       return;
     }
 
     void load(id, 0);
   }
 
-  async function hideReview(id: number) {
+  async function moderateReview(id: string, restore: boolean) {
     if (courseId === null || busy) return;
 
     setBusy(true);
     setError('');
     setMessage('');
-    let hidden = false;
+    let changed = false;
 
     try {
-      await reviewService.hide(id);
-      hidden = true;
+      await (restore ? reviewService.restore(id) : reviewService.hide(id));
+      changed = true;
       setConfirmId(null);
       await fetchPage(courseId, page);
-      setMessage('Review hidden. It no longer appears in learner reviews or ratings.');
+      setMessage(restore ? 'Review restored.' : 'Review hidden. It no longer appears in learner reviews or ratings.');
     } catch (failure: unknown) {
-      if (hidden) {
+      if (changed) {
         setItems([]);
         setLoaded(false);
-        setError('The review was hidden, but refreshing failed. Load reviews again.');
+        setError('The review was updated, but refreshing failed. Load reviews again.');
       } else {
-        setError(isApiError(failure) ? failure.message : 'Could not hide the review.');
+        setError(isApiError(failure) ? failure.message : 'Could not moderate the review.');
       }
     } finally {
       setBusy(false);
@@ -100,22 +128,39 @@ export default function ReviewModerationPage() {
 
       <form onSubmit={handleLoad} className="space-y-3">
         <Label htmlFor="moderation-course" required>
-          Course ID
+          Course
         </Label>
-        <input
+        <select
           id="moderation-course"
-          type="number"
-          min="1"
-          step="1"
           required
-          disabled={busy}
+          disabled={busy || coursesLoading}
           value={courseInput}
-          onChange={(event) => setCourseInput(event.target.value)}
+          onChange={(event) => {
+            setCourseInput(event.target.value);
+            setLoaded(false);
+            setConfirmId(null);
+            setMessage('');
+            setError('');
+          }}
           className="w-full rounded-md border border-gray-300 bg-white p-3"
-        />
-        <Button type="submit" disabled={busy}>
-          Load reviews
-        </Button>
+        >
+          <option value="">{coursesLoading ? 'Loading courses…' : 'Choose a course'}</option>
+          {courseOptions.map((course) => (
+            <option key={course.courseId} value={course.courseId}>{course.courseTitle}</option>
+          ))}
+        </select>
+        {coursesError && <Alert variant="error">{coursesError}</Alert>}
+        {!coursesLoading && !coursesError && courseOptions.length === 0 && (
+          <p>No courses have reviews yet.</p>
+        )}
+        <div className="flex gap-3">
+          <Button type="submit" disabled={busy || coursesLoading || !courseInput}>
+            Load reviews
+          </Button>
+          <Button type="button" variant="secondary" disabled={busy || coursesLoading} onClick={refreshCourses}>
+            Refresh courses
+          </Button>
+        </div>
       </form>
 
       {busy && <p role="status">Working…</p>}
@@ -127,10 +172,10 @@ export default function ReviewModerationPage() {
       )}
 
       {loaded && (
-        <section aria-label={`Active reviews for course ${courseId}`} className="space-y-4">
-          <h2 className="text-lg font-semibold">Course {courseId}</h2>
+        <section aria-label={`Reviews for ${courseName}`} className="space-y-4">
+          <h2 className="text-lg font-semibold">{courseName}</h2>
 
-          {items.length === 0 && <p>No active reviews for this course.</p>}
+          {items.length === 0 && <p>No reviews for this course.</p>}
 
           {items.map((item) => (
             <article
@@ -138,6 +183,7 @@ export default function ReviewModerationPage() {
               className="space-y-3 rounded-lg border border-gray-200 bg-white p-5"
             >
               <p className="font-medium">{item.rating}/5 Stars</p>
+              <Badge variant={item.moderationStatus === 'HIDDEN' ? 'gray' : 'green'}>{item.moderationStatus ?? 'VISIBLE'}</Badge>
               {item.completionVerified === true && (
                 <Badge variant="green">Verified Completion</Badge>
               )}
@@ -158,14 +204,14 @@ export default function ReviewModerationPage() {
 
               {confirmId === item.id ? (
                 <div className="space-y-3">
-                  <p>Hide this review from learners and rating summaries?</p>
+                  <p>{item.moderationStatus === 'HIDDEN' ? 'Restore this review?' : 'Hide this review from learners and rating summaries?'}</p>
                   <div className="flex gap-3">
                     <Button
                       variant="danger"
                       disabled={busy}
-                      onClick={() => void hideReview(item.id)}
+                      onClick={() => void moderateReview(item.id, item.moderationStatus === 'HIDDEN')}
                     >
-                      Confirm hide
+                      {item.moderationStatus === 'HIDDEN' ? 'Confirm restore' : 'Confirm hide'}
                     </Button>
                     <Button variant="secondary" disabled={busy} onClick={() => setConfirmId(null)}>
                       Cancel
@@ -176,10 +222,10 @@ export default function ReviewModerationPage() {
                 <Button
                   variant="danger"
                   disabled={busy}
-                  aria-label={`Hide review ${item.id}`}
+                  aria-label={`${item.moderationStatus === 'HIDDEN' ? 'Restore' : 'Hide'} review ${item.id}`}
                   onClick={() => setConfirmId(item.id)}
                 >
-                  Hide review
+                  {item.moderationStatus === 'HIDDEN' ? 'Restore review' : 'Hide review'}
                 </Button>
               )}
             </article>

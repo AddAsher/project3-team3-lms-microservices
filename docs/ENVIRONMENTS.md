@@ -1,7 +1,8 @@
 # Environments: dev, test, stage and prod-like
 
 P3-ENV-002. The decisions and why: [ASSUMPTIONS D-22](ASSUMPTIONS.md#d-22-environments). Everything runs on one
-machine with Docker Desktop, one environment at a time (they use the same host ports).
+machine with Docker Desktop, one environment at a time (they use the same host ports). Step by step (start, check,
+back up, recover, roll back): [runbook/platform.md](runbook/platform.md); all runbooks: [runbook/README.md](runbook/README.md).
 
 ## At a glance
 

@@ -10,6 +10,7 @@ Revature Project 3: converting the P2 LMS modular monolith into independently de
 - Design: [`docs/`](docs/) (HLD/LLD, backlog workbook)
 - **Assumptions and design decisions: [`docs/ASSUMPTIONS.md`](docs/ASSUMPTIONS.md)** — read this first; it resolves conflicts between the provided documents.
 - Architecture decision records: [`docs/adr/`](docs/adr/) 
+- **Runbooks** (operate and troubleshoot the stack, triage by symptom): [`docs/runbook/`](docs/runbook/README.md)
 
 ## Services
 
@@ -33,8 +34,8 @@ contracts/     openapi/ specs and events/ JSON Schemas — the only thing servic
 config-repo/   files served by config-server ({service}-{profile}.yml)
 infra/         compose/, observability/, kafka/, db/
 frontend/      React + TypeScript + Vite (the web app; served by the web container on :5173)
-tests/         api/ (curl), e2e/ (Playwright), perf/ (k6)
-docs/          design docs, ADRs, assumptions, runbook
+tests/         api/ (PowerShell API scripts), e2e/ (Playwright), perf/ (k6)
+docs/          design docs, ADRs, assumptions, runbooks (docs/runbook/)
 ```
 
 ## Prerequisites
