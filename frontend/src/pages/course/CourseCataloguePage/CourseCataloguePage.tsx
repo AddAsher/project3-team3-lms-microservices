@@ -5,8 +5,6 @@ import './CourseCataloguePage.css';
 import '../../../styles/components.css';
 import { useCourseCategories } from '../useCourseCategories';
 import { getPublishedCourses } from '../../../services/courseCatalogue';
-import { liveCourseService } from '../../../services/liveCourseService';
-import { MOCK_COURSE } from '../../../services/env';
 import { enrollmentService } from '../../../services/enrollmentService';
 import type { EnrollmentStatus } from '../../../types/enrollment';
 
@@ -16,7 +14,7 @@ type CourseCatalogueProps = {
 };
 
 export default function CourseCataloguePage({ onViewDetails, learnerId }: CourseCatalogueProps) {
-  const { categories: courseCategories, categoriesFailed } = useCourseCategories();
+  const { categories: courseCategories } = useCourseCategories();
   const [publishedCourses, setPublishedCourses] = useState<Course[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -51,7 +49,7 @@ export default function CourseCataloguePage({ onViewDetails, learnerId }: Course
       if (!isActive) return;
 
       try {
-        const courses = !MOCK_COURSE ? await liveCourseService.catalogue() : getPublishedCourses();
+        const courses = getPublishedCourses();
         if (isActive) setPublishedCourses(courses);
       } catch {
         if (isActive) setLoadError('Courses could not be loaded. Please try again.');
@@ -161,8 +159,6 @@ export default function CourseCataloguePage({ onViewDetails, learnerId }: Course
 
         <span className="catalogue-count">{filteredCourses.length} Courses</span>
       </header>
-
-      {categoriesFailed && <p role="alert">Course categories could not be loaded.</p>}
       {enrollmentLoadError && (
         <div className="catalogue-enrollment-message" role="alert">
           <span>{enrollmentLoadError}</span>

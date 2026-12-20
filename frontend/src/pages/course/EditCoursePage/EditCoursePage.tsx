@@ -2,8 +2,6 @@ import { useState } from 'react';
 import { userHasRole } from '../../../auth/roles';
 import { getDraftCourses, updateDraftCourse } from '../../../services/courseStorage';
 import type { CourseDraft } from '../../../services/courseStorage';
-import { liveCourseService } from '../../../services/liveCourseService';
-import { MOCK_COURSE } from '../../../services/env';
 import '../CreateCoursePage/CreateCoursePage.css';
 import { useCourseCategories } from '../useCourseCategories';
 import { useAuth } from '../../../context/AuthContext';
@@ -12,24 +10,20 @@ import { useActiveTrainers } from '../useActiveTrainers';
 type EditCoursePageProps = {
   courseId: number;
   onBack: () => void;
-  initialCourse?: CourseDraft;
 };
 
 type EditableCourseField = 'title' | 'category' | 'summary';
 type FieldErrors = Partial<Record<EditableCourseField, string>>;
 
-export default function EditCoursePage({ courseId, onBack, initialCourse }: EditCoursePageProps) {
+export default function EditCoursePage({ courseId, onBack }: EditCoursePageProps) {
   const { user } = useAuth();
 
   // Find the course selected by the trainer.
-  const { categories: courseCategories, categoriesFailed } = useCourseCategories();
+  const { categories: courseCategories } = useCourseCategories();
   const [course] = useState<CourseDraft | undefined>(() =>
-    !MOCK_COURSE
-      ? initialCourse
-      : getDraftCourses().find(
-          (item) =>
-            item.id === courseId && (userHasRole(user, 'ADMIN') || item.trainerId === user?.id),
-        ),
+    getDraftCourses().find(
+      (item) => item.id === courseId && (userHasRole(user, 'ADMIN') || item.trainerId === user?.id),
+    ),
   );
 
   // Pre-fill the form using the saved course.
@@ -98,9 +92,7 @@ export default function EditCoursePage({ courseId, onBack, initialCourse }: Edit
     };
 
     try {
-      if (!MOCK_COURSE) {
-        await liveCourseService.edit(updatedCourse);
-      } else if (!updateDraftCourse(updatedCourse)) {
+      if (!updateDraftCourse(updatedCourse)) {
         setError('Course was not found. Changes were not saved.');
         return;
       }
@@ -108,9 +100,7 @@ export default function EditCoursePage({ courseId, onBack, initialCourse }: Edit
       // Return to Manage Courses after saving.
       onBack();
     } catch {
-      setError(
-        !MOCK_COURSE ? 'Unable to save changes.' : 'Unable to save changes in this browser.',
-      );
+      setError('Unable to save changes in this browser.');
     }
   };
 
@@ -120,8 +110,6 @@ export default function EditCoursePage({ courseId, onBack, initialCourse }: Edit
         <h1>Edit Course</h1>
         <p>Update your course information.</p>
       </div>
-
-      {categoriesFailed && <p role="alert">Course categories could not be loaded.</p>}
       <form className="create-course-form" noValidate onSubmit={handleUpdate}>
         <div className="create-form-group">
           <label htmlFor="edit-trainer">Assigned Trainer</label>
