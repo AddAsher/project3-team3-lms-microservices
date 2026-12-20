@@ -54,18 +54,23 @@ describe('ModuleEditor', () => {
     const updated = onChange.mock.calls[0][0];
     expect(updated.lessons).toHaveLength(4);
     expect(updated.lessons[3]).toEqual(
-      expect.objectContaining({ title: 'Arrays', id: 104, moduleId: 1, position: 4 }),
+      expect.objectContaining({
+        title: 'Arrays',
+        id: expect.stringMatching(/^new-/),
+        moduleId: '1',
+        position: 4,
+      }),
     );
   });
 
-  test('gives the first lesson of an empty module id 1', async () => {
+  test('gives the first lesson of an empty module a temporary id and position 1', async () => {
     const onChange = jest.fn();
     render(<ModuleEditor module={{ ...javaBasics, lessons: [] }} onChange={onChange} />);
     await userEvent.type(screen.getByLabelText('Title'), 'Arrays');
     await userEvent.type(screen.getByLabelText('URL'), 'https://example.com/arrays');
     await userEvent.click(screen.getByRole('button', { name: 'Save lesson' }));
     expect(onChange.mock.calls[0][0].lessons[0]).toEqual(
-      expect.objectContaining({ id: 1, position: 1 }),
+      expect.objectContaining({ id: expect.stringMatching(/^new-/), position: 1 }),
     );
   });
 

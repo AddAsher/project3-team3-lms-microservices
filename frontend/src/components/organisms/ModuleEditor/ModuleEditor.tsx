@@ -1,5 +1,6 @@
 import type { CourseModule, LessonDraft } from '../../../types/content';
 import { moveItem } from '../../../utils/moveItem';
+import { temporaryId } from '../../../utils/temporaryId';
 import { ReorderControls } from '../../molecules/ReorderControls/ReorderControls';
 import { LessonForm } from '../LessonForm/LessonForm';
 
@@ -20,7 +21,7 @@ export const ModuleEditor = ({ module, onChange }: ModuleEditorProps) => {
   const addLesson = (draft: LessonDraft) => {
     const newLesson = {
       ...draft,
-      id: Math.max(0, ...lessons.map((lesson) => lesson.id)) + 1, // temporary id until the backend gives a real one
+      id: temporaryId(), // until the backend gives a real one
       moduleId: module.id,
       position: lessons.length + 1, // goes at the end
     };

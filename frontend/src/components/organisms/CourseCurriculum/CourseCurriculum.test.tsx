@@ -49,14 +49,14 @@ describe('CourseCurriculum', () => {
   test('says "1 lesson" and leaves out a missing duration', async () => {
     jest.spyOn(contentService, 'getCourseContent').mockResolvedValue([
       {
-        id: 1,
-        courseId: 1,
+        id: '1',
+        courseId: '1',
         title: 'Only',
         position: 1,
         lessons: [
           {
-            id: 9,
-            moduleId: 1,
+            id: '9',
+            moduleId: '1',
             title: 'Read me',
             lessonType: 'LINK',
             resourceUrl: 'https://example.com',

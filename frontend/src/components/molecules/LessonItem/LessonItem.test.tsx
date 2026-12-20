@@ -18,7 +18,7 @@ describe('LessonItem', () => {
     const onSelect = jest.fn();
     render(<LessonItem lesson={variables} onSelect={onSelect} />);
     await userEvent.click(screen.getByRole('button'));
-    expect(onSelect).toHaveBeenCalledWith(101);
+    expect(onSelect).toHaveBeenCalledWith('101');
   });
 
   test('hides the duration when the lesson has none', () => {
