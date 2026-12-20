@@ -9,6 +9,7 @@ jest.mock('../../services/env', () => ({
 jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
 
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useAuth } from '../../context/AuthContext';
 import { assignmentService } from '../../services/assignmentService';
 import { enrollmentService } from '../../services/enrollmentService';
@@ -61,6 +62,30 @@ describe('AssignmentsPage with live course loading', () => {
     expect(screen.getByText('You do not have a course to manage yet.')).toBeInTheDocument();
   });
 
+  test('allows administrators to see the full managed course list', async () => {
+    jest.mocked(useAuth).mockReturnValue({
+      user: { id: trainerId, roles: ['TRAINER', 'ADMIN'] },
+    } as ReturnType<typeof useAuth>);
+    jest.spyOn(assignmentService, 'listManagedCourses').mockResolvedValue([
+      {
+        id: 'c8c0b21c-c7bc-4b67-8f5c-b93d432aef61',
+        title: 'Owned course',
+        trainerId,
+      },
+      {
+        id: 'd8f81a38-6948-4cf5-b85f-188cb0b0c1a6',
+        title: 'Another trainer course',
+        trainerId: learnerId,
+      },
+    ]);
+    jest.spyOn(assignmentService, 'listQuestionBank').mockResolvedValue([]);
+    jest.spyOn(assignmentService, 'listAssessments').mockResolvedValue([]);
+
+    render(<AssignmentsPage />);
+
+    expect((await screen.findByLabelText('Course')).querySelectorAll('option')).toHaveLength(2);
+  });
+
   test('shows newly created courses to learners who have a confirmed enrolment', async () => {
     const courseId = 'c8c0b21c-c7bc-4b67-8f5c-b93d432aef61';
     jest.mocked(useAuth).mockReturnValue({
@@ -95,6 +120,114 @@ describe('AssignmentsPage with live course loading', () => {
 
     expect(await screen.findByRole('tab', { name: 'New published course' })).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: 'First assessment' })).toBeInTheDocument();
+  });
+
+  test('does not expose an answer key when an attempt omits it', async () => {
+    const courseId = 'c8c0b21c-c7bc-4b67-8f5c-b93d432aef61';
+    const assessmentId = 'd8f81a38-6948-4cf5-b85f-188cb0b0c1a6';
+    const questionId = 'e8b71a38-6948-4cf5-b85f-188cb0b0c1a7';
+    signIn('LEARNER', learnerId);
+    jest.spyOn(enrollmentService, 'listMyEnrollments').mockResolvedValue([
+      {
+        id: 'f8a71a38-6948-4cf5-b85f-188cb0b0c1a8',
+        learnerId,
+        courseId,
+        status: 'CONFIRMED',
+        lastEnrolledAt: '2026-12-20T00:00:00.000Z',
+      },
+    ]);
+    jest.spyOn(enrollmentService, 'getCourseSummary').mockResolvedValue({
+      id: courseId,
+      title: 'Enrolled course',
+    });
+    jest.spyOn(assignmentService, 'listAssessments').mockResolvedValue([
+      {
+        id: assessmentId,
+        courseId,
+        title: 'Published quiz',
+        description: null,
+        status: 'PUBLISHED',
+        attemptLimit: 2,
+      },
+    ]);
+    jest.spyOn(assignmentService, 'listMyAttempts').mockResolvedValue([
+      {
+        id: 'a8b71a38-6948-4cf5-b85f-188cb0b0c1a9',
+        assessmentId,
+        attemptNumber: 1,
+        scorePoints: 0,
+        maximumPoints: 1,
+        scorePercent: 0,
+        submittedAt: '2026-12-20T00:00:00.000Z',
+        answers: [{ questionId, selectedOption: 'B', correct: false, pointsAwarded: 0 }],
+      },
+    ]);
+    jest.spyOn(assignmentService, 'getAssessment').mockResolvedValue({
+      id: assessmentId,
+      courseId,
+      title: 'Published quiz',
+      description: null,
+      status: 'PUBLISHED',
+      attemptLimit: 2,
+      questions: [
+        {
+          id: questionId,
+          courseId,
+          prompt: 'Question without an answer key',
+          optionA: 'First',
+          optionB: 'Second',
+          optionC: 'Third',
+          optionD: 'Fourth',
+          points: 1,
+        },
+      ],
+    });
+
+    const user = userEvent.setup();
+    render(<AssignmentsPage />);
+
+    await user.click(await screen.findByRole('button', { name: 'Review past attempts' }));
+    expect(
+      await screen.findByText('Correct answer information is unavailable for this attempt.'),
+    ).toBeInTheDocument();
+  });
+
+  test('reports when an enrolled learner cannot open an assessment', async () => {
+    const courseId = 'c8c0b21c-c7bc-4b67-8f5c-b93d432aef61';
+    signIn('LEARNER', learnerId);
+    jest.spyOn(enrollmentService, 'listMyEnrollments').mockResolvedValue([
+      {
+        id: 'f8a71a38-6948-4cf5-b85f-188cb0b0c1a8',
+        learnerId,
+        courseId,
+        status: 'CONFIRMED',
+        lastEnrolledAt: '2026-12-20T00:00:00.000Z',
+      },
+    ]);
+    jest.spyOn(enrollmentService, 'getCourseSummary').mockResolvedValue({
+      id: courseId,
+      title: 'Enrolled course',
+    });
+    jest.spyOn(assignmentService, 'listAssessments').mockResolvedValue([
+      {
+        id: 'd8f81a38-6948-4cf5-b85f-188cb0b0c1a6',
+        courseId,
+        title: 'Published quiz',
+        description: null,
+        status: 'PUBLISHED',
+        attemptLimit: 1,
+      },
+    ]);
+    jest.spyOn(assignmentService, 'listMyAttempts').mockResolvedValue([]);
+    jest.spyOn(assignmentService, 'getAssessment').mockRejectedValue(new Error('offline'));
+
+    const user = userEvent.setup();
+    render(<AssignmentsPage />);
+
+    await user.click(await screen.findByRole('button', { name: 'Start assessment' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This assessment could not be opened.',
+    );
   });
 });
 

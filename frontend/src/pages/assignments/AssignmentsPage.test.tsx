@@ -188,12 +188,22 @@ describe('AssignmentsPage', () => {
       correctIndex: 0,
       status: 'DRAFT' as const,
     };
-    jest.spyOn(assignmentService, 'isAIDraftingAvailable').mockReturnValue(true);
-    jest.spyOn(assignmentService, 'draftAssessmentQuestions').mockResolvedValue([generated]);
-    jest.spyOn(assignmentService, 'approveAIDraftQuestion').mockResolvedValue({
+    const anotherGenerated = {
       ...generated,
-      status: 'APPROVED',
-    });
+      id: 'c6f2502b-3ca4-46ef-a4f5-c4ee4aebf582',
+      position: 2,
+      prompt: 'What is a class?',
+    };
+    jest.spyOn(assignmentService, 'isAIDraftingAvailable').mockReturnValue(true);
+    jest
+      .spyOn(assignmentService, 'draftAssessmentQuestions')
+      .mockResolvedValue([generated, anotherGenerated]);
+    jest.spyOn(assignmentService, 'approveAIDraftQuestion').mockImplementation(
+      async (_assessmentId, questionId) => ({
+        ...(questionId === generated.id ? generated : anotherGenerated),
+        status: 'APPROVED',
+      }),
+    );
     signInAs('TRAINER');
     render(
       <AuthProvider>
@@ -209,12 +219,17 @@ describe('AssignmentsPage', () => {
       await screen.findByText(/Review and approve them before publishing/),
     ).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Variables AI quiz' })).toBeInTheDocument();
-    expect(screen.getByText('A. A named value (correct answer)')).toBeInTheDocument();
+    expect(screen.getAllByText('A. A named value (correct answer)')).toHaveLength(2);
     const publish = screen.getByRole('button', { name: 'Publish Variables AI quiz' });
     expect(publish).toBeDisabled();
 
-    await user.click(screen.getByRole('button', { name: 'Approve question' }));
+    await user.click(screen.getAllByRole('button', { name: 'Approve question' })[0]);
     expect(await screen.findByText('Status: APPROVED')).toBeInTheDocument();
+    expect(screen.getByText('Status: DRAFT')).toBeInTheDocument();
+    expect(publish).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Approve question' }));
+    expect(await screen.findAllByText('Status: APPROVED')).toHaveLength(2);
     expect(publish).toBeEnabled();
     expect(assignmentService.draftAssessmentQuestions).toHaveBeenCalledWith(
       expect.any(Number),
