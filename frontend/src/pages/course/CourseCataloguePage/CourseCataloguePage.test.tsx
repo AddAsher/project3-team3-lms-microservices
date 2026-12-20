@@ -1,5 +1,6 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { enrollmentService } from '../../../services/enrollmentService';
 import CourseCataloguePage from './CourseCataloguePage';
 
 describe('CourseCataloguePage', () => {
@@ -90,3 +91,55 @@ describe('CourseCataloguePage', () => {
     await user.click(within(courseCard!).getByRole('button', { name: 'View Details' }));
   });
 });
+
+test('recovers when retrying enrollment status after two failures', async () => {
+  const list = jest
+    .spyOn(enrollmentService, 'listMyEnrollments')
+    .mockRejectedValueOnce(new Error('Offline'))
+    .mockRejectedValueOnce(new Error('Still offline'))
+    .mockResolvedValueOnce([]);
+  try {
+    render(<CourseCataloguePage learnerId="learner" onViewDetails={jest.fn()} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Enrollment status could not be loaded.',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(list).toHaveBeenCalledTimes(3);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await userEvent.type(screen.getByRole('searchbox'), 'no-course-matches-this');
+    expect(screen.getByText(/No courses found/)).toBeInTheDocument();
+  } finally {
+    list.mockRestore();
+  }
+});
+
+test.each([true, false])(
+  'ignores a stale learner enrollment response (success %s)',
+  async (success) => {
+    let resolve!: (value: []) => void;
+    let reject!: (error: Error) => void;
+    const stale = new Promise<[]>((yes, no) => {
+      resolve = yes;
+      reject = no;
+    });
+    const list = jest
+      .spyOn(enrollmentService, 'listMyEnrollments')
+      .mockReturnValueOnce(stale)
+      .mockResolvedValueOnce([]);
+    try {
+      const view = render(<CourseCataloguePage learnerId="previous" onViewDetails={jest.fn()} />);
+      await screen.findByRole('heading', { name: 'Explore Courses' });
+      view.rerender(<CourseCataloguePage learnerId="current" onViewDetails={jest.fn()} />);
+      await act(async () => {
+        if (success) resolve([]);
+        else reject(new Error('Old request failed'));
+      });
+      expect(list).toHaveBeenLastCalledWith('current');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    } finally {
+      list.mockRestore();
+    }
+  },
+);

@@ -61,7 +61,9 @@ afterEach(() => {
 test('learner searches the paginated catalogue with a category and level and opens a UUID course', async () => {
   const user = userEvent.setup();
   const get = jest.spyOn(apiClient, 'get').mockImplementation(async (path: string) => ({
-    data: path.startsWith('/courses?') ? { content: [course], totalPages: 2, page: 0 } : course,
+    data: path.startsWith('/courses?')
+      ? { content: [course], totalPages: 2, page: path.includes('page=1') ? 1 : 0 }
+      : course,
   }));
   open('/courses');
   await screen.findByRole('link', { name: course.title });
@@ -77,6 +79,10 @@ test('learner searches the paginated catalogue with a category and level and ope
   await user.click(screen.getByRole('button', { name: 'Next' }));
   await waitFor(() =>
     expect(get).toHaveBeenLastCalledWith(expect.stringContaining('page=1'), expect.anything()),
+  );
+  await user.click(screen.getByRole('button', { name: 'Previous' }));
+  await waitFor(() =>
+    expect(get).toHaveBeenLastCalledWith(expect.stringContaining('page=0'), expect.anything()),
   );
   await user.click(await screen.findByRole('link', { name: course.title }));
   expect(await screen.findByRole('heading', { name: course.title })).toBeInTheDocument();

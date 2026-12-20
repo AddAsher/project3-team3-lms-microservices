@@ -1,3 +1,5 @@
+const m2Coverage = { lines: 95.01, statements: 95.01, functions: 95.01, branches: 95.01 };
+
 module.exports = {
   testEnvironment: 'jsdom',
   setupFilesAfterEnv: ['<rootDir>/src/setupTests.ts'],
@@ -21,23 +23,12 @@ module.exports = {
   ],
   coverageThreshold: {
     global: { lines: 95, statements: 95, functions: 95, branches: 90 },
-    './src/pages/course/LiveCoursePages.tsx': {
-      lines: 95.01,
-      statements: 95.01,
-      functions: 95.01,
-      branches: 95.01,
-    },
-    './src/pages/course/courseRouteElements.tsx': {
-      lines: 95.01,
-      statements: 95.01,
-      functions: 95.01,
-      branches: 95.01,
-    },
-    './src/services/courseApi.ts': {
-      lines: 95.01,
-      statements: 95.01,
-      functions: 95.01,
-      branches: 95.01,
-    },
+    './src/pages/course/': m2Coverage,
+    './src/pages/course/LiveCoursePages.tsx': m2Coverage,
+    './src/pages/course/courseRouteElements.tsx': m2Coverage,
+    './src/services/courseApi.ts': m2Coverage,
+    './src/services/courseCatalogue.ts': m2Coverage,
+    './src/services/courseStorage.ts': m2Coverage,
+    './src/services/liveCourseService.ts': m2Coverage,
   },
 };
