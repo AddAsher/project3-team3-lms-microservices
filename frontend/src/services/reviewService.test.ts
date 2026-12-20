@@ -2,108 +2,98 @@ import { apiClient } from '../api/client';
 import { reviewApi as reviewService } from './reviewService';
 
 jest.mock('../api/client', () => ({
-  apiClient: {
-    get: jest.fn(),
-    post: jest.fn(),
-    delete: jest.fn(),
-  },
+  apiClient: { get: jest.fn(), post: jest.fn(), patch: jest.fn() },
 }));
+
+const courseId = '00000000-0000-4000-8000-000000000101';
+const enrolmentId = '00000000-0000-4000-8000-000000000001';
+const reviewId = '00000000-0000-4000-8000-000000000007';
 
 beforeEach(() => {
   jest.resetAllMocks();
 });
 
-test('loads completed enrollments', async () => {
-  jest.mocked(apiClient.get).mockResolvedValue({
-    data: [
-      { id: 1, courseId: 101, status: 'COMPLETED' },
-      { id: 2, courseId: 102, status: 'ENROLLED' },
-    ],
-  });
-
+test('loads eligible enrolments and their actual course titles', async () => {
+  jest.mocked(apiClient.get)
+    .mockResolvedValueOnce({ data: [{ id: enrolmentId, courseId }] })
+    .mockResolvedValueOnce({ data: { title: 'Data Analytics' } });
   await expect(reviewService.getCompletedEnrolments()).resolves.toEqual([
-    { id: 1, courseId: 101, status: 'COMPLETED' },
+    { id: enrolmentId, courseId, status: 'COMPLETED', courseTitle: 'Data Analytics' },
   ]);
-
-  expect(apiClient.get).toHaveBeenCalledWith('/enrolments');
+  expect(apiClient.get).toHaveBeenCalledWith('/review/eligible-enrolments');
+  expect(apiClient.get).toHaveBeenCalledWith(`/courses/${courseId}`);
 });
 
-test('submits a review using its enrollment ID', async () => {
-  const request = {
-    rating: 4,
-    reviewText: 'Helpful examples.',
-  };
-
-  jest.mocked(apiClient.post).mockResolvedValue({ data: { id: 1 } });
-
-  await reviewService.create(1, request);
-
-  expect(apiClient.post).toHaveBeenCalledWith('/enrolments/1/reviews', request);
+test.each([{}, null])('keeps eligible enrolment when course title is unavailable (%p)', async (result) => {
+  const get = jest.mocked(apiClient.get).mockResolvedValueOnce({ data: [{ id: enrolmentId, courseId }] });
+  if (result === null) get.mockRejectedValueOnce(new Error('Course unavailable'));
+  else get.mockResolvedValueOnce({ data: result });
+  await expect(reviewService.getCompletedEnrolments()).resolves.toEqual([
+    { id: enrolmentId, courseId, status: 'COMPLETED' },
+  ]);
 });
 
-test('loads a page of course reviews', async () => {
-  const page = {
-    content: [
-      {
-        id: 7,
-        rating: 4,
-        reviewText: 'Helpful examples.',
-        createdAt: '2026-12-05T01:00:00',
-      },
-    ],
-    page: 0,
-    size: 5,
-    totalElements: 1,
-    totalPages: 1,
-  };
-
-  jest.mocked(apiClient.get).mockResolvedValue({ data: page });
-
-  await expect(reviewService.listForCourse(101, 0)).resolves.toEqual(page);
-
-  expect(apiClient.get).toHaveBeenCalledWith('/courses/101/reviews', {
-    params: { page: 0, size: 5 },
+test('submits comment payload with a UUID and preserves both answers', async () => {
+  await reviewService.create(enrolmentId, { rating: 4, reviewText: 'Helpful',
+    whatHelpedMost: 'Labs', whatCouldImprove: 'Examples' });
+  expect(apiClient.post).toHaveBeenCalledWith(`/enrolments/${enrolmentId}/reviews`, {
+    rating: 4, comment: 'What helped most: Labs\n\nWhat could improve: Examples',
+  });
+  await reviewService.create(enrolmentId, { rating: 5, reviewText: 'Helpful' });
+  expect(apiClient.post).toHaveBeenLastCalledWith(`/enrolments/${enrolmentId}/reviews`, {
+    rating: 5, comment: 'Helpful',
   });
 });
 
-test('loads the course rating summary', async () => {
-  const summary = {
-    courseId: 101,
-    reviewCount: 2,
-    averageRating: 4.5,
-  };
-
-  jest.mocked(apiClient.get).mockResolvedValue({ data: summary });
-
-  await expect(reviewService.getSummary(101)).resolves.toEqual(summary);
-
-  expect(apiClient.get).toHaveBeenCalledWith('/courses/101/reviews/summary');
+test('maps and paginates the real visible review list', async () => {
+  const data = [{ id: reviewId, courseId, rating: 4, comment: 'Helpful',
+    createdAt: '2026-12-05T01:00:00Z', moderationStatus: 'VISIBLE' }];
+  jest.mocked(apiClient.get).mockResolvedValue({ data });
+  await expect(reviewService.listForCourse(courseId)).resolves.toMatchObject({
+    content: [{ id: reviewId, rating: 4, reviewText: 'Helpful', completionVerified: true }],
+    page: 0, totalElements: 1, totalPages: 1,
+  });
+  await expect(reviewService.listForCourse(courseId, 1)).resolves.toMatchObject({ content: [] });
+  expect(apiClient.get).toHaveBeenCalledWith(`/review/courses/${courseId}/reviews`);
 });
 
-test('hides a review', async () => {
-  jest.mocked(apiClient.delete).mockResolvedValue({ data: undefined });
-
-  await reviewService.hide(7);
-
-  expect(apiClient.delete).toHaveBeenCalledWith('/reviews/7');
+test('loads hidden reviews as admin and gets the real summary', async () => {
+  jest.mocked(apiClient.get)
+    .mockResolvedValueOnce({ data: [{ id: reviewId, courseId, rating: 4, comment: 'Helpful',
+      createdAt: '2026-12-05T01:00:00Z', moderationStatus: 'HIDDEN' }] })
+    .mockResolvedValueOnce({ data: { courseId, reviewCount: 0, averageRating: null } });
+  await expect(reviewService.listForModeration(courseId)).resolves.toMatchObject({
+    content: [{ moderationStatus: 'HIDDEN' }],
+  });
+  expect(apiClient.get).toHaveBeenCalledWith('/admin/reviews', { params: { courseId } });
+  await expect(reviewService.getSummary(courseId)).resolves.toEqual({ courseId, reviewCount: 0, averageRating: null });
+  expect(apiClient.get).toHaveBeenCalledWith(`/courses/${courseId}/rating`);
 });
-test('loads the actual title of each completed course', async () => {
-  jest
-    .mocked(apiClient.get)
-    .mockResolvedValueOnce({ data: [{ id: 7, courseId: 13, status: 'COMPLETED' }] })
-    .mockResolvedValueOnce({ data: { id: 13, title: 'Data Analytics' } });
-  await expect(reviewService.getCompletedEnrolments()).resolves.toEqual([
-    { id: 7, courseId: 13, status: 'COMPLETED', courseTitle: 'Data Analytics' },
+
+test('loads only reviewed courses, resolves names and retains unavailable courses', async () => {
+  const secondCourse = '00000000-0000-4000-8000-000000000102';
+  const thirdCourse = '00000000-0000-4000-8000-000000000103';
+  jest.mocked(apiClient.get)
+    .mockResolvedValueOnce({ data: [
+      { courseId, reviewCount: 2 },
+      { courseId: secondCourse, reviewCount: 1 },
+      { courseId: thirdCourse, reviewCount: 1 },
+    ] })
+    .mockResolvedValueOnce({ data: { title: 'Java Fundamentals' } })
+    .mockRejectedValueOnce(new Error('Course unavailable'))
+    .mockResolvedValueOnce({ data: { title: '' } });
+  await expect(reviewService.listReviewedCourses()).resolves.toEqual([
+    { courseId: secondCourse, courseTitle: 'Course ' + secondCourse, reviewCount: 1 },
+    { courseId: thirdCourse, courseTitle: 'Course ' + thirdCourse, reviewCount: 1 },
+    { courseId, courseTitle: 'Java Fundamentals', reviewCount: 2 },
   ]);
-  expect(apiClient.get).toHaveBeenCalledWith('/courses/13');
+  expect(apiClient.get).toHaveBeenCalledWith('/admin/reviews/courses');
+  expect(apiClient.get).toHaveBeenCalledWith('/courses/' + courseId);
 });
 
-test('keeps a completed enrollment when its course title cannot be loaded', async () => {
-  jest
-    .mocked(apiClient.get)
-    .mockResolvedValueOnce({ data: [{ id: 7, courseId: 13, status: 'COMPLETED' }] })
-    .mockRejectedValueOnce(new Error('Course unavailable'));
-  await expect(reviewService.getCompletedEnrolments()).resolves.toEqual([
-    { id: 7, courseId: 13, status: 'COMPLETED' },
-  ]);
+test('moderates by PATCH rather than DELETE', async () => {
+  await reviewService.hide(reviewId);
+  expect(apiClient.patch).toHaveBeenCalledWith(`/admin/reviews/${reviewId}/moderation`, { status: 'HIDDEN' });
+  await reviewService.restore(reviewId);
+  expect(apiClient.patch).toHaveBeenLastCalledWith(`/admin/reviews/${reviewId}/moderation`, { status: 'VISIBLE' });
 });

@@ -1,0 +1,281 @@
+openapi: 3.1.0
+info:
+  title: review-service
+  version: 0.0.1-SNAPSHOT
+servers:
+- url: /
+security:
+- bearerAuth: []
+paths:
+  /api/v1/enrolments/{id}/reviews:
+    post:
+      tags:
+      - review-controller
+      operationId: submit
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReviewRequest"
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/CreatedReview"
+  /api/v1/admin/reviews/{id}/moderation:
+    patch:
+      tags:
+      - review-moderation-controller
+      operationId: moderate
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModerationRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ReviewView"
+  /api/v1/review/info:
+    get:
+      tags:
+      - service-info-controller
+      summary: "Service name, version, instance (which replica answered) and active\
+        \ profiles (requires a token)"
+      operationId: info
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ServiceInfoResponse"
+  /api/v1/review/eligible-enrolments:
+    get:
+      tags:
+      - review-controller
+      operationId: completedEnrolments
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CompletedEnrolment"
+  /api/v1/review/courses/{id}/reviews:
+    get:
+      tags:
+      - review-moderation-controller
+      operationId: listVisible
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ReviewView"
+  /api/v1/courses/{id}/rating:
+    get:
+      tags:
+      - review-moderation-controller
+      operationId: rating
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/RatingSummary"
+  /api/v1/admin/reviews:
+    get:
+      tags:
+      - review-moderation-controller
+      operationId: listForModeration
+      parameters:
+      - name: courseId
+        in: query
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ReviewView"
+  /api/v1/admin/reviews/courses:
+    get:
+      tags:
+      - review-moderation-controller
+      operationId: reviewedCourses
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ReviewedCourse"
+components:
+  schemas:
+    ReviewRequest:
+      type: object
+      properties:
+        rating:
+          type: integer
+          format: int32
+          maximum: 5
+          minimum: 1
+        comment:
+          type: string
+          maxLength: 2000
+          minLength: 0
+      required:
+      - comment
+      - rating
+    CreatedReview:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        enrolmentId:
+          type: string
+          format: uuid
+        learnerId:
+          type: string
+          format: uuid
+        courseId:
+          type: string
+          format: uuid
+        rating:
+          type: integer
+          format: int32
+        comment:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    ModerationRequest:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+          - VISIBLE
+          - HIDDEN
+      required:
+      - status
+    ReviewView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        courseId:
+          type: string
+          format: uuid
+        rating:
+          type: integer
+          format: int32
+        comment:
+          type: string
+        moderationStatus:
+          type: string
+          enum:
+          - VISIBLE
+          - HIDDEN
+        createdAt:
+          type: string
+          format: date-time
+    ServiceInfoResponse:
+      type: object
+      properties:
+        service:
+          type: string
+        version:
+          type: string
+        instance:
+          type: string
+        profiles:
+          type: array
+          items:
+            type: string
+    CompletedEnrolment:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        courseId:
+          type: string
+          format: uuid
+    RatingSummary:
+      type: object
+      properties:
+        courseId:
+          type: string
+          format: uuid
+        reviewCount:
+          type: integer
+          format: int64
+        averageRating:
+          type: number
+    ReviewedCourse:
+      type: object
+      properties:
+        courseId:
+          type: string
+          format: uuid
+        reviewCount:
+          type: integer
+          format: int64
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

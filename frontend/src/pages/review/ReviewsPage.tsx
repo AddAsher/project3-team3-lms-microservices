@@ -112,7 +112,7 @@ export default function ReviewsPage() {
     setMessage('');
 
     try {
-      await reviewService.create(Number(course), {
+      await reviewService.create(course, {
         rating,
         reviewText: review.trim(),
         whatHelpedMost: review.trim(),
@@ -239,7 +239,7 @@ export default function ReviewsPage() {
             <textarea
               id="review"
               rows={4}
-              maxLength={2000}
+              maxLength={975}
               disabled={submitting}
               value={review}
               onChange={(event) => {
@@ -259,7 +259,7 @@ export default function ReviewsPage() {
             <textarea
               id="improvement"
               rows={4}
-              maxLength={2000}
+              maxLength={975}
               required
               disabled={submitting}
               value={improvement}

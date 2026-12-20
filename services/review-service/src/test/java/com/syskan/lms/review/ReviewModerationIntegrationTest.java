@@ -97,6 +97,33 @@ class ReviewModerationIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.averageRating").isEmpty());
     }
 
+    @Test
+    void reviewedCoursesAppearAfterFirstReviewAndRemainAfterHiding() throws Exception {
+        UUID course = UUID.randomUUID();
+        UUID admin = UUID.randomUUID();
+        String path = "/api/v1/admin/reviews/courses";
+        String match = "$[?(@.courseId == '" + course + "')]";
+        jdbc.update("INSERT INTO eligibility_projection VALUES (?, ?, ?, now())",
+                UUID.randomUUID(), UUID.randomUUID(), course);
+
+        mockMvc.perform(get(path)).andExpect(status().isUnauthorized());
+        mockMvc.perform(get(path).with(jwtWithRoles("LEARNER"))).andExpect(status().isForbidden());
+        mockMvc.perform(get(path).with(actor(admin))).andExpect(status().isOk())
+                .andExpect(jsonPath(match).isEmpty());
+
+        UUID review = seedReview(course, 4);
+        mockMvc.perform(get(path).with(actor(admin))).andExpect(status().isOk())
+                .andExpect(jsonPath(match + ".reviewCount").value(1));
+        UUID second = seedReview(course, 5);
+        change("/api/v1/admin/reviews/" + review + "/moderation", admin, "HIDDEN")
+                .andExpect(status().isOk());
+        change("/api/v1/admin/reviews/" + second + "/moderation", admin, "HIDDEN")
+                .andExpect(status().isOk());
+        mockMvc.perform(get(path).with(actor(admin))).andExpect(status().isOk())
+                .andExpect(jsonPath(match).isNotEmpty())
+                .andExpect(jsonPath(match + ".reviewCount").value(2));
+    }
+
     private UUID seedReview(UUID course, int rating) {
         UUID enrolment = UUID.randomUUID();
         UUID review = UUID.randomUUID();
