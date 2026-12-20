@@ -12,6 +12,9 @@ Two GitHub Actions workflows check every pull request into `dev` or `main` and e
 No repository secrets are used. The stack job makes its own throwaway `.env.dev` (random passwords) and JWT key
 on the runner, and both are gone when the job ends.
 
+After a merge, three more workflows build the images once, deploy them and make releases (`images.yml`, `cd.yml`,
+`release.yml`; P3-CI-002). They never run on pull requests and are not required checks: [`CD.md`](CD.md).
+
 ## What runs when
 
 ### CI (`ci.yml`)

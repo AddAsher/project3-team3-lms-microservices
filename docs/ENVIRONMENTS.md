@@ -192,5 +192,6 @@ operator would do (`docker start`). The services recover by themselves either wa
   the machine.
 - **config-server** is no longer published on the host in stage and prod-like (D-09's follow-up), but still has no
   authentication inside the network.
-- **Images are built locally**, per environment. Promoting one image digest from dev to stage to prod-like is
-  P3-CI-002.
+- **Images:** `lms.ps1 up` builds them locally, as before. Since P3-CI-002 every environment can also run the images
+  CI built for one commit, the same digests everywhere: `.\scripts\lms.ps1 up -Env stage -Tag <git sha>`, or the CD
+  workflow, which deploys to these environments on Albert's PC ([CD.md](CD.md)).
