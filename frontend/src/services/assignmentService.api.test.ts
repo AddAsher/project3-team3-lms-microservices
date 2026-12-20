@@ -13,6 +13,50 @@ import { assignmentService } from './assignmentService';
 describe('assignmentService API mode', () => {
   afterEach(() => jest.restoreAllMocks());
 
+  test('loads trainer assessment options from every page of the owner-scoped course endpoint', async () => {
+    const get = jest
+      .spyOn(apiClient, 'get')
+      .mockResolvedValueOnce({
+        data: {
+          content: [
+            {
+              id: 'c8c0b21c-c7bc-4b67-8f5c-b93d432aef61',
+              title: 'Owned course',
+              trainerId: '00000000-0000-4000-8000-000000000003',
+            },
+          ],
+          totalPages: 2,
+        },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          content: [
+            {
+              id: 'd8f81a38-6948-4cf5-b85f-188cb0b0c1a6',
+              title: 'Another owned course',
+              trainerId: '00000000-0000-4000-8000-000000000003',
+            },
+          ],
+          totalPages: 2,
+        },
+      });
+
+    await expect(assignmentService.listManagedCourses()).resolves.toEqual([
+      {
+        id: 'c8c0b21c-c7bc-4b67-8f5c-b93d432aef61',
+        title: 'Owned course',
+        trainerId: '00000000-0000-4000-8000-000000000003',
+      },
+      {
+        id: 'd8f81a38-6948-4cf5-b85f-188cb0b0c1a6',
+        title: 'Another owned course',
+        trainerId: '00000000-0000-4000-8000-000000000003',
+      },
+    ]);
+    expect(get).toHaveBeenNthCalledWith(1, '/courses/manage', { params: { page: 0, size: 100 } });
+    expect(get).toHaveBeenNthCalledWith(2, '/courses/manage', { params: { page: 1, size: 100 } });
+  });
+
   test('maps backend question, assessment, and attempt contracts for the existing UI', async () => {
     const courseId = 'c8c0b21c-c7bc-4b67-8f5c-b93d432aef61';
     const questionId = 'e8b71a38-6948-4cf5-b85f-188cb0b0c1a7';

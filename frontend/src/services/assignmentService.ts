@@ -82,6 +82,12 @@ export interface DraftLessonChoice {
   title: string;
 }
 
+export interface ManagedAssessmentCourse {
+  id: EntityId;
+  title: string;
+  trainerId: string;
+}
+
 export interface AIDraftQuestion {
   id: EntityId;
   position: number;
@@ -199,6 +205,17 @@ type ApiAssessment = {
 
 type ApiAssessmentQuestion = ApiQuestion;
 
+type ApiManagedCourse = {
+  id: string;
+  title: string;
+  trainerId: string;
+};
+
+type ApiManagedCoursePage = {
+  content: ApiManagedCourse[];
+  totalPages: number;
+};
+
 type ApiDraftQuestion = {
   id: EntityId;
   position: number;
@@ -313,6 +330,21 @@ function toQuestionRequest(question: NewQuestion) {
 export const assignmentService = {
   isAIDraftingAvailable(): boolean {
     return !MOCK_ENROLMENT;
+  },
+
+  async listManagedCourses(): Promise<ManagedAssessmentCourse[]> {
+    const courses: ApiManagedCourse[] = [];
+    let page = 0;
+    let totalPages = 1;
+    while (page < totalPages) {
+      const { data } = await apiClient.get<ApiManagedCoursePage>('/courses/manage', {
+        params: { page, size: 100 },
+      });
+      courses.push(...data.content);
+      totalPages = data.totalPages;
+      page += 1;
+    }
+    return courses.map(({ id, title, trainerId }) => ({ id, title, trainerId }));
   },
 
   async listQuestionBank(courseId: EntityId): Promise<Question[]> {

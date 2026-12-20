@@ -459,6 +459,8 @@ function LearnerAssessments({ learnerId }: { learnerId: string }) {
 }
 
 function TrainerAssessments() {
+  const { user } = useAuth();
+  const isAdmin = userHasRole(user, 'ADMIN');
   const [courses, setCourses] = useState<CourseChoice[]>([]);
   const [courseId, setCourseId] = useState<EntityId | null>(null);
   const [questions, setQuestions] = useState<Question[]>([]);
@@ -486,15 +488,21 @@ function TrainerAssessments() {
     let active = true;
     async function loadCourses() {
       try {
-        const managed = MOCK_COURSE
+        const managed = MOCK_ENROLMENT
           ? mockCourses.map((course) => ({ id: course.id, title: course.title }))
-          : (await liveCourseService.managed()).map((course) => ({
-              id: course.id,
-              title: course.title,
-            }));
+          : await assignmentService.listManagedCourses();
+        const visibleCourses =
+          MOCK_ENROLMENT || isAdmin
+            ? managed
+            : managed.filter(
+                (course) =>
+                  'trainerId' in course &&
+                  course.trainerId.toLowerCase() === user?.id.toLowerCase(),
+              );
         if (active) {
-          setCourses(managed);
-          setCourseId(managed[0]?.id ?? null);
+          const choices = visibleCourses.map(({ id, title }) => ({ id, title }));
+          setCourses(choices);
+          setCourseId(choices[0]?.id ?? null);
         }
       } catch {
         if (active) setError('Your courses could not be loaded.');
@@ -506,7 +514,7 @@ function TrainerAssessments() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [isAdmin, user?.id]);
 
   useEffect(() => {
     if (courseId === null) return;

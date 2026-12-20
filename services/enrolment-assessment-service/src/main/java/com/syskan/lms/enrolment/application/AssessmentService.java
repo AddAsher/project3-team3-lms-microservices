@@ -138,7 +138,9 @@ public class AssessmentService {
     @Transactional(readOnly = true)
     public List<AssessmentResponse> list(UUID courseId, JwtAuthenticationToken caller) {
         boolean learner = CourseOwnershipClient.hasRole(caller, "ROLE_LEARNER");
-        if (CourseOwnershipClient.hasRole(caller, "ROLE_TRAINER")) {
+        if (learner) {
+            requireConfirmedEnrolment(courseId, caller);
+        } else if (CourseOwnershipClient.hasRole(caller, "ROLE_TRAINER")) {
             courseOwnership.requireOwner(courseId, caller);
         }
         String visibility = learner ? " AND status = 'PUBLISHED'" : "";
@@ -154,11 +156,26 @@ public class AssessmentService {
         AssessmentResponse assessment = getRaw(assessmentId);
         if (CourseOwnershipClient.hasRole(caller, "ROLE_TRAINER")) {
             courseOwnership.requireOwner(assessment.courseId(), caller);
-        } else if (CourseOwnershipClient.hasRole(caller, "ROLE_LEARNER")
-                && !"PUBLISHED".equals(assessment.status())) {
-            throw new NotFoundException("Assessment not found");
+        } else if (CourseOwnershipClient.hasRole(caller, "ROLE_LEARNER")) {
+            if (!"PUBLISHED".equals(assessment.status())) {
+                throw new NotFoundException("Assessment not found");
+            }
+            requireConfirmedEnrolment(assessment.courseId(), caller);
         }
         return assessment;
+    }
+
+    private void requireConfirmedEnrolment(UUID courseId, JwtAuthenticationToken caller) {
+        UUID learnerId = subject(caller);
+        boolean confirmed = Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT exists(
+                    SELECT 1 FROM enrolments
+                    WHERE learner_id = ? AND course_id = ? AND status = 'CONFIRMED'
+                )
+                """, Boolean.class, learnerId, courseId));
+        if (!confirmed) {
+            throw new ForbiddenException("A confirmed enrolment is required to view assessments");
+        }
     }
 
     private AssessmentResponse getRaw(UUID assessmentId) {

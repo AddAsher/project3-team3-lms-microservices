@@ -41,6 +41,10 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestClient;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
@@ -307,6 +311,74 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
                 new AttemptRequest(List.of(new AttemptRequest.AnswerRequest(manual.id(), List.of(1)))),
                 jwt(learner, "ROLE_LEARNER")))
                 .isInstanceOf(ConflictException.class);
+    }
+
+    @Test
+    void learnersCanOnlyReadPublishedAssessmentsForConfirmedCourses() throws Exception {
+        UUID learner = UUID.randomUUID();
+        UUID outsider = UUID.randomUUID();
+        UUID course = UUID.randomUUID();
+        JwtAuthenticationToken admin = jwt(UUID.randomUUID(), "ROLE_ADMIN");
+        AssessmentResponse assessment = assessments.create(course,
+                new AssessmentRequest("Enrolled learners only", 50, 1, null), admin);
+        assessments.addQuestion(assessment.id(), new QuestionRequest(
+                "Question", List.of("A", "B"), List.of(0), "SINGLE_CHOICE"), admin);
+        assessments.publish(assessment.id(), admin);
+
+        mockMvc.perform(get("/api/v1/courses/{courseId}/assessments", course)
+                        .with(jwtForLearner(outsider)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/assessments/{id}", assessment.id())
+                        .with(jwtForLearner(outsider)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/assessments/{id}/questions", assessment.id())
+                        .with(jwtForLearner(outsider)))
+                .andExpect(status().isForbidden());
+
+        EnrolmentResponse enrolment = enrolments.request(course, jwt(learner, "ROLE_LEARNER"));
+        enrolments.confirm(enrolment.id());
+        mockMvc.perform(get("/api/v1/courses/{courseId}/assessments", course)
+                        .with(jwtForLearner(learner)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(assessment.id().toString()));
+        mockMvc.perform(get("/api/v1/assessments/{id}", assessment.id())
+                        .with(jwtForLearner(learner)))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/assessments/{id}/questions", assessment.id())
+                        .with(jwtForLearner(learner)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].prompt").value("Question"));
+    }
+
+    @Test
+    void trainerCanCreateAssessmentsOnlyForTheirOwnedCourse() {
+        UUID courseId = UUID.randomUUID();
+        UUID trainerId = UUID.randomUUID();
+        UUID otherTrainerId = UUID.randomUUID();
+        var clientBuilder = RestClient.builder().baseUrl("http://courses");
+        MockRestServiceServer courseService = MockRestServiceServer.bindTo(clientBuilder).build();
+        AssessmentService securedAssessments =
+                new AssessmentService(jdbc, json, outbox, new CourseOwnershipClient(clientBuilder.build()));
+        courseService.expect(requestTo("http://courses/api/v1/courses/" + courseId))
+                .andRespond(withSuccess("{\"trainerId\":\"" + otherTrainerId + "\"}",
+                        MediaType.APPLICATION_JSON));
+
+        assertThatThrownBy(() -> securedAssessments.create(courseId,
+                new AssessmentRequest("Unauthorized", 75, 1, null),
+                jwt(trainerId, "ROLE_TRAINER")))
+                .isInstanceOf(ForbiddenException.class);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM assessments WHERE course_id = ?",
+                Integer.class, courseId)).isZero();
+
+        courseService.verify();
+        courseService.reset();
+        courseService.expect(requestTo("http://courses/api/v1/courses/" + courseId))
+                .andRespond(withSuccess("{\"trainerId\":\"" + trainerId + "\"}",
+                        MediaType.APPLICATION_JSON));
+        assertThat(securedAssessments.create(courseId,
+                new AssessmentRequest("Owned assessment", 75, 1, null),
+                jwt(trainerId, "ROLE_TRAINER")).title()).isEqualTo("Owned assessment");
+        courseService.verify();
     }
 
     @Test
