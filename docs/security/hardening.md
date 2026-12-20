@@ -156,6 +156,6 @@ list of origins (no `*`), and the prod profile turns off Swagger and the API doc
 
 | Item | Why it is not done yet |
 |---|---|
-| **Image signing** (e.g. cosign) | Images are not pushed to a registry yet (P3-CI-002); a signature needs a published image to sign |
-| **SBOM per image** (e.g. `trivy image --format cyclonedx`) | Useful once images are published with releases (P3-CI-002) |
+| **Image signing** (e.g. cosign) | Images are pushed to GHCR since P3-CI-002 (docs/CD.md), but nothing signs them yet; a signature would go with each pushed digest |
+| **SBOM per image** (e.g. `trivy image --format cyclonedx`) | Images and releases exist since P3-CI-002; an SBOM per image is not generated yet |
 | **Automated dependency update PRs** | Not added in M5 by agreement; until then the weekly scan says when a bump is needed |
