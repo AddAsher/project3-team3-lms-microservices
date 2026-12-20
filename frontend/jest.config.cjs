@@ -21,5 +21,23 @@ module.exports = {
   ],
   coverageThreshold: {
     global: { lines: 95, statements: 95, functions: 95, branches: 90 },
+    './src/pages/course/LiveCoursePages.tsx': {
+      lines: 95.01,
+      statements: 95.01,
+      functions: 95.01,
+      branches: 95.01,
+    },
+    './src/pages/course/courseRouteElements.tsx': {
+      lines: 95.01,
+      statements: 95.01,
+      functions: 95.01,
+      branches: 95.01,
+    },
+    './src/services/courseApi.ts': {
+      lines: 95.01,
+      statements: 95.01,
+      functions: 95.01,
+      branches: 95.01,
+    },
   },
 };

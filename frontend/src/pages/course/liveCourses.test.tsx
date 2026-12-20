@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { apiClient } from '../../api/client';
@@ -172,3 +172,49 @@ test('trainer keeps an existing category outside the demo list and sees a save e
   await user.click(screen.getByRole('button', { name: 'Save Draft' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Course could not be saved.');
 });
+
+test.each(['/courses', '/trainer/courses', '/trainer/courses/' + course.id + '/edit'])(
+  'shows a load failure on %s',
+  async (path) => {
+    jest.spyOn(apiClient, 'get').mockRejectedValue(new Error('Offline'));
+    open(path);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not be loaded/);
+  },
+);
+
+test('shows an empty trainer catalogue', async () => {
+  jest.spyOn(apiClient, 'get').mockResolvedValue({ data: { content: [], page: 0, totalPages: 0 } });
+  open('/trainer/courses');
+  expect(await screen.findByText('No courses found.')).toBeInTheDocument();
+});
+
+test.each(['success', 'failure'])(
+  'ignores stale catalogue request %s after a filter change',
+  async (outcome) => {
+    const user = userEvent.setup();
+    let resolveStale!: (value: unknown) => void;
+    let rejectStale!: (error: Error) => void;
+    const stale = new Promise((resolve, reject) => {
+      resolveStale = resolve;
+      rejectStale = reject;
+    });
+    jest
+      .spyOn(apiClient, 'get')
+      .mockImplementationOnce(() => stale)
+      .mockResolvedValue({
+        data: { content: [course], page: 0, totalPages: 1 },
+      });
+    open('/courses');
+    await user.selectOptions(screen.getByLabelText('Level'), 'BEGINNER');
+    await screen.findByRole('link', { name: course.title });
+    await act(async () => {
+      if (outcome === 'success') {
+        resolveStale({ data: { content: [], page: 0, totalPages: 0 } });
+      } else {
+        rejectStale(new Error('Superseded request'));
+      }
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: course.title })).toBeInTheDocument();
+  },
+);

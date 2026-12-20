@@ -68,4 +68,4 @@ The relay checks up to 100 pending events per run under a PostgreSQL advisory lo
 | Catalogue is empty | Check the dev profile, seed migration, and current filters. The learner catalogue only shows published records. |
 | Publication succeeds but downstream data is stale | Check relay and consumer logs. Count pending rows in `outbox` using `SELECT count(*) FROM outbox WHERE published_at IS NULL` on `course_db`. Verify topics and consumer lag before retrying. |
 
-For service verification, run `mvn clean verify` from `services/course-service` with JDK 21 and Docker running. The JaCoCo report is at `target/site/jacoco/index.html`. Both line and branch coverage gates are 95%.
+For service verification, run `mvn clean verify` from `services/course-service` with JDK 21 and Docker running. The JaCoCo report is at `target/site/jacoco/index.html`. Both line and branch coverage must exceed 95%.
