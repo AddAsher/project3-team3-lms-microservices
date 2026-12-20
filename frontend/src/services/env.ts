@@ -29,7 +29,7 @@ const MOCK_ALL: boolean =
   import.meta.env.VITE_USE_MOCK_API === 'true' || import.meta.env.MODE === 'test';
 
 export const MOCK_IDENTITY: boolean = MOCK_ALL || import.meta.env.VITE_MOCK_IDENTITY === 'true';
-export const MOCK_COURSE: boolean = MOCK_ALL || import.meta.env.VITE_MOCK_COURSE !== 'false';
+export const MOCK_COURSE: boolean = MOCK_ALL || import.meta.env.VITE_MOCK_COURSE === 'true';
 export const MOCK_CONTENT: boolean = MOCK_ALL || import.meta.env.VITE_MOCK_CONTENT !== 'false';
 export const MOCK_ENROLMENT: boolean = MOCK_ALL || import.meta.env.VITE_MOCK_ENROLMENT !== 'false';
 export const MOCK_REVIEW: boolean = MOCK_ALL || import.meta.env.VITE_MOCK_REVIEW !== 'false';

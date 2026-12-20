@@ -1,10 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { userHasRole } from '../../../auth/roles';
 import { Link } from 'react-router-dom';
 import { getDraftCourses, changeCourseStatus } from '../../../services/courseStorage';
-import { liveCourseService } from '../../../services/liveCourseService';
-import { CourseCategoryForm } from './CourseCategoryForm';
-import { MOCK_COURSE } from '../../../services/env';
 import type { CourseDraft, CourseStatus } from '../../../services/courseStorage';
 import './TrainerCoursesPage.css';
 import '../../../styles/components.css';
@@ -24,28 +21,12 @@ export default function TrainerCoursesPage({ onEdit, onCreate }: TrainerCoursesP
     getDraftCourses().filter((course) => isAdmin || course.trainerId === user?.id);
 
   // Admins can manage all mock courses; trainers can manage their own courses.
-  const [courses, setCourses] = useState<CourseDraft[]>(() => (!MOCK_COURSE ? [] : loadCourses()));
+  const [courses, setCourses] = useState<CourseDraft[]>(loadCourses);
 
   // Search and filter values
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<CourseFilter>('ALL');
   const [message, setMessage] = useState('');
-
-  useEffect(() => {
-    if (MOCK_COURSE) return;
-    let active = true;
-    void liveCourseService.managed().then(
-      (result) => {
-        if (active) setCourses(result);
-      },
-      () => {
-        if (active) setMessage('Courses could not be loaded.');
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [user?.id, user?.roles]);
 
   // Dashboard counts
   const totalCourses = courses.length;
@@ -83,10 +64,7 @@ export default function TrainerCoursesPage({ onEdit, onCreate }: TrainerCoursesP
     }
 
     try {
-      if (!MOCK_COURSE) {
-        const updated = await liveCourseService.changeStatus(courseId, action);
-        setCourses((current) => current.map((item) => (item.id === courseId ? updated : item)));
-      } else if (changeCourseStatus(courseId, newStatus)) {
+      if (changeCourseStatus(courseId, newStatus)) {
         setCourses(loadCourses());
       } else {
         setMessage('Unable to change course status.');
@@ -112,8 +90,6 @@ export default function TrainerCoursesPage({ onEdit, onCreate }: TrainerCoursesP
           + Create Course
         </button>
       </header>
-
-      {!MOCK_COURSE && isAdmin && <CourseCategoryForm />}
 
       {/* Statistics */}
       <section className="trainer-stats" aria-label="Course statistics">

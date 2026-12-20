@@ -14,7 +14,7 @@ import type {
 } from '../../services/assignmentService';
 import { enrollmentService } from '../../services/enrollmentService';
 import { liveCourseService } from '../../services/liveCourseService';
-import { MOCK_COURSE } from '../../services/env';
+import { MOCK_COURSE, MOCK_ENROLMENT } from '../../services/env';
 import { mockCourses } from '../../mocks/mockCourses';
 import './AssignmentsPage.css';
 
@@ -116,7 +116,9 @@ function LearnerAssessments({ learnerId }: { learnerId: string }) {
       try {
         const [enrollments, catalogue] = await Promise.all([
           enrollmentService.listMyEnrollments(learnerId),
-          MOCK_COURSE ? Promise.resolve(mockCourses) : liveCourseService.catalogue(),
+          MOCK_COURSE || MOCK_ENROLMENT
+            ? Promise.resolve(mockCourses)
+            : liveCourseService.catalogue(),
         ]);
         const coursesById = new Map(catalogue.map((course) => [course.id, course]));
         const activeEnrollments = enrollments.filter((item) => item.status === 'ENROLLED');
@@ -460,12 +462,13 @@ function TrainerAssessments() {
     let active = true;
     async function loadCourses() {
       try {
-        const managed = MOCK_COURSE
-          ? mockCourses.map((course) => ({ id: course.id, title: course.title }))
-          : (await liveCourseService.managed()).map((course) => ({
-              id: course.id,
-              title: course.title,
-            }));
+        const managed =
+          MOCK_COURSE || MOCK_ENROLMENT
+            ? mockCourses.map((course) => ({ id: course.id, title: course.title }))
+            : (await liveCourseService.managed()).map((course) => ({
+                id: course.id,
+                title: course.title,
+              }));
         if (active) {
           setCourses(managed);
           setCourseId(managed[0]?.id ?? null);

@@ -3,8 +3,6 @@ import { userHasRole } from '../../../auth/roles';
 import './CreateCoursePage.css';
 import '../../../styles/components.css';
 import { saveDraftCourse } from '../../../services/courseStorage';
-import { liveCourseService } from '../../../services/liveCourseService';
-import { MOCK_COURSE } from '../../../services/env';
 import { useCourseCategories } from '../useCourseCategories';
 import { useAuth } from '../../../context/AuthContext';
 import { useActiveTrainers } from '../useActiveTrainers';
@@ -22,7 +20,7 @@ export default function CreateCoursePage({ onSaved }: CreateCoursePageProps) {
   const currentUserName = user ? `${user.firstName} ${user.lastName}` : 'Not assigned';
 
   // Form values
-  const { categories: courseCategories, categoriesFailed } = useCourseCategories();
+  const { categories: courseCategories } = useCourseCategories();
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState('');
   const [summary, setSummary] = useState('');
@@ -96,12 +94,9 @@ export default function CreateCoursePage({ onSaved }: CreateCoursePageProps) {
 
     setSaving(true);
     try {
-      if (!MOCK_COURSE) await liveCourseService.create(newCourse);
-      else saveDraftCourse(newCourse);
+      saveDraftCourse(newCourse);
     } catch {
-      setError(
-        !MOCK_COURSE ? 'Unable to save the draft.' : 'Unable to save the draft in this browser.',
-      );
+      setError('Unable to save the draft in this browser.');
       setMessage('');
       return;
     } finally {
@@ -126,8 +121,6 @@ export default function CreateCoursePage({ onSaved }: CreateCoursePageProps) {
         <h1>Create New Course</h1>
         <p>Enter course information to prepare your curriculum.</p>
       </div>
-
-      {categoriesFailed && <p role="alert">Course categories could not be loaded.</p>}
       <form
         className="create-course-form"
         noValidate
