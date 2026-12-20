@@ -13,10 +13,15 @@ const activeEnrollment: Enrollment = {
   lastEnrolledAt: '2026-11-24T10:00:00.000Z',
 };
 
-function renderAction(learnerId?: string) {
+function renderAction(learnerId?: string, onEnrollmentChange?: () => void) {
   return render(
     <MemoryRouter>
-      <CourseEnrollmentAction courseId={2} courseTitle="React Development" learnerId={learnerId} />
+      <CourseEnrollmentAction
+        courseId={2}
+        courseTitle="React Development"
+        learnerId={learnerId}
+        onEnrollmentChange={onEnrollmentChange}
+      />
     </MemoryRouter>,
   );
 }
@@ -131,5 +136,25 @@ describe('CourseEnrollmentAction', () => {
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
     resolveEnrollment(activeEnrollment);
     expect(await screen.findByRole('status')).toHaveTextContent('You are enrolled');
+  });
+
+  test('reports unenrollment failures and updates the enrollment after retrying', async () => {
+    const user = userEvent.setup();
+    const onEnrollmentChange = jest.fn();
+    jest.spyOn(enrollmentService, 'listMyEnrollments').mockResolvedValue([activeEnrollment]);
+    jest
+      .spyOn(enrollmentService, 'unenroll')
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ ...activeEnrollment, status: 'UNENROLLED' });
+
+    renderAction('00000000-0000-4000-8000-000000000008', onEnrollmentChange);
+    await user.click(await screen.findByRole('button', { name: 'Unenroll' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Unenrollment failed. Please try again.',
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Unenroll' }));
+    expect(await screen.findByText('You may enroll in this course again.')).toBeInTheDocument();
+    expect(onEnrollmentChange).toHaveBeenCalledTimes(1);
   });
 });
