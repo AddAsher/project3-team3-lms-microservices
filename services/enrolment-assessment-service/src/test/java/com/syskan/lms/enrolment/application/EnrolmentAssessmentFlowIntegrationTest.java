@@ -196,12 +196,18 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
         assertThat(assessments.list(course, author)).extracting(AssessmentResponse::id).contains(assessment.id());
         assertThat(assessments.get(assessment.id(), author).status()).isEqualTo("DRAFT");
 
+        AssessmentService trainerView = new AssessmentService(jdbc, json, outbox, mock(CourseOwnershipClient.class));
+        JwtAuthenticationToken trainerJwt = jwt(trainer, "ROLE_TRAINER");
+        assertThat(trainerView.list(course, trainerJwt)).extracting(AssessmentResponse::id).contains(assessment.id());
+        assertThat(trainerView.get(assessment.id(), trainerJwt).status()).isEqualTo("DRAFT");
+
         var manual = assessments.addQuestion(assessment.id(), new QuestionRequest(
                 "Which answer is correct?",
                 List.of("A", "B", "C", "D"),
                 List.of(1),
                 "SINGLE_CHOICE"), author);
         assertThat(manual.status()).isEqualTo("APPROVED");
+        assertThat(assessments.questions(assessment.id(), author)).hasSize(1);
         JwtAuthenticationToken learnerJwt = jwt(learner, "ROLE_LEARNER");
         assertThat(assessments.list(course, learnerJwt)).isEmpty();
         assertThatThrownBy(() -> assessments.get(assessment.id(), learnerJwt))
@@ -257,8 +263,8 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
         UUID course = UUID.randomUUID();
         JwtAuthenticationToken author = jwt(trainer, "ROLE_ADMIN");
         AssessmentResponse assessment = assessments.create(course,
-                new AssessmentRequest("  Draft  ", null, 3, null), author);
-        assertThat(assessments.get(assessment.id(), author).attemptLimit()).isEqualTo(3);
+                new AssessmentRequest("  Draft  ", null, null, null), author);
+        assertThat(assessments.get(assessment.id(), author).attemptLimit()).isEqualTo(1);
 
         assertThatThrownBy(() -> assessments.publish(assessment.id(), author)).isInstanceOf(BadRequestException.class);
         assertThatThrownBy(() -> assessments.get(UUID.randomUUID(), author)).isInstanceOf(NotFoundException.class);
