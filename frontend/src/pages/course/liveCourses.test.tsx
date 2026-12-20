@@ -262,7 +262,7 @@ test('learner enrolls, completes a lesson, and takes the assessment from Assessm
   expect(await screen.findByRole('heading', { name: 'First lesson' })).toBeVisible();
   await userEvent.click(screen.getByRole('button', { name: 'Mark as complete' }));
   expect(await screen.findByText('✓ Completed')).toBeVisible();
-  expect(screen.queryByText('Course Assessments')).not.toBeInTheDocument();
+  expect(screen.getByText('Course Assessments')).toBeVisible();
   page.unmount();
 
   open('/assignments');

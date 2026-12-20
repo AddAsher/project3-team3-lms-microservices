@@ -158,6 +158,20 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
                         .with(jwtForLearner(learner)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("WITHDRAWN"));
+        var withdrawnEvent = jdbc.queryForMap("""
+                SELECT event_key, payload->>'eventType' AS event_type,
+                       payload->'payload'->>'enrolmentId' AS enrolment_id,
+                       payload->'payload'->>'learnerId' AS learner_id,
+                       payload->'payload'->>'courseId' AS course_id
+                FROM outbox_event
+                WHERE event_type = 'EnrolmentWithdrawn' AND aggregate_id = ?
+                """, enrolmentId);
+        assertThat(withdrawnEvent)
+                .containsEntry("event_key", learner.toString())
+                .containsEntry("event_type", "EnrolmentWithdrawn")
+                .containsEntry("enrolment_id", enrolmentId.toString())
+                .containsEntry("learner_id", learner.toString())
+                .containsEntry("course_id", course.toString());
         mockMvc.perform(delete("/api/v1/enrolments/{id}", enrolmentId)
                         .with(jwtForLearner(UUID.randomUUID())))
                 .andExpect(status().isForbidden());

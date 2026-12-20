@@ -1,7 +1,15 @@
 import { assignmentService } from './assignmentService';
+import * as contentService from './contentService';
 
 describe('assignmentService mock', () => {
   beforeEach(() => localStorage.clear());
+
+  test('resolves mock course lesson choices with the content service string id', async () => {
+    const getCourseContent = jest.spyOn(contentService, 'getCourseContent').mockResolvedValue([]);
+
+    await expect(assignmentService.listAIDraftLessons(1)).resolves.toEqual([]);
+    expect(getCourseContent).toHaveBeenCalledWith('1');
+  });
 
   test('hides answer keys from learners and grades a submitted attempt', async () => {
     const available = await assignmentService.listAssessments(1);

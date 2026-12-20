@@ -500,7 +500,7 @@ export const assignmentService = {
     if (MOCK_ENROLMENT) {
       const numericCourseId = Number(courseId);
       if (!Number.isSafeInteger(numericCourseId)) return [];
-      const modules = await getCourseContent(numericCourseId);
+      const modules = await getCourseContent(String(numericCourseId));
       return modules.flatMap((module) =>
         module.lessons.map((lesson) => ({ id: lesson.id, title: lesson.title })),
       );

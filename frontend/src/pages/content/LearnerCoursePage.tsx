@@ -16,7 +16,8 @@ import { findResumeLesson } from '../../utils/findResumeLesson';
 import { CourseOutline } from '../../components/organisms/CourseOutline/CourseOutline';
 import { LessonViewer } from '../../components/organisms/LessonViewer/LessonViewer';
 import { EnrolmentRequired } from '../../components/molecules/EnrolmentRequired/EnrolmentRequired';
-import { MOCK_CONTENT } from '../../services/env';
+import { MOCK_CONTENT, MOCK_ENROLMENT } from '../../services/env';
+import { CourseAssessments } from './CourseAssessments';
 import '../course/courseLayout.css';
 
 // The learner's course screen (/courses/:courseId/learn): the outline on one side, the chosen lesson on the other.
@@ -173,11 +174,9 @@ function CourseLearning({ courseId }: { courseId: string }) {
         )}
       </div>
       {!MOCK_ENROLMENT && (
-        // CourseAssessments (M4) still types P2's number ids; ids are UUID strings in P3, and M4's
-        // wiring changes its prop to match. Until then the string is passed through as it is.
         <CourseAssessments
           key={courseId}
-          courseId={courseId as unknown as number}
+          courseId={courseId}
           learnerId={learnerId}
         />
       )}

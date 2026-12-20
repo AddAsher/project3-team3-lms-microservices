@@ -119,6 +119,9 @@ public class EnrolmentService {
                 WHERE id = ? AND learner_id = ? AND status = 'CONFIRMED'
                 """, enrolmentId, learnerId);
         if (updated == 0) throw new ConflictException("The enrolment is no longer active");
+        outbox.append("Enrolment", enrolmentId, "EnrolmentWithdrawn", 1, learnerId.toString(),
+                java.util.Map.of("enrolmentId", enrolmentId, "learnerId", learnerId, "courseId",
+                        current.courseId()));
         AUDIT.info("enrolment_withdrawn enrolmentId={} learnerId={} courseId={}",
                 enrolmentId, learnerId, current.courseId());
         return getOwned(enrolmentId, learnerId, false);

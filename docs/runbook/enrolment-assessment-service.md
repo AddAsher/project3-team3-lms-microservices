@@ -137,7 +137,7 @@ created by the `kafka-init` container when the stack starts.
 | Consumes (`enrolment-saga`) | `lms.saga.enrolment.replies` | `CourseValidated` confirms an enrolment; `CourseRejected` rejects it |
 | Consumes (`enrolment-projections`) | `lms.course.events` | `CourseArchived` marks the course archived; unrelated valid event types are ignored |
 | Consumes (`enrolment-projections`) | `lms.content.events` | `CourseCompleted` completes the enrolment; `LessonCompleted` is recorded for deduplication; unrelated valid event types are ignored |
-| Publishes | `lms.enrolment.events` | `EnrolmentRequested`, `EnrolmentConfirmed`, `EnrolmentRejected`, and `EnrolmentCompleted` |
+| Publishes | `lms.enrolment.events` | `EnrolmentRequested`, `EnrolmentConfirmed`, `EnrolmentRejected`, `EnrolmentCompleted`, and `EnrolmentWithdrawn` |
 | Publishes | `lms.saga.enrolment.commands` | `ValidateCourse` asks course-service to validate an enrolment request |
 | Publishes | `lms.assessment.events` | `AssessmentGraded` after an attempt is scored |
 
