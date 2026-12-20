@@ -102,7 +102,7 @@ describe('TrainerContentPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(await screen.findByText('Saved!')).toBeInTheDocument();
     expect(saveSpy).toHaveBeenCalledWith(
-      1,
+      '1',
       expect.arrayContaining([expect.objectContaining({ title: 'OOP' })]),
     );
   });
@@ -133,7 +133,7 @@ describe('TrainerContentPage', () => {
     jest
       .spyOn(contentService, 'saveCourseContent')
       .mockResolvedValue([
-        { id: 50, courseId: 1, title: 'From the backend', position: 1, lessons: [] },
+        { id: '50', courseId: '1', title: 'From the backend', position: 1, lessons: [] },
       ]);
     await renderLoaded();
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));

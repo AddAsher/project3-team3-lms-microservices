@@ -3,7 +3,7 @@ import { Button } from '../../atoms/Button/Button';
 
 type LessonItemProps = {
   lesson: Lesson;
-  onSelect: (lessonId: number) => void;
+  onSelect: (lessonId: string) => void;
   completed?: boolean;
 };
 

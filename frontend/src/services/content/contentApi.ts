@@ -1,43 +1,70 @@
 import type { CourseModule, Lesson, LessonProgress } from '../../types/content';
 import { apiClient } from '../../api/client';
-import type { ContentImplementation } from './contentTypes';
+import type { components as content } from '../../api/types/content-service';
+import type { components as course } from '../../api/types/course-service';
+import type { ContentImplementation, LearnerCourse, TrainerCourse } from './contentTypes';
 
-/** GET /courses/{id}/progress: the learner's rows plus the backend's own percentage. */
-type CourseProgressResponse = {
-  courseId: number;
-  learnerId: string;
-  completionPercent: number;
-  lessons: LessonProgress[];
-};
+type CourseProgressResponse = content['schemas']['CourseProgress'];
+type ProgressUpdateResponse = content['schemas']['ProgressUpdate'];
+type LearnerCourseResponse = content['schemas']['LearnerCourse'];
+type ModuleResponse = content['schemas']['Module'];
+type LessonResponse = content['schemas']['Lesson'];
+type LessonRequest = content['schemas']['LessonRequest'];
+type CourseResponse = course['schemas']['Course'];
+type CoursePage = course['schemas']['CoursePage'];
 
-/** A course from M2 (GET /courses/{id}, GET /courses/managed). Only the fields M3 needs. */
-type CourseSummary = {
-  id: number;
-  title: string;
-};
+/** course-service's largest page (GET /courses/manage). */
+const PAGE_SIZE = 100;
 
-/** One row of GET /enrollments (M4). Only the fields M3 needs. */
-type EnrolmentResponse = {
-  courseId: number;
-  status: 'ENROLLED' | 'UNENROLLED' | 'COMPLETED';
-};
+const path = (id: string) => encodeURIComponent(id);
 
 /** Items in the order the trainer arranged them. */
 const byPosition = <T extends { position: number }>(items: T[]): T[] =>
   [...items].sort((a, b) => a.position - b.position);
 
-/** What POST /modules/{id}/lessons expects (LessonRequest on the backend). */
-const toLessonRequest = (lesson: Lesson) => ({
+type ProgressRow = content['schemas']['LessonProgress'];
+
+/** The page's progress row from the backend's (a progress update also carries the course's completion). */
+const toProgress = ({ lessonId, learnerId, status, completedAt }: ProgressRow): LessonProgress => ({
+  lessonId,
+  learnerId,
+  status,
+  completedAt: completedAt ?? null,
+});
+
+/** What POST /modules/{id}/lessons expects. Empty optional fields are left out. */
+const toLessonRequest = (lesson: Lesson): LessonRequest => ({
   title: lesson.title,
   lessonType: lesson.lessonType,
   resourceUrl: lesson.resourceUrl,
   durationMinutes: lesson.durationMinutes,
-  description: lesson.description,
+  description: lesson.description || undefined,
   required: lesson.required,
 });
 
-const getCourseContent = async (courseId: number): Promise<CourseModule[]> =>
-  (await apiClient.get<CourseModule[]>(`/courses/${courseId}/modules`)).data;
+const toLesson = (lesson: LessonResponse): Lesson => ({
+  id: lesson.id,
+  moduleId: lesson.moduleId,
+  title: lesson.title,
+  lessonType: lesson.lessonType,
+  description: lesson.description ?? undefined,
+  resourceUrl: lesson.resourceUrl,
+  durationMinutes: lesson.durationMinutes ?? undefined,
+  position: lesson.position,
+  required: lesson.required,
+});
+
+const toModule = (module: ModuleResponse): CourseModule => ({
+  id: module.id,
+  courseId: module.courseId,
+  title: module.title,
+  description: module.description ?? undefined,
+  position: module.position,
+  lessons: module.lessons.map(toLesson),
+});
+
+const getCourseContent = async (courseId: string): Promise<CourseModule[]> =>
+  (await apiClient.get<ModuleResponse[]>(`/courses/${path(courseId)}/modules`)).data.map(toModule);
 
 /*
  * Saves the trainer's edited outline. The backend saves one item at a time, so this:
@@ -48,7 +75,7 @@ const getCourseContent = async (courseId: number): Promise<CourseModule[]> =>
  * Calls run one after another, because each order needs the real ids created before it.
  */
 const saveCourseContent = async (
-  courseId: number,
+  courseId: string,
   modules: CourseModule[],
 ): Promise<CourseModule[]> => {
   const saved = await getCourseContent(courseId);
@@ -56,69 +83,85 @@ const saveCourseContent = async (
     saved.map((module) => [module.id, new Set(module.lessons.map((lesson) => lesson.id))]),
   );
 
-  const moduleIds: number[] = [];
+  const moduleIds: string[] = [];
   for (const module of byPosition(modules)) {
     const known = savedLessonIds.get(module.id); // undefined = a new module
     let moduleId = module.id;
     if (!known) {
-      const { data } = await apiClient.post<CourseModule>(`/courses/${courseId}/modules`, {
+      const { data } = await apiClient.post<ModuleResponse>(`/courses/${path(courseId)}/modules`, {
         title: module.title,
-        description: module.description,
+        description: module.description || undefined,
       });
       moduleId = data.id;
     }
     moduleIds.push(moduleId);
 
-    const lessonIds: number[] = [];
+    const lessonIds: string[] = [];
     for (const lesson of byPosition(module.lessons)) {
       if (known?.has(lesson.id)) {
         lessonIds.push(lesson.id);
       } else {
-        const { data } = await apiClient.post<Lesson>(
-          `/modules/${moduleId}/lessons`,
+        const { data } = await apiClient.post<LessonResponse>(
+          `/modules/${path(moduleId)}/lessons`,
           toLessonRequest(lesson),
         );
         lessonIds.push(data.id);
       }
     }
     if (lessonIds.length > 0) {
-      await apiClient.put(`/modules/${moduleId}/lessons/order`, { ids: lessonIds });
+      await apiClient.put(`/modules/${path(moduleId)}/lessons/order`, { ids: lessonIds });
     }
   }
   if (moduleIds.length > 0) {
-    await apiClient.put(`/courses/${courseId}/modules/order`, { ids: moduleIds });
+    await apiClient.put(`/courses/${path(courseId)}/modules/order`, { ids: moduleIds });
   }
 
   return getCourseContent(courseId);
 };
 
+/** The learner's courses with progress (content-service's own copy of their enrolments). */
+const getMyCourses = async (): Promise<LearnerCourseResponse[]> =>
+  (await apiClient.get<LearnerCourseResponse[]>('/content/my-courses')).data;
+
 /*
- * The learner's enrolled courses (M4), each with its title (M2) and percentage (M3). The title
- * falls back to "Course {id}" when M2 won't show the course (for example, it was archived).
+ * The learner's courses, each with its title (M2) and percentage (M3). The title falls back to
+ * "Untitled course" when course-service won't show the course (for example, it was archived).
  */
-const getLearnerCourses = async () => {
-  const { data } = await apiClient.get<EnrolmentResponse[]>('/enrollments');
-  const active = data.filter((enrolment) => enrolment.status !== 'UNENROLLED');
+const getLearnerCourses = async (): Promise<LearnerCourse[]> => {
+  const courses = await getMyCourses();
   return Promise.all(
-    active.map(async ({ courseId }) => {
-      const [title, progress] = await Promise.all([
-        apiClient.get<CourseSummary>(`/courses/${courseId}`).then(
-          ({ data: course }) => course.title,
-          () => `Course ${courseId}`,
-        ),
-        apiClient.get<CourseProgressResponse>(`/courses/${courseId}/progress`),
-      ]);
-      return { courseId, title, completionPercent: progress.data.completionPercent };
-    }),
+    courses.map(async ({ courseId, percentComplete }) => ({
+      courseId,
+      title: await apiClient.get<CourseResponse>(`/courses/${path(courseId)}`).then(
+        ({ data }) => data.title,
+        () => 'Untitled course',
+      ),
+      completionPercent: percentComplete,
+    })),
   );
 };
 
-/** The courses this trainer may edit (M2: their own; every course for an admin). */
-const getTrainerCourses = async () =>
-  (await apiClient.get<CourseSummary[]>('/courses/managed')).data.map((course) => ({
-    courseId: course.id,
-    title: course.title,
-  }));
+/** The courses this trainer may edit (M2: their own; every course for an admin), every page. */
+const getTrainerCourses = async (): Promise<TrainerCourse[]> => {
+  const courses: CourseResponse[] = [];
+  for (let page = 0; ; page += 1) {
+    const { data } = await apiClient.get<CoursePage>('/courses/manage', {
+      params: { page, size: PAGE_SIZE },
+    });
+    courses.push(...data.content);
+    if (page + 1 >= data.totalPages) break;
+  }
+  return courses.map((item) => ({ courseId: item.id, title: item.title }));
+};
+
+const putProgress = async (lessonId: string, status: 'COMPLETED' | 'IN_PROGRESS') =>
+  toProgress(
+    (
+      await apiClient.put<ProgressUpdateResponse>(`/lessons/${path(lessonId)}/progress`, {
+        status,
+      })
+    ).data,
+  );
 
 // Real backend calls (VITE_MOCK_CONTENT=false). apiClient adds the login token, and the backend
 // works out the learner from it, so learnerId is not sent.
@@ -126,32 +169,20 @@ export const contentApi: ContentImplementation = {
   getCourseContent,
 
   getLearnerProgress: async (_learnerId, courseId) =>
-    (await apiClient.get<CourseProgressResponse>(`/courses/${courseId}/progress`)).data.lessons,
-
-  // Asks M4: is there an enrolment for this course that hasn't been cancelled?
-  isEnrolled: async (_learnerId, courseId) => {
-    const { data } = await apiClient.get<EnrolmentResponse[]>('/enrollments');
-    return data.some(
-      (enrolment) => enrolment.courseId === courseId && enrolment.status !== 'UNENROLLED',
-    );
-  },
-
-  markLessonComplete: async (_learnerId, lessonId) =>
     (
-      await apiClient.put<LessonProgress>(`/lessons/${lessonId}/progress`, {
-        status: 'COMPLETED',
-      })
-    ).data,
+      await apiClient.get<CourseProgressResponse>(`/courses/${path(courseId)}/progress`)
+    ).data.lessons.map(toProgress),
+
+  // May the learner study this course? content-service decides from its copy of the enrolments.
+  isEnrolled: async (_learnerId, courseId) =>
+    (await getMyCourses()).some((enrolled) => enrolled.courseId === courseId),
+
+  markLessonComplete: async (_learnerId, lessonId) => putProgress(lessonId, 'COMPLETED'),
 
   // Saves that the learner opened the lesson, so the course can resume there next time.
-  markLessonStarted: async (_learnerId, lessonId) =>
-    (
-      await apiClient.put<LessonProgress>(`/lessons/${lessonId}/progress`, {
-        status: 'IN_PROGRESS',
-      })
-    ).data,
+  markLessonStarted: async (_learnerId, lessonId) => putProgress(lessonId, 'IN_PROGRESS'),
 
   saveCourseContent,
-  getLearnerCourses,
+  getLearnerCourses: () => getLearnerCourses(),
   getTrainerCourses,
 };

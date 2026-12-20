@@ -3,10 +3,14 @@ package com.syskan.lms.content.application;
 import com.syskan.lms.content.domain.ContentEvents;
 import com.syskan.lms.content.domain.CourseCompletion;
 import com.syskan.lms.content.domain.CourseModule;
+import com.syskan.lms.content.domain.CourseEnrolment;
 import com.syskan.lms.content.domain.CourseRef;
+import com.syskan.lms.content.domain.EnrolmentStatus;
 import com.syskan.lms.content.domain.Lesson;
 import com.syskan.lms.content.domain.LessonProgress;
 import com.syskan.lms.content.domain.ProgressStatus;
+import com.syskan.lms.content.infrastructure.CourseEnrolmentRepository;
+import com.syskan.lms.content.infrastructure.CourseRefRepository;
 import com.syskan.lms.content.infrastructure.LessonProgressRepository;
 import com.syskan.lms.content.infrastructure.OutboxWriter;
 import com.syskan.lms.content.security.Caller;
@@ -14,6 +18,7 @@ import java.time.Clock;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -36,14 +41,18 @@ public class ProgressService {
     private final ContentQueryService content;
     private final LessonProgressRepository progress;
     private final OutboxWriter outbox;
+    private final CourseEnrolmentRepository enrolments;
+    private final CourseRefRepository courses;
     private final Clock clock;
 
     public ProgressService(CourseAccess access, ContentQueryService content, LessonProgressRepository progress,
-            OutboxWriter outbox) {
+            OutboxWriter outbox, CourseEnrolmentRepository enrolments, CourseRefRepository courses) {
         this.access = access;
         this.content = content;
         this.progress = progress;
         this.outbox = outbox;
+        this.enrolments = enrolments;
+        this.courses = courses;
         this.clock = Clock.systemUTC();
     }
 
@@ -75,6 +84,29 @@ public class ProgressService {
         Map<UUID, LessonProgress> rows = byLesson(caller.userId(), lessons);
         List<LessonProgress> inOrder = lessons.stream().map(l -> rows.get(l.getId())).filter(Objects::nonNull).toList();
         return new CourseProgressView(courseId, caller.userId(), CourseCompletion.of(courseId, lessons, rows), inOrder);
+    }
+
+    /**
+     * The courses the learner may study (enrolment CONFIRMED or COMPLETED, from the local copy of
+     * enrolment events), most recently changed enrolment first, each with the learner's completion.
+     * An enrolment whose course content-service hasn't heard of yet is left out.
+     */
+    @Transactional(readOnly = true)
+    public List<LearnerCourse> learnerCourses(Caller caller) {
+        UUID learner = caller.userId();
+        List<EnrolmentStatus> withAccess = List.of(EnrolmentStatus.CONFIRMED, EnrolmentStatus.COMPLETED);
+        return enrolments.findByLearnerIdAndStatusInOrderByUpdatedAtDescCourseIdAsc(learner, withAccess).stream()
+                .map(enrolment -> learnerCourse(learner, enrolment))
+                .flatMap(Optional::stream)
+                .toList();
+    }
+
+    private Optional<LearnerCourse> learnerCourse(UUID learner, CourseEnrolment enrolment) {
+        return courses.findById(enrolment.getCourseId()).map(course -> {
+            List<Lesson> lessons = content.courseLessons(course.getCourseId());
+            CourseCompletion completion = CourseCompletion.of(course.getCourseId(), lessons, byLesson(learner, lessons));
+            return new LearnerCourse(course.getStatus(), enrolment.getStatus(), completion);
+        });
     }
 
     private void publishCompletion(LessonProgress row, Lesson lesson, CourseModule module,

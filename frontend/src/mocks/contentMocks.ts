@@ -2,15 +2,15 @@ import type { CourseModule, LessonProgress } from '../types/content';
 
 export const mockModules: CourseModule[] = [
   {
-    id: 1,
-    courseId: 1,
+    id: '1',
+    courseId: '1',
     title: 'Java Basics',
     description: 'Start here',
     position: 1,
     lessons: [
       {
-        id: 101,
-        moduleId: 1,
+        id: '101',
+        moduleId: '1',
         title: 'Variables',
         lessonType: 'VIDEO',
         description: 'Declaring and using variables',
@@ -20,8 +20,8 @@ export const mockModules: CourseModule[] = [
         required: true,
       },
       {
-        id: 102,
-        moduleId: 1,
+        id: '102',
+        moduleId: '1',
         title: 'Loops',
         lessonType: 'ARTICLE',
         description: 'Repeating work with for and while',
@@ -31,8 +31,8 @@ export const mockModules: CourseModule[] = [
         required: true,
       },
       {
-        id: 103,
-        moduleId: 1,
+        id: '103',
+        moduleId: '1',
         title: 'Extra practice',
         lessonType: 'LINK',
         resourceUrl: 'https://example.com/extra-practice',
@@ -42,15 +42,15 @@ export const mockModules: CourseModule[] = [
     ],
   },
   {
-    id: 2,
-    courseId: 1,
+    id: '2',
+    courseId: '1',
     title: 'OOP',
     description: 'Object-oriented programming in Java',
     position: 2,
     lessons: [
       {
-        id: 201,
-        moduleId: 2,
+        id: '201',
+        moduleId: '2',
         title: 'Classes',
         lessonType: 'VIDEO',
         description: 'Creating classes and objects',
@@ -60,8 +60,8 @@ export const mockModules: CourseModule[] = [
         required: true,
       },
       {
-        id: 202,
-        moduleId: 2,
+        id: '202',
+        moduleId: '2',
         title: 'Inheritance',
         lessonType: 'PDF',
         description: 'Extending classes and overriding methods',
@@ -77,13 +77,13 @@ export const mockModules: CourseModule[] = [
 // A lesson with no row here has not been started.
 export const mockProgress: LessonProgress[] = [
   {
-    lessonId: 101,
+    lessonId: '101',
     learnerId: '00000000-0000-4000-8000-000000000008',
     status: 'COMPLETED',
     completedAt: '2026-11-24T10:00:00Z',
   },
   {
-    lessonId: 102,
+    lessonId: '102',
     learnerId: '00000000-0000-4000-8000-000000000008',
     status: 'IN_PROGRESS',
     completedAt: null,
@@ -92,4 +92,4 @@ export const mockProgress: LessonProgress[] = [
 
 // Who is enrolled in which course. A stand-in until M4 (Enrolment) provides the real check.
 // Learner 8 is learner1@lms.test, the demo LEARNER account (src/mocks/identity.ts).
-export const mockEnrolments = [{ learnerId: '00000000-0000-4000-8000-000000000008', courseId: 1 }];
+export const mockEnrolments = [{ learnerId: '00000000-0000-4000-8000-000000000008', courseId: '1' }];

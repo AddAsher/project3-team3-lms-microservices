@@ -19,8 +19,8 @@ const renderAs = (role: Role) => {
   );
 };
 
-const course = (courseId: number, title: string, completionPercent: number) => ({
-  courseId,
+const course = (id: number, title: string, completionPercent: number) => ({
+  courseId: String(id),
   title,
   completionPercent,
 });
@@ -78,7 +78,7 @@ describe('LearnPage', () => {
   test('lists the courses a trainer can edit', async () => {
     jest
       .spyOn(contentService, 'getTrainerCourses')
-      .mockResolvedValue([{ courseId: 1, title: 'Java Fundamentals' }]);
+      .mockResolvedValue([{ courseId: '1', title: 'Java Fundamentals' }]);
     renderAs('TRAINER');
     expect(
       await screen.findByRole('link', { name: 'Edit content: Java Fundamentals' }),
