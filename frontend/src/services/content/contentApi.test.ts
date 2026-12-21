@@ -41,7 +41,7 @@ describe('contentApi', () => {
     expect(http.get).toHaveBeenCalledWith('/courses/1/modules');
   });
 
-  test('getCourseContent: drops the backend\'s nulls and escapes the id', async () => {
+  test("getCourseContent: drops the backend's nulls and escapes the id", async () => {
     http.get.mockResolvedValue({
       data: [
         {
@@ -123,7 +123,7 @@ describe('contentApi', () => {
   });
 
   describe('isEnrolled (GET /content/my-courses)', () => {
-    test('true when the course is in the learner\'s list', async () => {
+    test("true when the course is in the learner's list", async () => {
       http.get.mockResolvedValue({ data: [myCourse(DATABASE, 100), myCourse(JAVA, 50)] });
       expect(await contentApi.isEnrolled(LEARNER, JAVA)).toBe(true);
       expect(http.get).toHaveBeenCalledWith('/content/my-courses');
@@ -190,7 +190,10 @@ describe('contentApi', () => {
 
       expect(http.post.mock.calls).toEqual([
         ['/courses/c1/modules', { title: 'Intro', description: undefined }],
-        ['/modules/m20/lessons', expect.objectContaining({ title: 'Welcome', lessonType: 'VIDEO' })],
+        [
+          '/modules/m20/lessons',
+          expect.objectContaining({ title: 'Welcome', lessonType: 'VIDEO' }),
+        ],
         ['/modules/m10/lessons', expect.objectContaining({ title: 'New lesson', required: true })],
       ]);
       expect(http.put.mock.calls).toEqual([
@@ -201,7 +204,7 @@ describe('contentApi', () => {
       expect(result).toEqual([{ ...savedModule, description: undefined }]); // reloaded from the backend
     });
 
-    test('sends a lesson\'s description only when there is one', async () => {
+    test("sends a lesson's description only when there is one", async () => {
       http.get.mockResolvedValue({ data: [savedModule] });
       http.post.mockResolvedValue({ data: { id: 'l300' } });
       http.put.mockResolvedValue({ data: [] });
@@ -284,7 +287,7 @@ describe('contentApi', () => {
   });
 
   describe('getLearnerCourses', () => {
-    test('the learner\'s courses (M3) with their titles (M2)', async () => {
+    test("the learner's courses (M3) with their titles (M2)", async () => {
       http.get.mockImplementation(async (url: string) => {
         if (url === '/content/my-courses') {
           return { data: [myCourse(JAVA, 50), myCourse(DATABASE, 100)] };
@@ -302,6 +305,30 @@ describe('contentApi', () => {
       ]);
     });
 
+    test('leaves out archived courses, without asking M2 for their titles', async () => {
+      http.get.mockImplementation(async (url: string) => {
+        if (url === '/content/my-courses') {
+          return {
+            data: [
+              {
+                ...myCourse(DATABASE, 100),
+                courseStatus: 'ARCHIVED',
+                enrolmentStatus: 'COMPLETED',
+              },
+              myCourse(JAVA, 50),
+            ],
+          };
+        }
+        if (url === `/courses/${JAVA}`) return { data: { id: JAVA, title: 'Java Fundamentals' } };
+        throw new Error(`unexpected ${url}`);
+      });
+
+      expect(await contentApi.getLearnerCourses(LEARNER)).toEqual([
+        { courseId: JAVA, title: 'Java Fundamentals', completionPercent: 50 },
+      ]);
+      expect(http.get).not.toHaveBeenCalledWith(`/courses/${DATABASE}`);
+    });
+
     test('uses "Untitled course" when M2 will not show the course', async () => {
       http.get.mockImplementation(async (url: string) => {
         if (url === '/content/my-courses') return { data: [myCourse(JAVA, 0)] };
@@ -312,7 +339,7 @@ describe('contentApi', () => {
       ]);
     });
 
-    test('fails when the learner\'s courses cannot be loaded', async () => {
+    test("fails when the learner's courses cannot be loaded", async () => {
       http.get.mockRejectedValue(new Error('500'));
       await expect(contentApi.getLearnerCourses(LEARNER)).rejects.toThrow('500');
     });
