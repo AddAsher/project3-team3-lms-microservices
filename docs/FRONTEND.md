@@ -255,7 +255,7 @@ Contract: `contracts/openapi/content-service.yaml`.
 | `PUT /lessons/{id}/progress` | `PUT /lessons/{lessonId}/progress` | |
 | `GET /courses/{id}`, `GET /courses/managed` | course-service: `GET /courses/{id}`, `GET /courses/manage` | Owned by M2 |
 | `GET /enrollments` (the learner's courses; is the learner enrolled?) | `GET /content/my-courses` (list) · `GET /courses/{courseId}/enrolments/me` (one course) | List: content-service's own copy of the learner's CONFIRMED and COMPLETED enrolments, with progress; titles still come from course-service. One course: M4 returns the caller's current status. IDs are UUID strings |
-| — | `PUT/DELETE /modules/{id}`, `GET/PUT/DELETE /lessons/{id}` | New in P3, if the editor needs them |
+| — | `PUT/DELETE /modules/{id}`, `GET/PUT/DELETE /lessons/{id}` | New in P3, if the editor needs them | | New in P3, if the editor needs them |
 
 ### Dennis — M4 enrolment and assessment (`VITE_MOCK_ENROLMENT`)
 
@@ -267,19 +267,20 @@ Note the spelling: P3 paths say **enrolments**.
 | P2 call | P3 endpoint | Notes |
 | --- | --- | --- |
 | `POST /courses/{id}/enrollments` | `POST /courses/{courseId}/enrolments` | **202 Accepted** with `{ id, status: 'PENDING' }` (saga). Poll `GET /enrolments/{id}` (e.g. every 1 s, up to ~15 s) until `CONFIRMED` or `REJECTED` (`rejectionReason`); show "Enrolment requested…" meanwhile, and "still processing, check back later" on timeout |
-| `GET /enrollments` | **missing** | The "My enrolments" aggregate list stays on the mock |
+| `GET /enrollments` | `GET /enrolments/me` | Returns the caller's backend enrolments; the frontend maps UUID course IDs through course summaries |
 | — | `GET /courses/{courseId}/enrolments/me` | Current learner status for one course; 404 means no enrolment |
-| `DELETE /enrollments/{id}` | **missing** | No unenrol in P3 |
+| `DELETE /enrollments/{id}` | `DELETE /enrolments/{id}` | Withdraws the caller's enrolment and publishes `EnrolmentWithdrawn` |
 | `GET /courses/{id}/assessments` | `GET /courses/{courseId}/assessments` | |
 | `POST /courses/{id}/assessments` | `POST /courses/{courseId}/assessments` | 201 |
 | `GET /assessments/{id}` | `GET /assessments/{id}` | |
 | `PATCH /assessments/{id}/publish` | `PATCH /assessments/{id}/publish` | |
 | `POST /assessments/{id}/attempts` | `POST /assessments/{id}/attempts` | 201; 403/409 when not allowed |
 | `GET /assessments/{id}/attempts` | `GET /assessments/{id}/attempts` | |
-| `GET/POST /courses/{id}/question-bank`, `/batch`, `DELETE /question-bank/{id}` | `GET/POST /assessments/{id}/questions`, `PATCH /assessments/{aId}/questions/{qId}/approve` | Questions belong to an assessment now; no shared bank |
+| `GET/POST /courses/{id}/question-bank`, `/batch`, `DELETE /question-bank/{id}` | `GET/POST /courses/{courseId}/question-bank`, `POST /courses/{courseId}/question-bank/batch`, `DELETE /question-bank/{questionId}` | Shared course question bank; creating an assessment links selected questions to its draft |
 | — | `POST /assessments/{id}/questions/ai-draft` | Spring AI drafts. **503 `AI_UNAVAILABLE`** when the model or its breaker is down: show "AI drafting is unavailable right now. Add questions by hand." and keep the manual form usable; drafts need approval |
-| `POST /assessments/{id}/archive`, `DELETE /assessments/{id}` | **missing** | |
-| `GET /assessments/{id}/results` (trainer) | **missing** | |
+| — | `GET /assessments/{id}/review-questions` | Owner-only response supplies persisted AI-draft review metadata and answer keys after refresh |
+| `POST /assessments/{id}/archive`, `DELETE /assessments/{id}` | `PATCH /assessments/{id}/archive`, `DELETE /assessments/{id}` | Archive published assessments; delete drafts and return bank questions |
+| `GET /assessments/{id}/results` (trainer) | `GET /assessments/{id}/results` | Owner-scoped learner attempts and scores |
 
 The mock's trainer views show learners as "Learner <UUID>": names need identity's admin list
 (ADMIN only) or a name in your own API's response.
@@ -297,7 +298,7 @@ P2 files: `services/reviewService.ts` (`reviewApi` real, `reviewService` switch)
 | `GET /courses/{id}/reviews/summary` | `GET /courses/{id}/rating` | |
 | `DELETE /reviews/{id}` (hide) | `PATCH /admin/reviews/{id}/moderation` `{ status }` | ADMIN; can also show it again |
 | — | `GET /admin/reviews?courseId=` | ADMIN moderation list (hidden ones too) |
-| `GET /enrolments` (my completed enrolments) | **missing** | Keep the "which course can I review" list on the mock or ask Dennis for a list endpoint |
+| `GET /enrolments` (my completed enrolments) | `GET /enrolments/me` | M4 returns the caller's enrolments; filter `COMPLETED` for review eligibility |
 | `GET /courses/{id}` (title) | course-service `GET /courses/{id}` | |
 
 ### Mike — M6 notification and reporting (`VITE_MOCK_NOTIFICATION`)

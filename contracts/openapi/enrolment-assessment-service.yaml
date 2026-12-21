@@ -70,6 +70,7 @@ paths:
         '409': {description: A selected question is unavailable}
     get:
       operationId: listAssessments
+      description: Learners with confirmed or completed enrolments can list published and archived assessments.
       responses:
         '200': {description: Assessments, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Assessment'}}}}}
         '401': {description: Authentication required}
@@ -137,6 +138,7 @@ paths:
       - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
     get:
       operationId: listAssessmentQuestions
+      description: Learners with confirmed or completed enrolments can read approved questions for published or archived assessments; answer keys are omitted.
       responses:
         '200':
           description: Assessment questions without answer keys
@@ -165,6 +167,17 @@ paths:
         '401': {description: Authentication required}
         '403': {description: Trainer or administrator required}
         '409': {description: Draft question could not be approved}
+  /api/v1/assessments/{id}/review-questions:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: listAssessmentReviewQuestions
+      description: Owner-authorized question list with answer keys, source, and approval status for trainer review.
+      responses:
+        '200': {description: Questions for review, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Question'}}}}}
+        '401': {description: Authentication required}
+        '403': {description: Course owner or administrator required}
+        '404': {description: Assessment not found}
   /api/v1/assessments/{id}/publish:
     parameters:
       - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
@@ -194,6 +207,7 @@ paths:
       responses:
         '200': {description: Learner attempts, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Attempt'}}}}}
         '401': {description: Authentication required}
+        '403': {description: Active or completed enrolment required}
     post:
       operationId: submitAssessmentAttempt
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AttemptRequest'}}}}
@@ -201,7 +215,7 @@ paths:
         '201': {description: Attempt scored, content: {application/json: {schema: {$ref: '#/components/schemas/Attempt'}}}}
         '400': {description: Assessment or answers are invalid}
         '401': {description: Authentication required}
-        '403': {description: Confirmed learner enrolment required}
+        '403': {description: Confirmed or completed learner enrolment required}
         '409': {description: Attempt limit reached}
   /api/v1/assessments/{id}/results:
     parameters:

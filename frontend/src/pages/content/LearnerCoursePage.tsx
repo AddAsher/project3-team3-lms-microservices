@@ -17,7 +17,8 @@ import { findResumeLesson } from '../../utils/findResumeLesson';
 import { CourseOutline } from '../../components/organisms/CourseOutline/CourseOutline';
 import { LessonViewer } from '../../components/organisms/LessonViewer/LessonViewer';
 import { EnrolmentRequired } from '../../components/molecules/EnrolmentRequired/EnrolmentRequired';
-import { MOCK_CONTENT } from '../../services/env';
+import { MOCK_CONTENT, MOCK_ENROLMENT } from '../../services/env';
+import { CourseAssessments } from './CourseAssessments';
 import '../course/courseLayout.css';
 
 // The learner's course screen (/courses/:courseId/learn): the outline on one side, the chosen lesson on the other.
@@ -172,12 +173,14 @@ function CourseLearning({ courseId }: { courseId: string }) {
             {progressError && <p role="alert">Could not save your progress. Please try again.</p>}
           </Card>
         )}
-      </div>
+            </div>
+      {!MOCK_ENROLMENT && (
         <CourseAssessments
           key={courseId}
-          courseId={courseId as unknown as number}
+          courseId={courseId}
           learnerId={learnerId}
         />
+      )}
     </div>
   );
 }

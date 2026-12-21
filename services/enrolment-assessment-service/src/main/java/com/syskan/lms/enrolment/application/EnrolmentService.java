@@ -119,6 +119,9 @@ public class EnrolmentService {
                 WHERE id = ? AND learner_id = ? AND status = 'CONFIRMED'
                 """, enrolmentId, learnerId);
         if (updated == 0) throw new ConflictException("The enrolment is no longer active");
+        outbox.append("Enrolment", enrolmentId, "EnrolmentWithdrawn", 1, learnerId.toString(),
+                java.util.Map.of("enrolmentId", enrolmentId, "learnerId", learnerId, "courseId",
+                        current.courseId()));
         AUDIT.info("enrolment_withdrawn enrolmentId={} learnerId={} courseId={}",
                 enrolmentId, learnerId, current.courseId());
         return getOwned(enrolmentId, learnerId, false);
@@ -220,15 +223,16 @@ public class EnrolmentService {
     }
 
     @Transactional
-    public void completeCourse(UUID learnerId, UUID courseId) {
+    public void completeCourse(UUID learnerId, UUID courseId, Instant completedAt) {
         int updated = jdbc.update("""
                 UPDATE enrolments
                 SET status = 'COMPLETED', completed_at = now(), version = version + 1
-                WHERE learner_id = ? AND course_id = ? AND status = 'CONFIRMED'
-                """, learnerId, courseId);
+                WHERE learner_id = ? AND course_id = ? AND status = 'CONFIRMED' AND requested_at <= ?
+                """, learnerId, courseId, Timestamp.from(completedAt));
         if (updated == 0) return;
         UUID enrolmentId = jdbc.queryForObject("""
                 SELECT id FROM enrolments WHERE learner_id = ? AND course_id = ? AND status = 'COMPLETED'
+                ORDER BY requested_at DESC LIMIT 1
                 """, UUID.class, learnerId, courseId);
         outbox.append("Enrolment", enrolmentId, "EnrolmentCompleted", 1, learnerId.toString(),
                 java.util.Map.of("enrolmentId", enrolmentId, "learnerId", learnerId, "courseId", courseId));

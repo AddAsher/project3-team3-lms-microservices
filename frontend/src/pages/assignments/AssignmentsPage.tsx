@@ -17,6 +17,7 @@ import type {
 } from '../../services/assignmentService';
 import { enrollmentService } from '../../services/enrollmentService';
 import { liveCourseService } from '../../services/liveCourseService';
+import { isBackendCourseUuid } from '../../services/courseIdResolver';
 import { MOCK_COURSE, MOCK_ENROLMENT } from '../../services/env';
 import { mockCourses } from '../../mocks/mockCourses';
 import './AssignmentsPage.css';
@@ -46,8 +47,24 @@ function emptyQuestion(): NewQuestion {
   };
 }
 
-function optionText(question: Question, option: AnswerOption): string {
-  return question[`option${option}`];
+function optionText(question: Question, index: number): string {
+  const options = question.options ?? [
+    question.optionA,
+    question.optionB,
+    question.optionC,
+    question.optionD,
+  ];
+  return options[index] ?? '';
+}
+
+function optionLabel(index: number): string {
+  return String.fromCharCode(65 + index);
+}
+
+function formatSelectedOptions(question: Question, selected: number[]): string {
+  return selected
+    .map((index) => `${optionLabel(index)} — ${optionText(question, index)}`)
+    .join(', ');
 }
 
 function summarizeLearnerResults(
@@ -107,7 +124,7 @@ function LearnerAssessments({ learnerId }: { learnerId: string }) {
   const [courses, setCourses] = useState<LearnerCourse[]>([]);
   const [selectedCourseId, setSelectedCourseId] = useState<EntityId | null>(null);
   const [assessmentView, setAssessmentView] = useState<AssessmentView | null>(null);
-  const [answers, setAnswers] = useState<Record<string, AnswerOption>>({});
+  const [answers, setAnswers] = useState<Record<string, number[]>>({});
   const [result, setResult] = useState<AttemptResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -129,11 +146,11 @@ function LearnerAssessments({ learnerId }: { learnerId: string }) {
         const activeEnrollments = enrollments.filter((item) =>
           MOCK_ENROLMENT
             ? item.status === 'ENROLLED'
-            : ['ENROLLED', 'CONFIRMED'].includes(item.status),
+            : ['ENROLLED', 'CONFIRMED', 'COMPLETED'].includes(item.status),
         );
         const courseAssessments = await Promise.all(
           activeEnrollments.map(async (enrollment) => {
-            const course = MOCK_ENROLMENT
+            const course = MOCK_ENROLMENT && !isBackendCourseUuid(String(enrollment.courseId))
               ? coursesById.get(Number(enrollment.courseId))
               : await enrollmentService
                   .getCourseSummary(String(enrollment.courseId))
@@ -192,9 +209,9 @@ function LearnerAssessments({ learnerId }: { learnerId: string }) {
     const submission: AttemptAnswer[] = paper.questions
       .map((question) => ({
         questionId: question.id,
-        selectedOption: answers[question.id],
+        selectedOptions: answers[question.id] ?? [],
       }))
-      .filter((answer) => answer.selectedOption !== undefined);
+      .filter((answer) => answer.selectedOptions.length > 0);
     if (submission.length !== paper.questions.length) {
       setError('Answer every question before submitting.');
       return;
@@ -298,13 +315,11 @@ function LearnerAssessments({ learnerId }: { learnerId: string }) {
                         <li key={answer.questionId}>
                           <p>{question.prompt}</p>
                           <p>
-                            Your answer: {answer.selectedOption} —{' '}
-                            {optionText(question, answer.selectedOption)}
+                            Your answer: {formatSelectedOptions(question, answer.selectedOptions)}
                           </p>
-                          {answer.correctOption ? (
+                          {answer.correctAnswers ? (
                             <p>
-                              Correct answer: {answer.correctOption} —{' '}
-                              {optionText(question, answer.correctOption)}
+                              Correct answer: {formatSelectedOptions(question, answer.correctAnswers)}
                             </p>
                           ) : (
                             <p>Correct answer information is unavailable for this attempt.</p>
@@ -315,7 +330,7 @@ function LearnerAssessments({ learnerId }: { learnerId: string }) {
                   </ul>
                 </article>
               ))}
-              {attempts.length > 0 && attemptsRemaining > 0 && (
+              {attempts.length > 0 && attemptsRemaining > 0 && paper.status === 'PUBLISHED' && (
                 <button
                   type="button"
                   onClick={() => {
@@ -356,18 +371,29 @@ function LearnerAssessments({ learnerId }: { learnerId: string }) {
                   <legend>
                     {index + 1}. {question.prompt} ({question.points} points)
                   </legend>
-                  {answerOptions.map((option) => (
+                  {(question.options ?? [
+                    question.optionA,
+                    question.optionB,
+                    question.optionC,
+                    question.optionD,
+                  ]).map((option, optionIndex) => (
                     <label className="assessment-option" key={option}>
                       <input
-                        type="radio"
+                        type={question.type === 'MULTI_CHOICE' ? 'checkbox' : 'radio'}
                         name={`question-${question.id}`}
-                        value={option}
-                        checked={answers[question.id] === option}
-                        onChange={() =>
-                          setAnswers((current) => ({ ...current, [question.id]: option }))
-                        }
+                        value={optionIndex}
+                        checked={(answers[question.id] ?? []).includes(optionIndex)}
+                        onChange={() => setAnswers((current) => {
+                          const selected = current[question.id] ?? [];
+                          const next = question.type === 'MULTI_CHOICE'
+                            ? selected.includes(optionIndex)
+                              ? selected.filter((item) => item !== optionIndex)
+                              : [...selected, optionIndex]
+                            : [optionIndex];
+                          return { ...current, [question.id]: next };
+                        })}
                       />
-                      {question[`option${option}` as 'optionA' | 'optionB' | 'optionC' | 'optionD']}
+                      {optionLabel(optionIndex)}. {option}
                     </label>
                   ))}
                 </fieldset>
@@ -424,7 +450,7 @@ function LearnerAssessments({ learnerId }: { learnerId: string }) {
                     )}
                     %
                   </p>
-                  {assessment.attempts.length === 0 && (
+                  {assessment.attempts.length === 0 && assessment.status === 'PUBLISHED' && (
                     <button
                       type="button"
                       onClick={() => void openAssessment(assessment.id, 'attempt')}
@@ -439,6 +465,9 @@ function LearnerAssessments({ learnerId }: { learnerId: string }) {
                     >
                       Review past attempts
                     </button>
+                  )}
+                  {assessment.status === 'ARCHIVED' && assessment.attempts.length === 0 && (
+                    <p>This assessment has been archived.</p>
                   )}
                   {assessment.attempts.length >= assessment.attemptLimit && (
                     <p>All allowed attempts have been used.</p>
@@ -524,10 +553,19 @@ function TrainerAssessments() {
       assignmentService.listQuestionBank(courseId),
       assignmentService.listAssessments(courseId, selectedCourse?.title),
     ])
-      .then(([loadedQuestions, loadedAssessments]) => {
+      .then(async ([loadedQuestions, loadedAssessments]) => {
+        const draftReviews = await Promise.all(
+          loadedAssessments
+            .filter((assessment) => assessment.status === 'DRAFT')
+            .map(async (assessment) => [
+              String(assessment.id),
+              await assignmentService.listAIDraftQuestions(assessment.id),
+            ] as const),
+        );
         if (active) {
           setQuestions(loadedQuestions);
           setAssessments(loadedAssessments);
+          setAiDraftQuestions(Object.fromEntries(draftReviews));
         }
       })
       .catch(() => {
@@ -587,6 +625,10 @@ function TrainerAssessments() {
         courses.find((course) => String(course.id) === String(courseId))?.title,
       );
       setAssessments((current) => [createdAssessment, ...current]);
+      const consumedQuestionIds = new Set(selectedQuestionIds.map(String));
+      setQuestions((current) =>
+        current.filter((question) => !consumedQuestionIds.has(String(question.id))),
+      );
       setTitle('');
       setAttemptLimit(1);
       setSelectedQuestionIds([]);
@@ -697,6 +739,13 @@ function TrainerAssessments() {
       setAssessments((current) => current.filter((assessment) => assessment.id !== assessmentId));
       setMessage('Assessment draft deleted.');
       setError('');
+      if (courseId !== null) {
+        try {
+          setQuestions(await assignmentService.listQuestionBank(courseId));
+        } catch {
+          setError('Assessment draft deleted, but the question bank could not be refreshed.');
+        }
+      }
     } catch (deleteError) {
       setError(
         deleteError instanceof Error

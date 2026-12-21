@@ -25,6 +25,7 @@ export const IS_DEV: boolean = import.meta.env.DEV;
  * does Vite's test mode (`vite --mode test`, used by the Cypress mock run).
  * Defaults: identity, review, content and enrolment-assessment use the live API; course and
  * notification remain mocked until their owners wire them.
+ * Defaults: identity, review, enrolment-assessment,  and content real; other modules mocked until their owners wire them.
  */
 const MOCK_ALL: boolean =
   import.meta.env.VITE_USE_MOCK_API === 'true' || import.meta.env.MODE === 'test';
