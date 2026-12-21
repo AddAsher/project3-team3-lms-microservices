@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { Alert, Card } from '../../components/atoms';
-import { CourseAssessments } from './CourseAssessments';
 import type { CourseModule, Lesson, LessonProgress } from '../../types/content';
 import {
   getCourseContent,
@@ -173,13 +172,9 @@ function CourseLearning({ courseId }: { courseId: string }) {
             {progressError && <p role="alert">Could not save your progress. Please try again.</p>}
           </Card>
         )}
-            </div>
+      </div>
       {!MOCK_ENROLMENT && (
-        <CourseAssessments
-          key={courseId}
-          courseId={courseId}
-          learnerId={learnerId}
-        />
+        <CourseAssessments key={courseId} courseId={courseId} learnerId={learnerId} />
       )}
     </div>
   );

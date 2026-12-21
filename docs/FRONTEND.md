@@ -1,8 +1,9 @@
 # Frontend guide (P3)
 
 The P3 frontend is the P2 React app, moved to `frontend/` and pointed at the API gateway. Identity
-(login, register, profile, admin users) and M4 enrolment/assessment run on their real services;
-M2, M3, M5 and M6 still use P2 mock data until their owners wire them. This guide is for that wiring.
+(login, register, profile, admin users), M3 content, M4 enrolment/assessment and M5 review run on
+their real services; M2 and M6 still use P2 mock data until their owners wire them. This guide is for
+that wiring.
 
 Questions about the shared layer: ask Albert (M1). Decisions behind it: ASSUMPTIONS **D-24**.
 
@@ -255,7 +256,7 @@ Contract: `contracts/openapi/content-service.yaml`.
 | `PUT /lessons/{id}/progress` | `PUT /lessons/{lessonId}/progress` | |
 | `GET /courses/{id}`, `GET /courses/managed` | course-service: `GET /courses/{id}`, `GET /courses/manage` | Owned by M2 |
 | `GET /enrollments` (the learner's courses; is the learner enrolled?) | `GET /content/my-courses` (list) · `GET /courses/{courseId}/enrolments/me` (one course) | List: content-service's own copy of the learner's CONFIRMED and COMPLETED enrolments, with progress; titles still come from course-service. One course: M4 returns the caller's current status. IDs are UUID strings |
-| — | `PUT/DELETE /modules/{id}`, `GET/PUT/DELETE /lessons/{id}` | New in P3, if the editor needs them | | New in P3, if the editor needs them |
+| — | `PUT/DELETE /modules/{id}`, `GET/PUT/DELETE /lessons/{id}` | New in P3, if the editor needs them |
 
 ### Dennis — M4 enrolment and assessment (`VITE_MOCK_ENROLMENT`)
 
