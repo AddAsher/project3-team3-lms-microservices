@@ -84,7 +84,7 @@ publish and deletion can cause an at-least-once duplicate; consumers should dedu
 | 403 on submission | Confirm the JWT subject owns the completed enrolment. Check M4's EnrolmentCompleted event and the eligibility projection; an enrolment merely being confirmed is not sufficient. |
 | 403 on moderation | Sign in as ADMIN, not LEARNER or TRAINER. |
 | 409 on submission | This enrolment already has a review. Do not retry as a new submission. |
-| Empty eligible-course list | Confirm completion in M4 and Kafka lag; no completed enrolments is a legitimate empty list. |
+| Empty eligible-course list | Confirm completion in M4 and Kafka lag; no completed enrolments is a legitimate empty list. If learner1's seeded Database Essentials is missing in dev or stage, the demo seed did not load (see "Demo data"). |
 | 404 on rating | No completed enrolment for that course is known to review-service. Check course UUID and projection. |
 | Review event not received by M6 | Check outbox count, Kafka health and notification consumer lag; share eventId with M6. |
 | Review event will be retried | Kafka did not acknowledge the send; relay retries automatically. |
@@ -94,6 +94,14 @@ publish and deletion can cause an at-least-once duplicate; consumers should dedu
 
 Malformed enrolment messages may reach the DLT. Check the topic and consumer logs with M4;
 do not manually replay messages before the sender's problem is corrected.
+
+## Demo data
+
+Dev and stage load `db/seed/dev/R__seed_eligibility.sql` (wired by `config-repo/review-service-dev.yml`
+and `-stage.yml`): learner1's completed Database Essentials enrolment, with the same ids as
+enrolment-assessment-service's seed. That seed inserts the enrolment directly and publishes no
+EnrolmentCompleted event, so the eligibility row has to be seeded too. A new COMPLETED row in M4's seed
+needs a matching row here. Prod never loads it.
 
 ## Demo and verification
 

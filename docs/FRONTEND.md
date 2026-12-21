@@ -63,7 +63,7 @@ One switch per module, in `frontend/.env.local` (copy [`frontend/.env.example`](
 | `VITE_MOCK_COURSE` | `false` (real) | Tushar (M2) | `services/liveCourseService.ts` callers, `pages/course/*` |
 | `VITE_MOCK_CONTENT` | `false` (real) | Orestes (M3) | `services/contentService.ts` |
 | `VITE_MOCK_ENROLMENT` | `false` (real) | Dennis (M4) | `services/enrollmentService.ts`, `services/assignmentService.ts` |
-| `VITE_MOCK_REVIEW` | `true` | Vera (M5) | `services/reviewService.ts` |
+| `VITE_MOCK_REVIEW` | `false` (real) | Vera (M5) | `services/reviewService.ts` |
 | `VITE_MOCK_NOTIFICATION` | `false` (real) | Mike (M6) | `services/api.ts` (`notificationApi`, `reportApi`) |
 | `VITE_USE_MOCK_API` | `false` | — | `true` = every module mocked (offline demo, P2's switch) |
 
@@ -299,7 +299,7 @@ P2 files: `services/reviewService.ts` (`reviewApi` real, `reviewService` switch)
 | `GET /courses/{id}/reviews/summary` | `GET /courses/{id}/rating` | |
 | `DELETE /reviews/{id}` (hide) | `PATCH /admin/reviews/{id}/moderation` `{ status }` | ADMIN; can also show it again |
 | — | `GET /admin/reviews?courseId=` | ADMIN moderation list (hidden ones too) |
-| `GET /enrolments` (my completed enrolments) | `GET /enrolments/me` | M4 returns the caller's enrolments; filter `COMPLETED` for review eligibility |
+| `GET /enrolments` (my completed enrolments) | `GET /review/eligible-enrolments` | review-service's own list of completed enrolments, filled by `EnrolmentCompleted` events (and the dev/stage seed) |
 | `GET /courses/{id}` (title) | course-service `GET /courses/{id}` | |
 
 ### Mike — M6 notification and reporting (`VITE_MOCK_NOTIFICATION`)

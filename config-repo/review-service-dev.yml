@@ -1,0 +1,5 @@
+# review-service, dev profile. Loads the demo review eligibility after the schema migrations.
+# See docs/runbook/review-service.md, "Demo data".
+spring:
+  flyway:
+    locations: classpath:db/migration,classpath:db/seed/dev
