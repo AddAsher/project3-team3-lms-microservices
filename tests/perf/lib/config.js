@@ -39,7 +39,7 @@ export const READ_ACCOUNTS = [
 ];
 
 // Content reads and progress writes: learner1-3, the seed learners with CONFIRMED enrolments in
-// content-service. learner4's only enrolment is PENDING, so content-service answers 403 for it on purpose;
+// content-service. learner4 has no seeded enrolment, so content-service answers 403 for it on purpose;
 // it is left out (it still reads the catalogue and /users/me through READ_ACCOUNTS).
 // progress: rows that exist in the seed, with their seeded status. Sending the same status again changes
 // nothing (ProgressService: "Setting the same status again writes nothing"), so the PUT is idempotent and the

@@ -72,7 +72,7 @@ export const CourseCurriculum = ({ courseId, courseTitle }: CourseCurriculumProp
       ) : null}
 
       {/* Learners who aren't enrolled get the enrol hint above instead of the link. */}
-      {hasRole('LEARNER') && state !== 'not-enrolled' ? (
+      {hasRole('LEARNER') && state === 'loaded' && modules.length > 0 ? (
         <Link
           className="lms-btn lms-btn-primary"
           to={`/courses/${courseId}/learn`}

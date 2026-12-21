@@ -1,0 +1,4 @@
+# Load matching demo enrolments for the content-service sample data.
+spring:
+  flyway:
+    locations: classpath:db/migration,classpath:db/seed/dev

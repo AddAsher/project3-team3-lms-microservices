@@ -128,7 +128,8 @@ file changes, every insert is idempotent, and rows users have changed or deleted
 
 - **Courses:** the 12 P2 demo courses (11 published, *Advanced Spring Boot* still a draft), each with
   3 modules and 6 lessons (4 required). Every lesson has body text for AI quiz drafting.
-- **Enrolments and progress:**
+- **Enrolments and progress:** enrolment-assessment-service seeds the same CONFIRMED and COMPLETED
+  rows with the same ids (`db/seed/dev/R__seed_demo_enrolments.sql`), so both services agree on access.
 
 | Account | Course | Enrolment | Progress |
 |---|---|---|---|
@@ -137,7 +138,7 @@ file changes, every insert is idempotent, and rows users have changed or deleted
 | learner1 | Database Essentials | COMPLETED | 100%, course complete |
 | learner2 | Java Fundamentals, Python for Data Analysis | CONFIRMED | some lessons |
 | learner3 | Cloud Foundations, Cybersecurity Basics | CONFIRMED | some lessons |
-| learner4 | Java Fundamentals | PENDING | no access (403) |
+| learner4 | none (enrol live to try the saga) | none | no access (403) until the saga confirms |
 
 - **Trainers** (course owners): trainer1 Java Fundamentals and the Advanced Spring Boot draft,
   trainer2 React and TypeScript, trainer3 Database Essentials and SQL, trainer4 Python, Responsive
