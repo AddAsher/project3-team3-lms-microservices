@@ -212,8 +212,8 @@ flowchart TB
 |---|---|---|---|---|---|
 | identity-service | Identity and access | users, roles, user_roles, refresh_tokens, audit | UserRegistered, UserStatusChanged | none | none |
 | course-service | Catalogue | courses, categories | CoursePublished, CourseArchived | ValidateCourseCommand (saga) | none |
-| content-service | Learning content | modules, lessons, lesson_progress | LessonCompleted, CourseCompleted | CoursePublished, CourseArchived (to refresh local copy) | GET lesson text (for AI drafting) |
-| enrolment-assessment-service | Enrolment and assessment | enrolments, assessments, questions, attempts, outbox, saga state | EnrolmentRequested, EnrolmentConfirmed, EnrolmentRejected, EnrolmentCompleted, AssessmentGraded | saga replies, CourseArchived, LessonCompleted | content-service (circuit breaker), LLM provider |
+| content-service | Learning content | modules, lessons, lesson_progress | LessonCompleted, CourseCompleted | CoursePublished, CourseArchived, enrolment status events (to refresh local copies) | GET lesson text (for AI drafting) |
+| enrolment-assessment-service | Enrolment and assessment | enrolments, assessments, questions, attempts, outbox, saga state | EnrolmentRequested, EnrolmentConfirmed, EnrolmentRejected, EnrolmentCompleted, EnrolmentWithdrawn, AssessmentGraded | saga replies, CourseArchived, LessonCompleted | content-service (circuit breaker), LLM provider |
 | review-service | Feedback | reviews, eligibility_projection | ReviewCreated | EnrolmentCompleted | none |
 | notification-reporting-service | Notifications and reporting | notifications, processed_events, report snapshots | NotificationRead | EnrolmentConfirmed, EnrolmentRejected, AssessmentGraded, CourseArchived, ReviewCreated | none |
 
@@ -676,7 +676,7 @@ stateDiagram-v2
 |---|---|---|---|---|
 | lms.saga.enrolment.commands | enrolmentId | enrolment-assessment | course-service | ValidateCourse |
 | lms.saga.enrolment.replies | enrolmentId | course-service | enrolment-assessment | CourseValidated, CourseRejected |
-| lms.enrolment.events | learnerId | enrolment-assessment | notification-reporting, review-service | EnrolmentRequested, EnrolmentConfirmed, EnrolmentRejected, EnrolmentCompleted |
+| lms.enrolment.events | learnerId | enrolment-assessment | content-service, notification-reporting, review-service | EnrolmentRequested, EnrolmentConfirmed, EnrolmentRejected, EnrolmentCompleted, EnrolmentWithdrawn |
 | lms.course.events | courseId | course-service | content-service, enrolment-assessment, notification-reporting | CoursePublished, CourseArchived |
 | lms.content.events | learnerId | content-service | enrolment-assessment | LessonCompleted, CourseCompleted |
 | lms.assessment.events | learnerId | enrolment-assessment | notification-reporting | AssessmentGraded |

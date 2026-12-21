@@ -10,6 +10,8 @@ import static org.mockito.Mockito.when;
 import com.syskan.lms.enrolment.common.BadRequestException;
 import java.util.List;
 import java.util.stream.Stream;
+import io.github.resilience4j.bulkhead.Bulkhead;
+import io.github.resilience4j.bulkhead.BulkheadConfig;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -26,7 +28,8 @@ class QuizDraftGeneratorTest {
             {"prompt":"What was taught?","options":["One","Two","Three","Four"],"correctIndex":0}
             """;
     private final ChatModel model = mock(ChatModel.class);
-    private final QuizDraftGenerator generator = new QuizDraftGenerator(model, JsonMapper.builder().build());
+    private final QuizDraftGenerator generator = new QuizDraftGenerator(
+            model, JsonMapper.builder().build(), Bulkhead.of("testQuizModel", BulkheadConfig.ofDefaults()));
 
     @Test
     void convertsModelOutputIntoReviewableDrafts() {

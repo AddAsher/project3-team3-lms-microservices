@@ -6,6 +6,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.syskan.lms.enrolment.api.dto.AssessmentRequest;
+import com.syskan.lms.enrolment.api.dto.AssessmentQuestionResponse;
 import com.syskan.lms.enrolment.api.dto.AssessmentResponse;
 import com.syskan.lms.enrolment.api.dto.AttemptRequest;
 import com.syskan.lms.enrolment.api.dto.EnrolmentResponse;
@@ -30,11 +31,14 @@ class EnrolmentAndAssessmentControllerTest {
         EnrolmentResponse response = new EnrolmentResponse(enrolment, UUID.randomUUID(), course,
                 "PENDING", null, Instant.now(), null, null);
         when(service.request(course, caller)).thenReturn(response);
+        when(service.getForCourse(course, caller)).thenReturn(response);
         when(service.get(enrolment, caller)).thenReturn(response);
 
         assertThat(controller.request(course, caller).getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+        assertThat(controller.getForCourse(course, caller)).isEqualTo(response);
         assertThat(controller.get(enrolment, caller)).isEqualTo(response);
         verify(service).request(course, caller);
+        verify(service).getForCourse(course, caller);
         verify(service).get(enrolment, caller);
     }
 
@@ -47,32 +51,37 @@ class EnrolmentAndAssessmentControllerTest {
         UUID question = UUID.randomUUID();
         JwtAuthenticationToken caller = mock(JwtAuthenticationToken.class);
         AssessmentResponse response = new AssessmentResponse(assessment, course, "Test", "DRAFT",
-                75, Instant.now(), null);
+                75, 1, Instant.now(), null);
         AssessmentRequest assessmentRequest = new AssessmentRequest("Test", 75, 1, null);
         QuestionRequest questionRequest = new QuestionRequest("Prompt", List.of("A", "B", "C", "D"),
                 List.of(0), "SINGLE_CHOICE");
         AttemptRequest attemptRequest = new AttemptRequest(List.of());
 
         when(service.create(course, assessmentRequest, caller)).thenReturn(response);
-        when(service.list(course)).thenReturn(List.of(response));
-        when(service.get(assessment)).thenReturn(response);
-        when(service.publish(assessment)).thenReturn(response);
+        when(service.list(course, caller)).thenReturn(List.of(response));
+        when(service.get(assessment, caller)).thenReturn(response);
+        when(service.questions(assessment, caller)).thenReturn(List.of(
+                new AssessmentQuestionResponse(question, 1, "Prompt", "SINGLE_CHOICE",
+                        List.of("A", "B", "C", "D"))));
+        when(service.publish(assessment, caller)).thenReturn(response);
 
         assertThat(controller.create(course, assessmentRequest, caller)).isEqualTo(response);
-        assertThat(controller.list(course)).containsExactly(response);
-        assertThat(controller.get(assessment)).isEqualTo(response);
-        assertThat(controller.publish(assessment)).isEqualTo(response);
-        controller.addQuestion(assessment, questionRequest);
-        controller.approveQuestion(assessment, question);
+        assertThat(controller.list(course, caller)).containsExactly(response);
+        assertThat(controller.get(assessment, caller)).isEqualTo(response);
+        assertThat(controller.questions(assessment, caller)).hasSize(1);
+        assertThat(controller.publish(assessment, caller)).isEqualTo(response);
+        controller.addQuestion(assessment, questionRequest, caller);
+        controller.approveQuestion(assessment, question, caller);
         controller.submit(assessment, attemptRequest, caller);
         controller.attempts(assessment, caller);
 
         verify(service).create(course, assessmentRequest, caller);
-        verify(service).list(course);
-        verify(service).get(assessment);
-        verify(service).publish(assessment);
-        verify(service).addQuestion(assessment, questionRequest);
-        verify(service).approveQuestion(assessment, question);
+        verify(service).list(course, caller);
+        verify(service).get(assessment, caller);
+        verify(service).questions(assessment, caller);
+        verify(service).publish(assessment, caller);
+        verify(service).addQuestion(assessment, questionRequest, caller);
+        verify(service).approveQuestion(assessment, question, caller);
         verify(service).submit(assessment, attemptRequest, caller);
         verify(service).attempts(assessment, caller);
     }

@@ -21,6 +21,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/courses/{courseId}/enrolments/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                courseId: string;
+            };
+            cookie?: never;
+        };
+        /** @description Returns the authenticated learner's most recent enrolment for this course. */
+        get: operations["getCurrentCourseEnrolment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/enrolments/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Returns all enrolments belonging to the authenticated learner. */
+        get: operations["listMyEnrolments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/enrolments/{id}": {
         parameters: {
             query?: never;
@@ -33,7 +69,7 @@ export interface paths {
         get: operations["getEnrolment"];
         put?: never;
         post?: never;
-        delete?: never;
+        delete: operations["withdrawEnrolment"];
         options?: never;
         head?: never;
         patch?: never;
@@ -48,10 +84,65 @@ export interface paths {
             };
             cookie?: never;
         };
+        /** @description Learners with confirmed or completed enrolments can list published and archived assessments. */
         get: operations["listAssessments"];
         put?: never;
         post: operations["createAssessment"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{courseId}/question-bank": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                courseId: string;
+            };
+            cookie?: never;
+        };
+        get: operations["listCourseQuestions"];
+        put?: never;
+        post: operations["createQuestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/courses/{courseId}/question-bank/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                courseId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createQuestionBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/question-bank/{questionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                questionId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["deleteQuestion"];
         options?: never;
         head?: never;
         patch?: never;
@@ -69,7 +160,7 @@ export interface paths {
         get: operations["getAssessment"];
         put?: never;
         post?: never;
-        delete?: never;
+        delete: operations["deleteDraftAssessment"];
         options?: never;
         head?: never;
         patch?: never;
@@ -84,7 +175,8 @@ export interface paths {
             };
             cookie?: never;
         };
-        get?: never;
+        /** @description Learners with confirmed or completed enrolments can read approved questions for published or archived assessments; answer keys are omitted. */
+        get: operations["listAssessmentQuestions"];
         put?: never;
         post: operations["addAssessmentQuestion"];
         delete?: never;
@@ -112,6 +204,25 @@ export interface paths {
         patch: operations["approveAssessmentQuestion"];
         trace?: never;
     };
+    "/api/v1/assessments/{id}/review-questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Owner-authorized question list with answer keys, source, and approval status for trainer review. */
+        get: operations["listAssessmentReviewQuestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/assessments/{id}/publish": {
         parameters: {
             query?: never;
@@ -130,6 +241,24 @@ export interface paths {
         patch: operations["publishAssessment"];
         trace?: never;
     };
+    "/api/v1/assessments/{id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["archiveAssessment"];
+        trace?: never;
+    };
     "/api/v1/assessments/{id}/attempts": {
         parameters: {
             query?: never;
@@ -142,6 +271,24 @@ export interface paths {
         get: operations["listAssessmentAttempts"];
         put?: never;
         post: operations["submitAssessmentAttempt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assessments/{id}/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get: operations["listTrainerAssessmentResults"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -177,7 +324,7 @@ export interface components {
             /** Format: uuid */
             courseId: string;
             /** @enum {string} */
-            status: "PENDING" | "CONFIRMED" | "REJECTED" | "COMPLETED";
+            status: "PENDING" | "CONFIRMED" | "REJECTED" | "COMPLETED" | "WITHDRAWN";
             rejectionReason?: string | null;
             /** Format: date-time */
             requestedAt: string;
@@ -199,12 +346,23 @@ export interface components {
             courseId: string;
             title: string;
             /** @enum {string} */
-            status: "DRAFT" | "PUBLISHED";
+            status: "DRAFT" | "PUBLISHED" | "ARCHIVED";
             passMark: number;
+            attemptLimit: number;
             /** Format: date-time */
             createdAt?: string | null;
             /** Format: date-time */
             publishedAt?: string | null;
+        };
+        AssessmentQuestion: {
+            /** Format: uuid */
+            id: string;
+            position: number;
+            prompt: string;
+            /** @enum {string} */
+            type: "SINGLE_CHOICE" | "MULTI_CHOICE" | "TRUE_FALSE";
+            options: string[];
+            points: number;
         };
         QuestionRequest: {
             prompt: string;
@@ -212,18 +370,21 @@ export interface components {
             correctAnswers: number[];
             /** @enum {string|null} */
             type?: "SINGLE_CHOICE" | "MULTI_CHOICE" | "TRUE_FALSE" | null;
+            /** @default 1 */
+            points: number;
         };
         Question: {
             /** Format: uuid */
             id: string;
             /** Format: uuid */
-            assessmentId: string;
+            assessmentId: string | null;
             position: number;
             prompt: string;
             /** @enum {string} */
             type: "SINGLE_CHOICE" | "MULTI_CHOICE" | "TRUE_FALSE";
             options: string[];
             correctAnswers: number[];
+            points: number;
             /** @enum {string} */
             source: "MANUAL" | "AI_DRAFT";
             /** @enum {string} */
@@ -249,6 +410,15 @@ export interface components {
             passed: boolean;
             /** Format: date-time */
             submittedAt: string;
+            answers: components["schemas"]["AttemptAnswer"][];
+        };
+        AttemptAnswer: {
+            /** Format: uuid */
+            questionId: string;
+            selectedOptions: number[];
+            correctAnswers: number[];
+            correct: boolean;
+            pointsAwarded: number;
         };
         DraftQuestion: {
             /** Format: uuid */
@@ -314,6 +484,83 @@ export interface operations {
             };
         };
     };
+    getCurrentCourseEnrolment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                courseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current enrolment status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Enrolment"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Learner role required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No enrolment exists for this course */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listMyEnrolments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The authenticated learner's enrolments */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Enrolment"][];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Learner role required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     getEnrolment: {
         parameters: {
             query?: never;
@@ -350,6 +597,56 @@ export interface operations {
             };
             /** @description Enrolment not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    withdrawEnrolment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Enrolment withdrawn */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Enrolment"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Learner role required or enrolment belongs to another learner */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Enrolment not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Only a confirmed enrolment can be withdrawn */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -440,6 +737,184 @@ export interface operations {
             };
         };
     };
+    listCourseQuestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                courseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Course question bank */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Question"][];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Course owner or administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createQuestion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                courseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuestionRequest"];
+            };
+        };
+        responses: {
+            /** @description Question created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Question"];
+                };
+            };
+            /** @description Invalid question */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Course owner or administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createQuestionBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                courseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QuestionRequest"][];
+            };
+        };
+        responses: {
+            /** @description Questions created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Question"][];
+                };
+            };
+            /** @description Invalid question */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Course owner or administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deleteQuestion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                questionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Unused bank question deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Course owner or administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Question not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A question attached to an assessment cannot be deleted */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     getAssessment: {
         parameters: {
             query?: never;
@@ -458,6 +933,83 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Assessment"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Assessment not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deleteDraftAssessment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Draft assessment deleted and questions returned to its course bank */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Course owner or administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Only a draft assessment can be deleted */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listAssessmentQuestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Assessment questions without answer keys */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentQuestion"][];
                 };
             };
             /** @description Authentication required */
@@ -574,6 +1126,49 @@ export interface operations {
             };
         };
     };
+    listAssessmentReviewQuestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Questions for review */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Question"][];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Course owner or administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Assessment not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     publishAssessment: {
         parameters: {
             query?: never;
@@ -624,6 +1219,49 @@ export interface operations {
             };
         };
     };
+    archiveAssessment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Published assessment archived */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Assessment"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Course owner or administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Only a published assessment can be archived */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     listAssessmentAttempts: {
         parameters: {
             query?: never;
@@ -646,6 +1284,13 @@ export interface operations {
             };
             /** @description Authentication required */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Active or completed enrolment required */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -691,7 +1336,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Confirmed learner enrolment required */
+            /** @description Confirmed or completed learner enrolment required */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -700,6 +1345,49 @@ export interface operations {
             };
             /** @description Attempt limit reached */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listTrainerAssessmentResults: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Attempts for the trainer-owned assessment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Attempt"][];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Course owner or administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Assessment not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

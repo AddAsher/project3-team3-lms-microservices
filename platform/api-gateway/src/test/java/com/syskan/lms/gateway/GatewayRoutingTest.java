@@ -33,6 +33,9 @@ class GatewayRoutingTest extends AbstractGatewayTest {
         // enrolment-assessment
         "/api/v1/courses/123/enrolments, enrolment",
         "/api/v1/courses/123/assessments, enrolment",
+        "/api/v1/courses/123/question-bank, enrolment",
+        "/api/v1/courses/123/question-bank/batch, enrolment",
+        "/api/v1/question-bank/7, enrolment",
         "/api/v1/assessments/5/attempts, enrolment",
         "/api/v1/assessments/5/questions/ai-draft, enrolment",
         "/api/v1/enrolment/info, enrolment",
