@@ -142,7 +142,10 @@ export default function CourseEnrollmentAction({
         <div className="details-enrollment">
           <p>You are enrolled in this course.</p>
           <div className="details-enrollment-actions">
-            <Link className="course-enrollment-button" to={`/courses/${courseId}/learn`}>
+            <Link
+              className="course-enrollment-button"
+              to={`/courses/${enrollment.courseId}/learn`}
+            >
               Access course
             </Link>
             <button

@@ -1,6 +1,7 @@
 package com.syskan.lms.enrolment.infrastructure;
 
 import com.syskan.lms.enrolment.application.EnrolmentService;
+import java.time.Instant;
 import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.annotation.KafkaListener;
@@ -47,7 +48,8 @@ public class EnrolmentDomainEventListener {
                 throw new IllegalArgumentException("CourseCompleted requires a positive requiredLessons count");
             }
             if (!processedEvents.markIfNew(eventId, eventType)) return;
-            enrolments.completeCourse(learnerId, courseId);
+            Instant completedAt = Instant.parse(envelope.path("occurredAt").asText(""));
+            enrolments.completeCourse(learnerId, courseId, completedAt);
         } else if ("CourseArchived".equals(eventType)) {
             if (!"ARCHIVED".equals(payload.path("status").asText())) {
                 throw new IllegalArgumentException("CourseArchived must have ARCHIVED status");

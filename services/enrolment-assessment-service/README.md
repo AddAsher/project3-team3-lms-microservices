@@ -67,16 +67,26 @@ The image runs as a non-root user and has a healthcheck on `/actuator/health/rea
 | GET | `/actuator/prometheus` | public | Metrics (the actuator exposes only health and prometheus, P3-SEC-001) |
 | GET | `/swagger-ui.html`, `/v3/api-docs` | public | API docs |
 | POST | `/api/v1/courses/{courseId}/enrolments` | learner | Request enrolment; returns `202` while the saga validates the course |
+| GET | `/api/v1/enrolments/me` | learner | List the caller's enrolments |
+| GET | `/api/v1/courses/{courseId}/enrolments/me` | learner | Read the caller's latest enrolment for a course |
 | GET | `/api/v1/enrolments/{id}` | owning learner or admin | Read enrolment and current saga outcome |
+| DELETE | `/api/v1/enrolments/{id}` | owning learner | Withdraw from an enrolment |
 | POST | `/api/v1/courses/{courseId}/assessments` | course owner or admin | Create a draft assessment |
-| GET | `/api/v1/courses/{courseId}/assessments` | trainer, learner, or admin | List assessments; learners see published assessments only |
+| GET | `/api/v1/courses/{courseId}/assessments` | trainer, learner, or admin | List assessments; learners with confirmed or completed enrolments see published and archived assessments |
 | GET | `/api/v1/assessments/{id}` | trainer, learner, or admin | Read an assessment; learners cannot access drafts |
-| GET | `/api/v1/assessments/{id}/questions` | trainer, learner, or admin | Read questions without answer keys; learners see published content only |
+| GET | `/api/v1/assessments/{id}/questions` | trainer, learner, or admin | Read questions without answer keys; learners see published or archived approved questions |
+| GET | `/api/v1/assessments/{id}/review-questions` | course owner or admin | Read question keys and approval metadata for trainer review |
 | POST | `/api/v1/assessments/{id}/questions` | course owner or admin | Add a validated question to a draft assessment |
 | PATCH | `/api/v1/assessments/{assessmentId}/questions/{questionId}/approve` | course owner or admin | Approve a question for publication |
 | PATCH | `/api/v1/assessments/{id}/publish` | course owner or admin | Publish an assessment with approved questions |
+| PATCH | `/api/v1/assessments/{id}/archive` | course owner or admin | Archive a published assessment while retaining attempts |
+| DELETE | `/api/v1/assessments/{id}` | course owner or admin | Delete a draft and return its bank questions |
+| GET | `/api/v1/assessments/{id}/results` | course owner or admin | Read attempts for a trainer-owned assessment |
 | POST | `/api/v1/assessments/{id}/attempts` | enrolled learner | Submit answers; attempt limits and enrolment are checked |
-| GET | `/api/v1/assessments/{id}/attempts` | learner | Read the caller's own attempts |
+| GET | `/api/v1/assessments/{id}/attempts` | enrolled learner | Read the caller's own attempts, including after archive |
+| GET/POST | `/api/v1/courses/{courseId}/question-bank` | course owner or admin | List or add course-bank questions |
+| POST | `/api/v1/courses/{courseId}/question-bank/batch` | course owner or admin | Add multiple course-bank questions |
+| DELETE | `/api/v1/question-bank/{questionId}` | course owner or admin | Delete an unused bank question |
 | POST | `/api/v1/assessments/{id}/questions/ai-draft` | course owner or admin | Generate draft questions from a lesson |
 
 ## AI quiz drafting
@@ -90,5 +100,5 @@ An administrator or the trainer who owns the course can call
 `lessonId` and `count` (1 to 10). The lesson must belong to that course.
 The generated questions are stored with source `AI_DRAFT` and status `DRAFT`.
 The assessment owner must approve the questions through the assessment review workflow before publishing.
-Learner question responses omit correct-answer data. A learner must have a confirmed enrolment before
-submitting an attempt; the attempt is associated with that enrolment.
+Learner question responses omit correct-answer data. A learner must have a confirmed or completed enrolment
+before viewing or submitting assessment content; the attempt is associated with that enrolment.
