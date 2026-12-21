@@ -58,11 +58,22 @@ resilience4j:
         slidingWindowSize: 20
         minimumNumberOfCalls: 20
         failureRateThreshold: 50
-        waitDurationInOpenState: 30s
+        waitDurationInOpenState: 10s
+      quizModel:
+        slidingWindowSize: 20
+        minimumNumberOfCalls: 20
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10s
+      quizCourse:
+        slidingWindowSize: 20
+        minimumNumberOfCalls: 20
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10s
   bulkhead:
     instances:
       quizModel:
         maxConcurrentCalls: 5
+        maxWaitDuration: 0ms
   retry:
     instances:
       quizLesson:

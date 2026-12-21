@@ -2,6 +2,7 @@ package com.syskan.lms.content.infrastructure.messaging;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -125,6 +126,18 @@ class EnrolmentEventListenerTest extends ContentIntegrationTest {
 
         assertThat(enrolmentRow()).containsEntry("status", "COMPLETED");
         expectLearnerCanStudy();
+    }
+
+    @Test
+    void aWithdrawnEnrolmentRevokesCourseAndProgressAccess() throws Exception {
+        deliver(event(UUID.randomUUID(), "EnrolmentConfirmed", T1));
+        deliver(event(UUID.randomUUID(), "EnrolmentWithdrawn", T2));
+
+        assertThat(enrolmentRow()).containsEntry("status", "WITHDRAWN");
+        expectLearnerIsTurnedAway();
+        mockMvc.perform(get("/api/v1/content/my-courses").with(as(learner, "LEARNER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(0)));
     }
 
     @Test

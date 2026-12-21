@@ -1,5 +1,4 @@
-// LearnerCoursePage against the real backend (MOCK_CONTENT=false): the "Back to course details" links
-// and the assessments section only appear there. Also covers leaving the page while it is loading.
+// LearnerCoursePage against the real backend (MOCK_CONTENT=false). Also covers leaving the page while it is loading.
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { LearnerCoursePage } from './LearnerCoursePage';
@@ -29,9 +28,9 @@ jest.mock('./CourseAssessments', () => ({
   ),
 }));
 
-const renderPage = () =>
+const renderPage = (courseId = '1') =>
   render(
-    <MemoryRouter initialEntries={['/courses/1/learn']}>
+    <MemoryRouter initialEntries={[`/courses/${courseId}/learn`]}>
       <Routes>
         <Route path="/courses/:courseId/learn" element={<LearnerCoursePage />} />
       </Routes>
@@ -59,14 +58,21 @@ describe('LearnerCoursePage with the real backend', () => {
 
   afterEach(() => jest.restoreAllMocks());
 
-  test('shows a link back to the course details and the course assessments', async () => {
+  test('shows the course assessments and a link back to course details', async () => {
     renderPage();
     expect(await screen.findByRole('heading', { name: 'Loops' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Back to course details' })).toHaveAttribute(
       'href',
       '/courses/1',
     );
-    expect(screen.getByText('Assessments for course 1')).toBeInTheDocument();
+    expect(await screen.findByText('Assessments for course 1')).toBeInTheDocument();
+  });
+
+  test('passes a backend course UUID to the assessment section unchanged', async () => {
+    const courseId = '8470eb7e-6fed-4f4b-898d-7fb8b65d754a';
+    renderPage(courseId);
+
+    expect(await screen.findByText(`Assessments for course ${courseId}`)).toBeInTheDocument();
   });
 
   test('links a learner who is not enrolled back to the course details', async () => {

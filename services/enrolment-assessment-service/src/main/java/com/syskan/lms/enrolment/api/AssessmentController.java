@@ -1,6 +1,7 @@
 package com.syskan.lms.enrolment.api;
 
 import com.syskan.lms.enrolment.api.dto.AssessmentRequest;
+import com.syskan.lms.enrolment.api.dto.AssessmentQuestionResponse;
 import com.syskan.lms.enrolment.api.dto.AssessmentResponse;
 import com.syskan.lms.enrolment.api.dto.AttemptRequest;
 import com.syskan.lms.enrolment.api.dto.AttemptResponse;
@@ -14,6 +15,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -41,35 +43,60 @@ public class AssessmentController {
 
     @GetMapping("/courses/{courseId}/assessments")
     @PreAuthorize("hasAnyRole('TRAINER','LEARNER','ADMIN')")
-    public List<AssessmentResponse> list(@PathVariable UUID courseId) {
-        return assessments.list(courseId);
+    public List<AssessmentResponse> list(@PathVariable UUID courseId, JwtAuthenticationToken caller) {
+        return assessments.list(courseId, caller);
     }
 
     @GetMapping("/assessments/{id}")
     @PreAuthorize("hasAnyRole('TRAINER','LEARNER','ADMIN')")
-    public AssessmentResponse get(@PathVariable UUID id) {
-        return assessments.get(id);
+    public AssessmentResponse get(@PathVariable UUID id, JwtAuthenticationToken caller) {
+        return assessments.get(id, caller);
+    }
+
+    @GetMapping("/assessments/{id}/questions")
+    @PreAuthorize("hasAnyRole('TRAINER','LEARNER','ADMIN')")
+    public List<AssessmentQuestionResponse> questions(@PathVariable UUID id, JwtAuthenticationToken caller) {
+        return assessments.questions(id, caller);
+    }
+
+    @GetMapping("/assessments/{id}/review-questions")
+    @PreAuthorize("hasAnyRole('TRAINER','ADMIN')")
+    public List<QuestionResponse> reviewQuestions(@PathVariable UUID id, JwtAuthenticationToken caller) {
+        return assessments.reviewQuestions(id, caller);
     }
 
     @PostMapping("/assessments/{id}/questions")
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAnyRole('TRAINER','ADMIN')")
     public QuestionResponse addQuestion(@PathVariable UUID id,
-            @Valid @RequestBody QuestionRequest request) {
-        return assessments.addQuestion(id, request);
+            @Valid @RequestBody QuestionRequest request, JwtAuthenticationToken caller) {
+        return assessments.addQuestion(id, request, caller);
     }
 
     @PatchMapping("/assessments/{assessmentId}/questions/{questionId}/approve")
     @PreAuthorize("hasAnyRole('TRAINER','ADMIN')")
     public QuestionResponse approveQuestion(@PathVariable UUID assessmentId,
-            @PathVariable UUID questionId) {
-        return assessments.approveQuestion(assessmentId, questionId);
+            @PathVariable UUID questionId, JwtAuthenticationToken caller) {
+        return assessments.approveQuestion(assessmentId, questionId, caller);
     }
 
     @PatchMapping("/assessments/{id}/publish")
     @PreAuthorize("hasAnyRole('TRAINER','ADMIN')")
-    public AssessmentResponse publish(@PathVariable UUID id) {
-        return assessments.publish(id);
+    public AssessmentResponse publish(@PathVariable UUID id, JwtAuthenticationToken caller) {
+        return assessments.publish(id, caller);
+    }
+
+    @PatchMapping("/assessments/{id}/archive")
+    @PreAuthorize("hasAnyRole('TRAINER','ADMIN')")
+    public AssessmentResponse archive(@PathVariable UUID id, JwtAuthenticationToken caller) {
+        return assessments.archive(id, caller);
+    }
+
+    @DeleteMapping("/assessments/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("hasAnyRole('TRAINER','ADMIN')")
+    public void deleteDraft(@PathVariable UUID id, JwtAuthenticationToken caller) {
+        assessments.deleteDraft(id, caller);
     }
 
     @PostMapping("/assessments/{id}/attempts")
@@ -84,5 +111,11 @@ public class AssessmentController {
     @PreAuthorize("hasRole('LEARNER')")
     public List<AttemptResponse> attempts(@PathVariable UUID id, JwtAuthenticationToken caller) {
         return assessments.attempts(id, caller);
+    }
+
+    @GetMapping("/assessments/{id}/results")
+    @PreAuthorize("hasAnyRole('TRAINER','ADMIN')")
+    public List<AttemptResponse> trainerResults(@PathVariable UUID id, JwtAuthenticationToken caller) {
+        return assessments.trainerResults(id, caller);
     }
 }

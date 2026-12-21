@@ -8,6 +8,11 @@ spring:
       # because the config-server import is resolved before this profile file is read.
       enabled: false
 
+lms:
+  enrolment:
+    kafka:
+      enabled: false
+
 management:
   tracing:
     export:

@@ -92,7 +92,7 @@ required lesson is completed.
 | Direction | Topic | Events |
 |---|---|---|
 | Consumes | `lms.course.events` | `CoursePublished`, `CourseArchived` (from course-service) |
-| Consumes | `lms.enrolment.events` | `EnrolmentRequested`, `EnrolmentConfirmed`, `EnrolmentRejected`, `EnrolmentCompleted` (from enrolment-assessment-service) |
+| Consumes | `lms.enrolment.events` | `EnrolmentRequested`, `EnrolmentConfirmed`, `EnrolmentRejected`, `EnrolmentCompleted`, `EnrolmentWithdrawn` (from enrolment-assessment-service) |
 | Publishes | `lms.content.events` | `LessonCompleted`, `CourseCompleted` (schemas in `contracts/events/lms.content.events/`) |
 
 - **Course copy.** content-service keeps its own copy of each course's status and trainer

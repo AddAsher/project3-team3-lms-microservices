@@ -5,26 +5,30 @@ import { useAuth } from '../../context/AuthContext';
 import { assignmentService } from '../../services/assignmentService';
 import type {
   AnswerOption,
+  AIDraftQuestion,
   AssessmentPaper,
   AssessmentSummary,
   AttemptAnswer,
   AttemptResult,
+  DraftLessonChoice,
+  EntityId,
   NewQuestion,
   Question,
 } from '../../services/assignmentService';
 import { enrollmentService } from '../../services/enrollmentService';
 import { liveCourseService } from '../../services/liveCourseService';
-import { MOCK_COURSE } from '../../services/env';
+import { isBackendCourseUuid } from '../../services/courseIdResolver';
+import { MOCK_COURSE, MOCK_ENROLMENT } from '../../services/env';
 import { mockCourses } from '../../mocks/mockCourses';
 import './AssignmentsPage.css';
 
-type CourseChoice = { id: number; title: string };
+type CourseChoice = { id: EntityId; title: string };
 type LearnerAssessment = AssessmentSummary & {
   courseTitle: string;
   attempts: AttemptResult[];
 };
 type LearnerCourse = {
-  id: number;
+  id: EntityId;
   title: string;
   assessments: LearnerAssessment[];
 };
@@ -43,8 +47,24 @@ function emptyQuestion(): NewQuestion {
   };
 }
 
-function optionText(question: Question, option: AnswerOption): string {
-  return question[`option${option}`];
+function optionText(question: Question, index: number): string {
+  const options = question.options ?? [
+    question.optionA,
+    question.optionB,
+    question.optionC,
+    question.optionD,
+  ];
+  return options[index] ?? '';
+}
+
+function optionLabel(index: number): string {
+  return String.fromCharCode(65 + index);
+}
+
+function formatSelectedOptions(question: Question, selected: number[]): string {
+  return selected
+    .map((index) => `${optionLabel(index)} — ${optionText(question, index)}`)
+    .join(', ');
 }
 
 function summarizeLearnerResults(
@@ -102,9 +122,9 @@ export default function AssignmentsPage() {
 
 function LearnerAssessments({ learnerId }: { learnerId: string }) {
   const [courses, setCourses] = useState<LearnerCourse[]>([]);
-  const [selectedCourseId, setSelectedCourseId] = useState<number | null>(null);
+  const [selectedCourseId, setSelectedCourseId] = useState<EntityId | null>(null);
   const [assessmentView, setAssessmentView] = useState<AssessmentView | null>(null);
-  const [answers, setAnswers] = useState<Record<number, AnswerOption>>({});
+  const [answers, setAnswers] = useState<Record<string, number[]>>({});
   const [result, setResult] = useState<AttemptResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -116,15 +136,27 @@ function LearnerAssessments({ learnerId }: { learnerId: string }) {
       try {
         const [enrollments, catalogue] = await Promise.all([
           enrollmentService.listMyEnrollments(learnerId),
-          MOCK_COURSE ? Promise.resolve(mockCourses) : liveCourseService.catalogue(),
+          MOCK_ENROLMENT
+            ? MOCK_COURSE
+              ? Promise.resolve(mockCourses)
+              : liveCourseService.catalogue()
+            : Promise.resolve([]),
         ]);
         const coursesById = new Map(catalogue.map((course) => [course.id, course]));
-        const activeEnrollments = enrollments.filter((item) => item.status === 'ENROLLED');
+        const activeEnrollments = enrollments.filter((item) =>
+          MOCK_ENROLMENT
+            ? item.status === 'ENROLLED'
+            : ['ENROLLED', 'CONFIRMED', 'COMPLETED'].includes(item.status),
+        );
         const courseAssessments = await Promise.all(
           activeEnrollments.map(async (enrollment) => {
-            const course = coursesById.get(enrollment.courseId);
+            const course = MOCK_ENROLMENT && !isBackendCourseUuid(String(enrollment.courseId))
+              ? coursesById.get(Number(enrollment.courseId))
+              : await enrollmentService
+                  .getCourseSummary(String(enrollment.courseId))
+                  .catch(() => undefined);
             if (!course) return null;
-            const available = await assignmentService.listAssessments(enrollment.courseId);
+            const available = await assignmentService.listAssessments(enrollment.courseId, course.title);
             const courseAssessmentsForLearner = await Promise.all(
               available.map(async (assessment) => ({
                 ...assessment,
@@ -158,7 +190,7 @@ function LearnerAssessments({ learnerId }: { learnerId: string }) {
     };
   }, [learnerId]);
 
-  async function openAssessment(assessmentId: number, mode: AssessmentView['mode']) {
+  async function openAssessment(assessmentId: EntityId, mode: AssessmentView['mode']) {
     setError('');
     setResult(null);
     setAnswers({});
@@ -177,9 +209,9 @@ function LearnerAssessments({ learnerId }: { learnerId: string }) {
     const submission: AttemptAnswer[] = paper.questions
       .map((question) => ({
         questionId: question.id,
-        selectedOption: answers[question.id],
+        selectedOptions: answers[question.id] ?? [],
       }))
-      .filter((answer) => answer.selectedOption !== undefined);
+      .filter((answer) => answer.selectedOptions.length > 0);
     if (submission.length !== paper.questions.length) {
       setError('Answer every question before submitting.');
       return;
@@ -283,20 +315,22 @@ function LearnerAssessments({ learnerId }: { learnerId: string }) {
                         <li key={answer.questionId}>
                           <p>{question.prompt}</p>
                           <p>
-                            Your answer: {answer.selectedOption} —{' '}
-                            {optionText(question, answer.selectedOption)}
+                            Your answer: {formatSelectedOptions(question, answer.selectedOptions)}
                           </p>
-                          <p>
-                            Correct answer: {answer.correctOption} —{' '}
-                            {optionText(question, answer.correctOption)}
-                          </p>
+                          {answer.correctAnswers ? (
+                            <p>
+                              Correct answer: {formatSelectedOptions(question, answer.correctAnswers)}
+                            </p>
+                          ) : (
+                            <p>Correct answer information is unavailable for this attempt.</p>
+                          )}
                         </li>
                       );
                     })}
                   </ul>
                 </article>
               ))}
-              {attempts.length > 0 && attemptsRemaining > 0 && (
+              {attempts.length > 0 && attemptsRemaining > 0 && paper.status === 'PUBLISHED' && (
                 <button
                   type="button"
                   onClick={() => {
@@ -337,18 +371,29 @@ function LearnerAssessments({ learnerId }: { learnerId: string }) {
                   <legend>
                     {index + 1}. {question.prompt} ({question.points} points)
                   </legend>
-                  {answerOptions.map((option) => (
+                  {(question.options ?? [
+                    question.optionA,
+                    question.optionB,
+                    question.optionC,
+                    question.optionD,
+                  ]).map((option, optionIndex) => (
                     <label className="assessment-option" key={option}>
                       <input
-                        type="radio"
+                        type={question.type === 'MULTI_CHOICE' ? 'checkbox' : 'radio'}
                         name={`question-${question.id}`}
-                        value={option}
-                        checked={answers[question.id] === option}
-                        onChange={() =>
-                          setAnswers((current) => ({ ...current, [question.id]: option }))
-                        }
+                        value={optionIndex}
+                        checked={(answers[question.id] ?? []).includes(optionIndex)}
+                        onChange={() => setAnswers((current) => {
+                          const selected = current[question.id] ?? [];
+                          const next = question.type === 'MULTI_CHOICE'
+                            ? selected.includes(optionIndex)
+                              ? selected.filter((item) => item !== optionIndex)
+                              : [...selected, optionIndex]
+                            : [optionIndex];
+                          return { ...current, [question.id]: next };
+                        })}
                       />
-                      {question[`option${option}` as 'optionA' | 'optionB' | 'optionC' | 'optionD']}
+                      {optionLabel(optionIndex)}. {option}
                     </label>
                   ))}
                 </fieldset>
@@ -405,7 +450,7 @@ function LearnerAssessments({ learnerId }: { learnerId: string }) {
                     )}
                     %
                   </p>
-                  {assessment.attempts.length === 0 && (
+                  {assessment.attempts.length === 0 && assessment.status === 'PUBLISHED' && (
                     <button
                       type="button"
                       onClick={() => void openAssessment(assessment.id, 'attempt')}
@@ -420,6 +465,9 @@ function LearnerAssessments({ learnerId }: { learnerId: string }) {
                     >
                       Review past attempts
                     </button>
+                  )}
+                  {assessment.status === 'ARCHIVED' && assessment.attempts.length === 0 && (
+                    <p>This assessment has been archived.</p>
                   )}
                   {assessment.attempts.length >= assessment.attemptLimit && (
                     <p>All allowed attempts have been used.</p>
@@ -440,18 +488,27 @@ function LearnerAssessments({ learnerId }: { learnerId: string }) {
 }
 
 function TrainerAssessments() {
+  const { user } = useAuth();
+  const isAdmin = userHasRole(user, 'ADMIN');
   const [courses, setCourses] = useState<CourseChoice[]>([]);
-  const [courseId, setCourseId] = useState<number | null>(null);
+  const [courseId, setCourseId] = useState<EntityId | null>(null);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [assessments, setAssessments] = useState<AssessmentSummary[]>([]);
   const [results, setResults] = useState<
     Awaited<ReturnType<typeof assignmentService.listTrainerResults>>
   >([]);
-  const [selectedAssessmentId, setSelectedAssessmentId] = useState<number | null>(null);
+  const [selectedAssessmentId, setSelectedAssessmentId] = useState<EntityId | null>(null);
   const [title, setTitle] = useState('');
   const [attemptLimit, setAttemptLimit] = useState(1);
   const [questionForms, setQuestionForms] = useState<NewQuestion[]>([emptyQuestion()]);
-  const [selectedQuestionIds, setSelectedQuestionIds] = useState<number[]>([]);
+  const [selectedQuestionIds, setSelectedQuestionIds] = useState<EntityId[]>([]);
+  const [draftLessons, setDraftLessons] = useState<DraftLessonChoice[]>([]);
+  const [selectedLessonId, setSelectedLessonId] = useState<EntityId | ''>('');
+  const [draftLessonError, setDraftLessonError] = useState('');
+  const [aiQuestionCount, setAiQuestionCount] = useState(5);
+  const [aiDraftQuestions, setAiDraftQuestions] = useState<Record<string, AIDraftQuestion[]>>({});
+  const [aiDrafting, setAiDrafting] = useState(false);
+  const [approvingQuestionId, setApprovingQuestionId] = useState<EntityId | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
@@ -460,15 +517,21 @@ function TrainerAssessments() {
     let active = true;
     async function loadCourses() {
       try {
-        const managed = MOCK_COURSE
+        const managed = MOCK_ENROLMENT
           ? mockCourses.map((course) => ({ id: course.id, title: course.title }))
-          : (await liveCourseService.managed()).map((course) => ({
-              id: course.id,
-              title: course.title,
-            }));
+          : await assignmentService.listManagedCourses();
+        const visibleCourses =
+          MOCK_ENROLMENT || isAdmin
+            ? managed
+            : managed.filter(
+                (course) =>
+                  'trainerId' in course &&
+                  course.trainerId.toLowerCase() === user?.id.toLowerCase(),
+              );
         if (active) {
-          setCourses(managed);
-          setCourseId(managed[0]?.id ?? null);
+          const choices = visibleCourses.map(({ id, title }) => ({ id, title }));
+          setCourses(choices);
+          setCourseId(choices[0]?.id ?? null);
         }
       } catch {
         if (active) setError('Your courses could not be loaded.');
@@ -480,28 +543,54 @@ function TrainerAssessments() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [isAdmin, user?.id]);
 
   useEffect(() => {
     if (courseId === null) return;
     let active = true;
+    const selectedCourse = courses.find((course) => String(course.id) === String(courseId));
     Promise.all([
       assignmentService.listQuestionBank(courseId),
-      assignmentService.listAssessments(courseId),
+      assignmentService.listAssessments(courseId, selectedCourse?.title),
     ])
-      .then(([loadedQuestions, loadedAssessments]) => {
+      .then(async ([loadedQuestions, loadedAssessments]) => {
+        const draftReviews = await Promise.all(
+          loadedAssessments
+            .filter((assessment) => assessment.status === 'DRAFT')
+            .map(async (assessment) => [
+              String(assessment.id),
+              await assignmentService.listAIDraftQuestions(assessment.id),
+            ] as const),
+        );
         if (active) {
           setQuestions(loadedQuestions);
           setAssessments(loadedAssessments);
+          setAiDraftQuestions(Object.fromEntries(draftReviews));
         }
       })
       .catch(() => {
         if (active) setError('Course assessments could not be loaded.');
       });
+    assignmentService
+      .listAIDraftLessons(courseId, selectedCourse?.title)
+      .then((lessons) => {
+        if (active) {
+          setDraftLessons(lessons);
+          setSelectedLessonId(lessons[0]?.id ?? '');
+          setDraftLessonError('');
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setDraftLessons([]);
+          setSelectedLessonId('');
+          setDraftLessonError('Course lessons could not be loaded for AI drafting.');
+        }
+      });
     return () => {
       active = false;
     };
-  }, [courseId]);
+  }, [courseId, courses]);
 
   async function addQuestions(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -526,12 +615,20 @@ function TrainerAssessments() {
       return;
     }
     try {
-      const createdAssessment = await assignmentService.createAssessment(courseId, {
-        title,
-        attemptLimit,
-        questionIds: selectedQuestionIds,
-      });
+      const createdAssessment = await assignmentService.createAssessment(
+        courseId,
+        {
+          title,
+          attemptLimit,
+          questionIds: selectedQuestionIds,
+        },
+        courses.find((course) => String(course.id) === String(courseId))?.title,
+      );
       setAssessments((current) => [createdAssessment, ...current]);
+      const consumedQuestionIds = new Set(selectedQuestionIds.map(String));
+      setQuestions((current) =>
+        current.filter((question) => !consumedQuestionIds.has(String(question.id))),
+      );
       setTitle('');
       setAttemptLimit(1);
       setSelectedQuestionIds([]);
@@ -542,7 +639,76 @@ function TrainerAssessments() {
     }
   }
 
-  async function showResults(assessmentId: number) {
+  async function createAIAssessment() {
+    if (
+      courseId === null ||
+      selectedLessonId === '' ||
+      !title.trim() ||
+      attemptLimit < 1 ||
+      !Number.isInteger(aiQuestionCount) ||
+      aiQuestionCount < 1 ||
+      aiQuestionCount > 10
+    ) {
+      setError('Enter a title, choose a lesson, and set valid attempt and AI question counts.');
+      return;
+    }
+    setAiDrafting(true);
+    setError('');
+    try {
+      const createdAssessment = await assignmentService.createAssessment(
+        courseId,
+        {
+          title,
+          attemptLimit,
+          questionIds: [],
+        },
+        courses.find((course) => String(course.id) === String(courseId))?.title,
+      );
+      setAssessments((current) => [createdAssessment, ...current]);
+      setTitle('');
+      try {
+        const generated = await assignmentService.draftAssessmentQuestions(
+          createdAssessment.id,
+          selectedLessonId,
+          aiQuestionCount,
+        );
+        setAiDraftQuestions((current) => ({
+          ...current,
+          [String(createdAssessment.id)]: generated,
+        }));
+        setMessage(
+          `Assessment draft created with ${generated.length} AI-drafted question${generated.length === 1 ? '' : 's'}. Review and approve them before publishing.`,
+        );
+      } catch {
+        setError('Assessment draft was created, but AI questions could not be generated.');
+      }
+    } catch {
+      setError('Assessment draft could not be created.');
+    } finally {
+      setAiDrafting(false);
+    }
+  }
+
+  async function approveAIDraftQuestion(assessmentId: EntityId, questionId: EntityId) {
+    setApprovingQuestionId(questionId);
+    try {
+      const approved = await assignmentService.approveAIDraftQuestion(assessmentId, questionId);
+      setAiDraftQuestions((current) => ({
+        ...current,
+        [String(assessmentId)]: (current[String(assessmentId)] ?? []).map((question) =>
+          String(question.id) === String(approved.id) ? approved : question,
+        ),
+      }));
+      setMessage('AI-drafted question approved.');
+      setError('');
+    } catch {
+      setError('AI-drafted question could not be approved.');
+    } finally {
+      setApprovingQuestionId(null);
+    }
+  }
+
+  async function showResults(assessmentId: EntityId) {
     setSelectedAssessmentId(assessmentId);
     try {
       setResults(await assignmentService.listTrainerResults(assessmentId));
@@ -552,10 +718,12 @@ function TrainerAssessments() {
     }
   }
 
-  async function deleteQuestion(questionId: number) {
+  async function deleteQuestion(questionId: EntityId) {
     try {
       await assignmentService.deleteQuestion(questionId);
-      setSelectedQuestionIds((current) => current.filter((id) => id !== questionId));
+      setSelectedQuestionIds((current) =>
+        current.filter((id) => String(id) !== String(questionId)),
+      );
       setMessage('Question deleted from the course bank.');
       setError('');
     } catch (deleteError) {
@@ -565,12 +733,19 @@ function TrainerAssessments() {
     }
   }
 
-  async function deleteDraft(assessmentId: number) {
+  async function deleteDraft(assessmentId: EntityId) {
     try {
       await assignmentService.deleteDraft(assessmentId);
       setAssessments((current) => current.filter((assessment) => assessment.id !== assessmentId));
       setMessage('Assessment draft deleted.');
       setError('');
+      if (courseId !== null) {
+        try {
+          setQuestions(await assignmentService.listQuestionBank(courseId));
+        } catch {
+          setError('Assessment draft deleted, but the question bank could not be refreshed.');
+        }
+      }
     } catch (deleteError) {
       setError(
         deleteError instanceof Error
@@ -580,7 +755,7 @@ function TrainerAssessments() {
     }
   }
 
-  async function changeStatus(assessmentId: number, status: 'publish' | 'archive') {
+  async function changeStatus(assessmentId: EntityId, status: 'publish' | 'archive') {
     try {
       const updatedAssessment =
         status === 'publish'
@@ -638,7 +813,7 @@ function TrainerAssessments() {
             id="assessment-course"
             value={courseId ?? ''}
             onChange={(event) => {
-              setCourseId(Number(event.target.value));
+              setCourseId(event.target.value);
               setSelectedAssessmentId(null);
               setResults([]);
             }}
@@ -762,7 +937,54 @@ function TrainerAssessments() {
                   onChange={(event) => setAttemptLimit(Number(event.target.value))}
                 />
               </label>
+              <label>
+                Lesson for AI draft
+                <select
+                  value={selectedLessonId}
+                  onChange={(event) => setSelectedLessonId(event.target.value)}
+                  disabled={draftLessons.length === 0 || aiDrafting}
+                >
+                  {draftLessons.map((lesson) => (
+                    <option key={lesson.id} value={lesson.id}>
+                      {lesson.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {draftLessonError ? (
+                <p role="status">{draftLessonError}</p>
+              ) : (
+                draftLessons.length === 0 && (
+                  <p role="status">Add a lesson to this course before creating an AI draft.</p>
+                )
+              )}
+              {!assignmentService.isAIDraftingAvailable() && (
+                <p role="status">Connect to the live assessment backend to use AI drafting.</p>
+              )}
+              <label>
+                AI questions to draft
+                <input
+                  type="number"
+                  min="1"
+                  max="10"
+                  value={aiQuestionCount}
+                  onChange={(event) => setAiQuestionCount(Number(event.target.value))}
+                  disabled={aiDrafting}
+                />
+              </label>
               <button type="submit">Create draft</button>
+              <button
+                type="button"
+                onClick={() => void createAIAssessment()}
+                disabled={
+                  aiDrafting ||
+                  !assignmentService.isAIDraftingAvailable() ||
+                  selectedLessonId === '' ||
+                  draftLessons.length === 0
+                }
+              >
+                {aiDrafting ? 'Creating AI Draft…' : 'Create AI Draft'}
+              </button>
             </form>
           </section>
 
@@ -782,6 +1004,9 @@ function TrainerAssessments() {
                       type="button"
                       aria-label={`Publish ${assessment.title}`}
                       onClick={() => void changeStatus(assessment.id, 'publish')}
+                      disabled={(aiDraftQuestions[String(assessment.id)] ?? []).some(
+                        (question) => question.status === 'DRAFT',
+                      )}
                     >
                       Publish
                     </button>
@@ -795,6 +1020,33 @@ function TrainerAssessments() {
                     <button type="button" onClick={() => void showResults(assessment.id)}>
                       View results
                     </button>
+                    {(aiDraftQuestions[String(assessment.id)] ?? []).map((question) => (
+                      <div className="assessment-question" key={question.id}>
+                        <h5>
+                          Review question {question.position}: {question.prompt}
+                        </h5>
+                        <ul>
+                          {question.options.map((option, index) => (
+                            <li key={`${question.id}-${index}`}>
+                              {String.fromCharCode(65 + index)}. {option}
+                              {index === question.correctIndex ? ' (correct answer)' : ''}
+                            </li>
+                          ))}
+                        </ul>
+                        <p>Status: {question.status}</p>
+                        {question.status === 'DRAFT' && (
+                          <button
+                            type="button"
+                            onClick={() => void approveAIDraftQuestion(assessment.id, question.id)}
+                            disabled={approvingQuestionId !== null}
+                          >
+                            {approvingQuestionId === question.id
+                              ? 'Approving…'
+                              : 'Approve question'}
+                          </button>
+                        )}
+                      </div>
+                    ))}
                   </article>
                 ))}
               {assessments.every((assessment) => assessment.status !== 'DRAFT') && (
