@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { apiClient } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
+import { getCourseContent } from '../../services/contentService';
 import {
   CourseDetailsRoute,
   CreateCourseRoute,
@@ -16,6 +17,7 @@ jest.mock('../../services/env', () => ({
   MOCK_COURSE: false,
 }));
 jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
+jest.mock('../../services/contentService', () => ({ getCourseContent: jest.fn() }));
 
 const course = {
   id: '00000000-0000-4000-8100-000000000001',
@@ -42,6 +44,7 @@ function open(path: string) {
 }
 
 beforeEach(() => {
+  jest.mocked(getCourseContent).mockResolvedValue([]);
   jest.mocked(useAuth).mockReturnValue({
     user: null,
     isAuthenticated: true,
@@ -87,6 +90,8 @@ test('learner searches the paginated catalogue with a category and level and ope
   await user.click(await screen.findByRole('link', { name: course.title }));
   expect(await screen.findByRole('heading', { name: course.title })).toBeInTheDocument();
   expect(get).toHaveBeenLastCalledWith('/courses/' + course.id, expect.anything());
+  expect(getCourseContent).toHaveBeenCalledWith(course.id);
+  expect(await screen.findByText(course.title + ' has no modules yet.')).toBeInTheDocument();
 });
 
 test('trainer creates, edits, publishes, and archives a course with the P3 contract', async () => {

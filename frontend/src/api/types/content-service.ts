@@ -223,6 +223,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/content/my-courses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's courses with their progress
+         * @description New in P3. Every course the learner may study (enrolment CONFIRMED or
+         *     COMPLETED, as content-service last heard from enrolment-assessment-service),
+         *     most recently changed enrolment first, with the learner's completion. P2's
+         *     learner page asked the enrolment API for this list; P3 has no such list
+         *     there. Archived courses stay in the list (they can still be read). The
+         *     title is not included: it is course-service's (`GET /api/v1/courses/{id}`).
+         *
+         *     Roles: LEARNER.
+         */
+        get: operations["getMyCourses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -320,6 +347,24 @@ export interface components {
         /** @description P2's LessonProgress, plus the course completion after the change (new in P3). */
         ProgressUpdate: components["schemas"]["LessonProgress"] & {
             course: components["schemas"]["CourseCompletion"];
+        };
+        /** @description New in P3. One course in the learner's list (GET /api/v1/content/my-courses). */
+        LearnerCourse: {
+            /** Format: uuid */
+            courseId: string;
+            /** @enum {string} */
+            courseStatus: "DRAFT" | "PUBLISHED" | "ARCHIVED";
+            /** @enum {string} */
+            enrolmentStatus: "CONFIRMED" | "COMPLETED";
+            requiredLessons: number;
+            completedRequiredLessons: number;
+            percentComplete: number;
+            courseCompleted: boolean;
+            /**
+             * Format: date-time
+             * @description When the last required lesson was completed; null until the course is complete.
+             */
+            completedAt?: string | null;
         };
         CourseProgress: {
             /** Format: uuid */
@@ -774,6 +819,28 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    getMyCourses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's courses (an empty list when there are none) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LearnerCourse"][];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
         };
     };
 }

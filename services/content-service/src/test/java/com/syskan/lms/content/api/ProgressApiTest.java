@@ -69,6 +69,71 @@ class ProgressApiTest extends ContentIntegrationTest {
         return jdbc.queryForList("SELECT event_type FROM outbox ORDER BY occurred_at, event_type DESC", String.class);
     }
 
+    // ---- the learner's courses (GET /content/my-courses) -----------------------------------
+
+    ResultActions myCourses(UUID user, String... roles) throws Exception {
+        return mockMvc.perform(get("/api/v1/content/my-courses").with(as(user, roles)));
+    }
+
+    @Test
+    void myCoursesListsTheCoursesTheLearnerMayStudyWithProgress() throws Exception {
+        record(required1, "COMPLETED");
+        myCourses(LEARNER, "LEARNER")
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$", hasSize(1)))
+            .andExpect(jsonPath("$[0].courseId").value(courseId.toString()))
+            .andExpect(jsonPath("$[0].courseStatus").value("PUBLISHED"))
+            .andExpect(jsonPath("$[0].enrolmentStatus").value("CONFIRMED"))
+            .andExpect(jsonPath("$[0].requiredLessons").value(2))
+            .andExpect(jsonPath("$[0].completedRequiredLessons").value(1))
+            .andExpect(jsonPath("$[0].percentComplete").value(50))
+            .andExpect(jsonPath("$[0].courseCompleted").value(false))
+            .andExpect(jsonPath("$[0].completedAt").value(nullValue()));
+    }
+
+    @Test
+    void myCoursesKeepsCompletedAndArchivedCoursesAndLeavesOutTheRest() throws Exception {
+        UUID archived = givenCourse("ARCHIVED", TRAINER);
+        givenEnrolment(archived, LEARNER, "COMPLETED");
+        givenEnrolment(givenCourse("PUBLISHED", TRAINER), LEARNER, "PENDING");
+        givenEnrolment(givenCourse("PUBLISHED", TRAINER), LEARNER, "REJECTED");
+        givenEnrolment(givenCourse("PUBLISHED", TRAINER), UUID.randomUUID(), "CONFIRMED");
+        // an enrolment event that arrived before its course's event: no course to show yet
+        givenEnrolment(UUID.randomUUID(), LEARNER, "CONFIRMED");
+        jdbc.update("UPDATE course_enrolment SET updated_at = now() - interval '1 day' WHERE course_id = ?", courseId);
+
+        myCourses(LEARNER, "LEARNER")
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[*].courseId", contains(archived.toString(), courseId.toString())))
+            .andExpect(jsonPath("$[0].courseStatus").value("ARCHIVED"))
+            .andExpect(jsonPath("$[0].enrolmentStatus").value("COMPLETED"))
+            .andExpect(jsonPath("$[0].requiredLessons").value(0))
+            .andExpect(jsonPath("$[0].percentComplete").value(0));
+    }
+
+    @Test
+    void myCoursesShowsWhenTheCourseWasCompleted() throws Exception {
+        record(required1, "COMPLETED");
+        record(required2, "COMPLETED");
+        myCourses(LEARNER, "LEARNER")
+            .andExpect(jsonPath("$[0].percentComplete").value(100))
+            .andExpect(jsonPath("$[0].courseCompleted").value(true))
+            .andExpect(jsonPath("$[0].completedAt").isNotEmpty());
+    }
+
+    @Test
+    void myCoursesIsEmptyForALearnerWithNoEnrolment() throws Exception {
+        myCourses(UUID.randomUUID(), "LEARNER")
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$", hasSize(0)));
+    }
+
+    @Test
+    void myCoursesIsForLearnersOnly() throws Exception {
+        myCourses(TRAINER, "TRAINER").andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/content/my-courses")).andExpect(status().isUnauthorized());
+    }
+
     // ---- recording progress -------------------------------------------------------------
 
     @Test

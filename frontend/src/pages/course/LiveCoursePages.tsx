@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { courseApi } from '../../services/courseApi';
 import type { Course, CoursePage, CourseRequest } from '../../services/courseApi';
+import { CourseCurriculum } from '../../components/organisms/CourseCurriculum/CourseCurriculum';
 import './courseLayout.css';
 
 const levels = ['BEGINNER', 'INTERMEDIATE', 'ADVANCED'];
@@ -153,6 +154,7 @@ export function LiveCourseDetail({ id }: { id: string }) {
           <h1>{data.title}</h1>
           <p>{data.level}</p>
           <p>{data.description}</p>
+          <CourseCurriculum courseId={data.id} courseTitle={data.title} />
         </>
       )}
     </main>

@@ -42,8 +42,16 @@ public class CourseEnrolment {
         this.updatedAt = updatedAt;
     }
 
+    public UUID getCourseId() {
+        return courseId;
+    }
+
     public EnrolmentStatus getStatus() {
         return status;
+    }
+
+    public Instant getUpdatedAt() {
+        return updatedAt;
     }
 
     /** Composite key (course, learner). */
