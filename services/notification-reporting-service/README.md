@@ -1,8 +1,8 @@
 # notification-reporting-service
 
-**Owns:** notifications and the admin dashboard summary (HLD section 3.3, FR-018/FR-019). The Kafka
-consumer that creates notifications from other services' events is not implemented yet; dev and
-stage load seed notifications instead (see the runbook).
+**Owns:** notifications and the admin dashboard summary (HLD section 3.3, FR-018/FR-019). Consumes the
+enrolment, assessment, course, review and identity events and turns them into notifications; the
+[runbook](../../docs/runbook/notification-reporting-service.md) lists which event notifies whom.
 
 | | |
 |---|---|
@@ -40,11 +40,12 @@ The config server is optional: if nothing answers on port 8888 the service start
 | `LMS_DB_PASSWORD` | none (required) |
 | `CONFIG_SERVER_URL` | `http://localhost:8888` |
 | `JWKS_URI` | `http://localhost:8081/.well-known/jwks.json` |
+| `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9094` |
 | `OTLP_TRACING_ENABLED` | `false` |
 
 ## Tests and coverage
 
-Docker Desktop must be running (integration tests start a real Postgres with Testcontainers).
+Docker Desktop must be running (integration tests start a real Postgres and Kafka with Testcontainers).
 
 ```powershell
 .\mvnw.cmd verify

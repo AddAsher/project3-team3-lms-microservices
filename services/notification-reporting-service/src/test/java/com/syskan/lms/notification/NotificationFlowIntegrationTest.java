@@ -1,5 +1,6 @@
 package com.syskan.lms.notification;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -65,6 +66,20 @@ class NotificationFlowIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.completedCourses").isNumber())
                 .andExpect(jsonPath("$.activeLearners").isNumber())
                 .andExpect(jsonPath("$.courseCompletionRate").isNumber());
+    }
+
+    @Test
+    void summaryDoesNotCountRejectionsTrainersOrAccountNotices() throws Exception {
+        String before = summary();
+        insert(UUID.randomUUID(), "ENROLLMENT_REJECTED", "Not accepted", "2026-12-05T09:00:00Z");
+        insert(UUID.randomUUID(), "REVIEW", "A learner left a review", "2026-12-05T09:00:00Z");
+        insert(UUID.randomUUID(), "ACCOUNT", "Roles changed", "2026-12-05T09:00:00Z");
+        assertThat(summary()).isEqualTo(before);
+    }
+
+    private String summary() throws Exception {
+        return mockMvc.perform(get("/api/v1/admin/reports/summary").with(as(UUID.randomUUID(), "ADMIN")))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
     }
 
     private UUID insert(UUID recipient, String type, String message, String createdAt) {

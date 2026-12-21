@@ -16,7 +16,9 @@ commands work in both shells.
 | Health | `http://localhost:8086/actuator/health/readiness` (no token needed) |
 | Metrics | `http://localhost:8086/actuator/prometheus` (no token needed) |
 | Database | `notification_db`, user `notification_user`, in `lms-postgres-1` |
-| Needs | Postgres, config-server, and identity-service's keys (to check tokens). Compose also waits for Kafka, but the service does not consume it yet (see "Notification event flow") |
+| Kafka input | `lms.enrolment.events`, `lms.assessment.events`, `lms.course.events`, `lms.review.events`, `lms.identity.events`; group `notification-reporting-service` |
+| Dead letters | `<topic>.DLT` of each |
+| Needs | Postgres, Kafka, config-server, and identity-service's keys (to check tokens) |
 
 The service owns in-app notifications (FR-018) and the admin dashboard summary (FR-019). It has
 its own database and never reads another service's tables.
@@ -83,26 +85,38 @@ Notes:
 
 ## Notification event flow
 
-Intended flow (HLD Flow C): enrolment-assessment, course and review services publish events
-(`EnrolmentConfirmed`, `EnrolmentRejected`, `AssessmentGraded`, `CourseArchived`,
-`ReviewCreated`) to Kafka topics that already exist (`lms.enrolment.events`,
-`lms.course.events`, `lms.assessment.events`, `lms.review.events`), and this service consumes
-them and stores one notification per event.
+HLD Flow C: the other services publish events to Kafka, this service consumes them and stores one
+notification per event and recipient, usually within a second or two.
 
-**Not implemented yet:** there is no Kafka consumer in this service, so no new notifications are
-created from events today. For the demo, dev and stage load seed notifications
-(`db/seed/dev/R__seed_notifications.sql`, wired by
-`config-repo/notification-reporting-service-dev.yml` and `-stage.yml`): signing in as
-learner1@lms.test shows three notifications, two of them unread. Prod never loads the seed.
-Adding the consumer (with a `processed_events` table for idempotency) is the next step; it needs
-no new infrastructure, only the `spring-kafka` dependency and a listener.
+| Event | Who is notified | Type |
+|---|---|---|
+| `EnrolmentConfirmed` | the learner | `ENROLLMENT` |
+| `EnrolmentRejected` | the learner | `ENROLLMENT_REJECTED` |
+| `EnrolmentCompleted` | the learner | `COURSE_COMPLETION` |
+| `AssessmentGraded` | the learner | `ASSESSMENT` |
+| `CourseArchived` | every learner still taking the course | `COURSE_ARCHIVED` |
+| `ReviewCreated` | the course's trainer (not the reviewer) | `REVIEW` |
+| `UserRolesChanged`, `UserStatusChanged` | the user | `ACCOUNT` |
+
+- `CoursePublished` and `EnrolmentWithdrawn` notify nobody. They keep `course_trainer` and
+  `course_learner` up to date: who to notify about a review or an archived course.
+- Every event is applied once: its id goes into `processed_events` in the same transaction.
+- A failing event is retried 3 times, one second apart, then goes to `<topic>.DLT`; a malformed one goes
+  there at once. A review of a course whose trainer is unknown also ends up there, so it is not lost.
+- Messages don't name the course: the events carry only its id.
+
+Dev and stage also load demo data (`db/seed/dev/`, wired by
+`config-repo/notification-reporting-service-dev.yml` and `-stage.yml`): notifications
+(`R__seed_notifications.sql`; learner1@lms.test starts with three, two of them unread) and the trainers
+and learners of the demo courses (`R__seed_course_recipients.sql`; keep it the same as course-service's
+and enrolment-assessment-service's seeds). Prod never loads them.
 
 ## Reporting
 
 Sign in as an admin (admin1@lms.test) and open the Reports page, or call
-`GET /api/v1/admin/reports/summary` with an admin token. With the seed data it returns 5
+`GET /api/v1/admin/reports/summary` with an admin token. With only the seed data it returns 5
 enrolments, 2 completed courses, 5 active learners and a 40.0% completion rate, with course and
-content totals `null`. A learner or trainer token gets 403; the gateway also restricts
+content totals `null`; live enrolments and completions add to these. A learner or trainer token gets 403; the gateway also restricts
 `/api/v1/admin/**` to ADMIN.
 
 ## Observability (simple demo version)
@@ -129,6 +143,15 @@ docker exec lms-postgres-1 psql -U notification_user -d notification_db -c "sele
 docker exec lms-postgres-1 psql -U notification_user -d notification_db -Atc "select count(*) from notifications where read_at is null"
 ```
 
+## Checks in Kafka
+
+LAG should be 0 on every topic, and the dead-letter topics empty:
+
+```powershell
+docker exec lms-kafka-1 /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 --describe --group notification-reporting-service
+docker exec lms-kafka-1 /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server localhost:9092 --topic 'lms\..*\.DLT'
+```
+
 ## Common problems
 
 | Symptom | Check and fix |
@@ -138,9 +161,9 @@ docker exec lms-postgres-1 psql -U notification_user -d notification_db -Atc "se
 | 403 on the Reports page | Reports are ADMIN only. Sign in as admin1@lms.test, not a learner. |
 | 404 marking a notification read | The id belongs to another user or does not exist. Refresh the list and use an id from it. |
 | Gateway answers 503 for notification URLs | This service is down or restarting. Check `make ps` and the logs; it restarts by itself after a crash. |
-| Service will not start, Flyway error in logs | A migration failed or was edited after being applied. Never edit an applied migration; add a new `V3__...` instead. For a clean demo database, reset the stack (below). |
+| Service will not start, Flyway error in logs | A migration failed or was edited after being applied. Never edit an applied migration; add a new `V4__...` instead. For a clean demo database, reset the stack (below). |
 | Summary shows "Unavailable" for courses/content | Expected today: those totals belong to M2/M3 and are `null` until they provide metrics. The other four numbers are real. |
-| No new notification after enrolment/grading | Expected today: the Kafka consumer is not implemented yet (see "Notification event flow"). The seed notifications are the demo data. |
+| No new notification after an action | Check that the action notifies you (see "Notification event flow"). Then check the consumer's lag and the dead-letter topics (see "Checks in Kafka"). |
 
 ## Demo data
 
@@ -157,7 +180,7 @@ On Windows: `.\scripts\lms.ps1 reset`, then `.\scripts\lms.ps1 up`.
 
 ## Tests
 
-Backend (Docker must be running; integration tests use Testcontainers Postgres):
+Backend (Docker must be running; integration tests use Testcontainers Postgres and Kafka):
 
 ```bash
 cd services/notification-reporting-service && ./mvnw verify

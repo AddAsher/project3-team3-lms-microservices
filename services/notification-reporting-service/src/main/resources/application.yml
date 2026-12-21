@@ -29,10 +29,20 @@ spring:
     deserialization:
       # A request body with a field the DTO does not have is rejected (400 MALFORMED_REQUEST).
       fail-on-unknown-properties: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9094}
+    consumer:
+      group-id: notification-reporting-service
+      # A new consumer group starts from the oldest event, so nothing still in Kafka is missed.
+      auto-offset-reset: earliest
   lifecycle:
     timeout-per-shutdown-phase: 20s
 
 lms:
+  notification:
+    kafka:
+      # Off in the "test" profile; the Kafka tests switch it back on with their own broker.
+      enabled: true
   security:
     jwt:
       # Tokens must carry this "iss" and have this value in "aud" (HLD §4.9, ASSUMPTIONS D-14).

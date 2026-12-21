@@ -13,3 +13,9 @@ management:
     export:
       otlp:
         enabled: false
+
+lms:
+  notification:
+    kafka:
+      # No broker in tests, except NotificationKafkaIntegrationTest.
+      enabled: false
