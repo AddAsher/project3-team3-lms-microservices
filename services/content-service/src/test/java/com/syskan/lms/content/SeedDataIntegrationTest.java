@@ -69,7 +69,7 @@ class SeedDataIntegrationTest extends ContentIntegrationTest {
     @Test
     void theSeedLoadsTheDemoContent() {
         assertThat(counts()).containsEntry("courses", 12L).containsEntry("modules", 36L).containsEntry("lessons", 72L)
-                .containsEntry("required_lessons", 48L).containsEntry("enrolments", 8L).containsEntry("progress", 12L);
+                .containsEntry("required_lessons", 48L).containsEntry("enrolments", 7L).containsEntry("progress", 12L);
         assertThat(jdbc.queryForList("SELECT status FROM course_ref WHERE course_id = ?", String.class, SPRING_DRAFT))
                 .containsExactly("DRAFT");
     }
@@ -124,7 +124,7 @@ class SeedDataIntegrationTest extends ContentIntegrationTest {
     }
 
     @Test
-    void learner4sPendingEnrolmentGivesNoAccess() throws Exception {
+    void learner4WithoutAnEnrolmentGetsNoAccess() throws Exception {
         mockMvc.perform(get("/api/v1/courses/{id}/modules", JAVA).with(as(LEARNER4, "LEARNER")))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value(CourseAccess.ENROLMENT_CODE));

@@ -180,3 +180,184 @@
 .live-course-page :is(a, button) {
   justify-self: start;
 }
+
+.live-catalogue-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  padding: 1rem 1.25rem;
+}
+
+.live-catalogue-filters label {
+  min-width: 0;
+  font-weight: 600;
+}
+
+.live-catalogue-filters :is(input, select) {
+  max-width: none;
+  min-height: 44px;
+  font-weight: 400;
+}
+
+.live-catalogue-card {
+  display: grid;
+  height: 100%;
+}
+
+.live-catalogue-card > a {
+  width: 100%;
+  grid-template-rows: auto auto auto 1fr auto;
+  color: inherit;
+  transition:
+    border-color 160ms,
+    box-shadow 160ms;
+}
+
+.live-catalogue-card > a:is(:hover, :focus-visible) {
+  border-color: var(--color-primary, #605be8);
+  box-shadow: 0 6px 20px rgb(79 81 192 / 15%);
+}
+
+.live-course-page :is(a, button, input, select):focus-visible {
+  outline: 2px solid var(--color-primary, #605be8);
+  outline-offset: 3px;
+}
+
+.live-catalogue-card p,
+.live-course-detail-summary p {
+  color: var(--color-text-secondary);
+  line-height: 1.55;
+}
+
+.live-course-level {
+  justify-self: start;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  background: var(--color-selected, #f0f0ff);
+  color: var(--color-primary-hover, #4f51c0);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.live-course-cta {
+  color: var(--color-primary-hover, #4f51c0);
+  font-weight: 700;
+}
+
+.live-catalogue-card > a:is(:hover, :focus-visible) .live-course-cta {
+  text-decoration: underline;
+}
+
+.live-course-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+}
+
+.live-course-pagination button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.live-course-detail-summary {
+  display: grid;
+  justify-items: start;
+  gap: 0.75rem;
+  padding: clamp(1rem, 3vw, 2rem);
+}
+
+.live-course-detail-summary p {
+  max-width: 68ch;
+}
+
+.live-course-curriculum {
+  padding: clamp(1rem, 3vw, 1.5rem);
+}
+
+.live-course-curriculum h2 {
+  margin-bottom: 0.75rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+@media (max-width: 680px) {
+  .live-catalogue-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-catalogue-card > a {
+    transition: none;
+  }
+}
+
+.trainer-course-grid.live-trainer-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(15.5rem, (100% - 2rem) / 3)), 1fr));
+  align-items: stretch;
+  list-style: none;
+  padding: 0;
+}
+
+.live-trainer-grid .course-list-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding: 1rem;
+}
+
+.live-trainer-grid h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.live-trainer-grid .course-status {
+  margin: 0;
+}
+
+.live-trainer-grid .live-trainer-card-description {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.live-trainer-grid .course-actions,
+.live-trainer-grid .course-list-card > button {
+  margin-top: auto;
+}
+
+.live-trainer-grid .lms-btn {
+  padding: 0.45rem 0.75rem;
+}
+
+.course-layout.live-trainer-editor {
+  max-width: 53rem;
+}
+
+.live-course-page .live-trainer-form {
+  width: 100%;
+  margin: 0;
+}
+
+.live-trainer-form label {
+  font-weight: 600;
+}
+
+.live-course-page .live-trainer-form :is(input, select, textarea) {
+  max-width: none;
+  min-height: 44px;
+  font-weight: 400;
+}
+
+.live-trainer-form textarea {
+  resize: vertical;
+}

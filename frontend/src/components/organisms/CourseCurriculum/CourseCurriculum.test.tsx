@@ -28,6 +28,7 @@ describe('CourseCurriculum', () => {
   test('shows a loading message first', async () => {
     renderFor('LEARNER');
     expect(screen.getByText('Loading the curriculum…')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Start learning/ })).not.toBeInTheDocument();
     await screen.findByRole('list', { name: 'Java Fundamentals modules' });
   });
 
@@ -87,6 +88,7 @@ describe('CourseCurriculum', () => {
   test('says so when the course has no modules', async () => {
     renderFor('LEARNER', 5, 'Cloud Foundations');
     expect(await screen.findByText('Cloud Foundations has no modules yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Start learning/ })).not.toBeInTheDocument();
   });
 
   test('asks a learner who is not enrolled to enrol, without the link', async () => {
@@ -107,7 +109,8 @@ describe('CourseCurriculum', () => {
 
   test('shows an error when the curriculum cannot be loaded', async () => {
     jest.spyOn(contentService, 'getCourseContent').mockRejectedValue(new Error('down'));
-    renderFor('TRAINER');
+    renderFor('LEARNER');
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the curriculum.');
+    expect(screen.queryByRole('link', { name: /Start learning/ })).not.toBeInTheDocument();
   });
 });

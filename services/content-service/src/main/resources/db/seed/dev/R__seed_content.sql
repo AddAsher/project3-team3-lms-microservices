@@ -312,7 +312,7 @@ WHERE NOT EXISTS (SELECT 1 FROM lesson l
                       OR (l.module_id = v.module_id::uuid AND l.position = v.position AND l.is_active));
 
 -- Enrolments, as enrolment-assessment-service would report them. learner1 matches P2's demo learner:
--- two courses in progress and one completed. learner4's request is still pending (no access).
+-- two courses in progress and one completed. Pending access is created by the live saga.
 INSERT INTO course_enrolment (course_id, learner_id, status, enrolment_id, synced_at)
 VALUES
     ('00000000-0000-4000-8100-000000000001', '00000000-0000-4000-8000-000000000008', 'CONFIRMED', '00000000-0000-4000-8500-000000000801', TIMESTAMPTZ '2026-09-10 09:00:00+00'),
@@ -321,9 +321,17 @@ VALUES
     ('00000000-0000-4000-8100-000000000001', '00000000-0000-4000-8000-000000000009', 'CONFIRMED', '00000000-0000-4000-8500-000000000901', TIMESTAMPTZ '2026-09-10 09:00:00+00'),
     ('00000000-0000-4000-8100-000000000004', '00000000-0000-4000-8000-000000000009', 'CONFIRMED', '00000000-0000-4000-8500-000000000904', TIMESTAMPTZ '2026-09-10 09:00:00+00'),
     ('00000000-0000-4000-8100-000000000005', '00000000-0000-4000-8000-000000000010', 'CONFIRMED', '00000000-0000-4000-8500-000000001005', TIMESTAMPTZ '2026-09-10 09:00:00+00'),
-    ('00000000-0000-4000-8100-000000000006', '00000000-0000-4000-8000-000000000010', 'CONFIRMED', '00000000-0000-4000-8500-000000001006', TIMESTAMPTZ '2026-09-10 09:00:00+00'),
-    ('00000000-0000-4000-8100-000000000001', '00000000-0000-4000-8000-000000000011', 'PENDING', '00000000-0000-4000-8500-000000001101', TIMESTAMPTZ '2026-09-10 09:00:00+00')
+    ('00000000-0000-4000-8100-000000000006', '00000000-0000-4000-8000-000000000010', 'CONFIRMED', '00000000-0000-4000-8500-000000001006', TIMESTAMPTZ '2026-09-10 09:00:00+00')
 ON CONFLICT (course_id, learner_id) DO NOTHING;
+
+-- Retire the old synthetic pending projection on existing demo databases.
+-- The live enrolment saga owns all real pending requests.
+DELETE FROM course_enrolment
+WHERE enrolment_id = '00000000-0000-4000-8500-000000001101'
+  AND course_id = '00000000-0000-4000-8100-000000000001'
+  AND learner_id = '00000000-0000-4000-8000-000000000011'
+  AND status = 'PENDING'
+  AND synced_at = TIMESTAMPTZ '2026-09-10 09:00:00+00';
 
 -- Progress, so the progress screens show real numbers.
 INSERT INTO lesson_progress (id, learner_id, lesson_id, status, completed_at)
