@@ -59,12 +59,6 @@ public class AssessmentController {
         return assessments.questions(id, caller);
     }
 
-    @GetMapping("/assessments/{id}/review-questions")
-    @PreAuthorize("hasAnyRole('TRAINER','ADMIN')")
-    public List<QuestionResponse> reviewQuestions(@PathVariable UUID id, JwtAuthenticationToken caller) {
-        return assessments.reviewQuestions(id, caller);
-    }
-
     @PostMapping("/assessments/{id}/questions")
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAnyRole('TRAINER','ADMIN')")

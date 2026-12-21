@@ -12,12 +12,10 @@ import org.springframework.web.client.RestClient;
 @Configuration
 public class QuizDraftConfig {
     @Bean
-    Bulkhead quizModelBulkhead(
-            @Value("${resilience4j.bulkhead.instances.quizModel.maxConcurrentCalls}") int maxConcurrentCalls,
-            @Value("${resilience4j.bulkhead.instances.quizModel.maxWaitDuration}") Duration maxWaitDuration) {
+    Bulkhead quizModelBulkhead() {
         return Bulkhead.of("quizModel", BulkheadConfig.custom()
-                .maxConcurrentCalls(maxConcurrentCalls)
-                .maxWaitDuration(maxWaitDuration)
+                .maxConcurrentCalls(5)
+                .maxWaitDuration(Duration.ZERO)
                 .build());
     }
 

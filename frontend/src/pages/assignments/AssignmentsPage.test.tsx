@@ -164,7 +164,7 @@ describe('AssignmentsPage', () => {
     expect(screen.getByRole('heading', { name: 'Java terms' })).toBeInTheDocument();
     expect(screen.getByText('Status: DRAFT; attempts allowed: 2')).toBeInTheDocument();
 
-    await user.click(screen.getByLabelText(/What is a method/));
+    await user.click(screen.getByLabelText(/What is a class/));
     await user.type(screen.getByLabelText('Assessment title'), 'Second draft');
     await user.click(screen.getByRole('button', { name: 'Create draft' }));
     expect(await screen.findByRole('heading', { name: 'Second draft' })).toBeInTheDocument();
@@ -305,17 +305,17 @@ describe('AssignmentsPage', () => {
     const assessment = await assignmentService.publishAssessment(draft.id);
     await assignmentService.submitAttempt(
       assessment.id,
-      [{ questionId: 101, selectedOptions: [1] }],
+      [{ questionId: 101, selectedOption: 'B' }],
       '00000000-0000-4000-8000-000000000008',
     );
     await assignmentService.submitAttempt(
       assessment.id,
-      [{ questionId: 101, selectedOptions: [0] }],
+      [{ questionId: 101, selectedOption: 'A' }],
       '00000000-0000-4000-8000-000000000008',
     );
     await assignmentService.submitAttempt(
       assessment.id,
-      [{ questionId: 101, selectedOptions: [1] }],
+      [{ questionId: 101, selectedOption: 'B' }],
       '00000000-0000-4000-8000-000000000008',
     );
 
@@ -487,7 +487,7 @@ describe('AssignmentsPage', () => {
     const published = await assignmentService.publishAssessment(draft.id);
     await assignmentService.submitAttempt(
       published.id,
-      [{ questionId: 101, selectedOptions: [0] }],
+      [{ questionId: 101, selectedOption: 'A' }],
       '00000000-0000-4000-8000-000000000008',
     );
 
@@ -514,7 +514,7 @@ describe('AssignmentsPage', () => {
     const assessment = await assignmentService.publishAssessment(draft.id);
     await assignmentService.submitAttempt(
       assessment.id,
-      [{ questionId: 101, selectedOptions: [0] }],
+      [{ questionId: 101, selectedOption: 'A' }],
       '00000000-0000-4000-8000-000000000008',
     );
     const saved = JSON.parse(localStorage.getItem('lms-assignment-data') ?? '{}');

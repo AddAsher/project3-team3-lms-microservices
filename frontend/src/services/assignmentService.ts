@@ -5,7 +5,6 @@ import { MOCK_ENROLMENT } from './env';
 
 export type EntityId = number | string;
 export type AnswerOption = 'A' | 'B' | 'C' | 'D';
-export type AssessmentQuestionType = 'SINGLE_CHOICE' | 'MULTI_CHOICE' | 'TRUE_FALSE';
 export type AssessmentStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
 
 export interface Question {
@@ -16,10 +15,7 @@ export interface Question {
   optionB: string;
   optionC: string;
   optionD: string;
-  options?: string[];
-  type?: AssessmentQuestionType;
   correctOption?: AnswerOption;
-  correctAnswers?: number[];
   points: number;
 }
 
@@ -39,7 +35,7 @@ export interface AssessmentPaper extends AssessmentSummary {
 
 export interface AttemptAnswer {
   questionId: EntityId;
-  selectedOptions: number[];
+  selectedOption: AnswerOption;
 }
 
 export interface AttemptResult {
@@ -52,8 +48,8 @@ export interface AttemptResult {
   submittedAt: string;
   answers: Array<{
     questionId: EntityId;
-    selectedOptions: number[];
-    correctAnswers?: number[];
+    selectedOption: AnswerOption;
+    correctOption?: AnswerOption;
     correct: boolean;
     pointsAwarded: number;
   }>;
@@ -235,7 +231,6 @@ type ApiReviewedQuestion = {
   prompt: string;
   options: string[];
   correctAnswers: number[];
-  source: 'MANUAL' | 'AI_DRAFT';
   status: 'DRAFT' | 'APPROVED';
 };
 
@@ -262,16 +257,7 @@ type ApiAttempt = {
 const answerOptions: AnswerOption[] = ['A', 'B', 'C', 'D'];
 
 function fromApiQuestion(question: ApiQuestion, courseId: EntityId): Question {
-  const options = question.options ?? [
-    question.optionA ?? '',
-    question.optionB ?? '',
-    question.optionC ?? '',
-    question.optionD ?? '',
-  ];
-  const type =
-    question.type === 'MULTI_CHOICE' || question.type === 'TRUE_FALSE'
-      ? question.type
-      : 'SINGLE_CHOICE';
+  const options = question.options ?? [question.optionA, question.optionB, question.optionC, question.optionD];
   return {
     id: question.id,
     courseId,
@@ -280,13 +266,10 @@ function fromApiQuestion(question: ApiQuestion, courseId: EntityId): Question {
     optionB: options[1] ?? '',
     optionC: options[2] ?? '',
     optionD: options[3] ?? '',
-    options,
-    type,
     correctOption:
       question.correctAnswers?.[0] === undefined
         ? undefined
         : (answerOptions[question.correctAnswers[0]] ?? 'A'),
-    correctAnswers: question.correctAnswers,
     points: question.points ?? 1,
   };
 }
@@ -308,10 +291,12 @@ function fromApiAssessment(
 
 function fromApiAttempt(attempt: ApiAttempt): AttemptResult & { learnerId: string } {
   const answers = (attempt.answers ?? []).map((answer) => {
+    const correctAnswer = answer.correctAnswers?.[0];
+    const selectedOption = answerOptions[answer.selectedOptions?.[0] ?? -1] ?? 'A';
     return {
       questionId: answer.questionId,
-      selectedOptions: answer.selectedOptions ?? [],
-      correctAnswers: answer.correctAnswers,
+      selectedOption,
+      correctOption: correctAnswer === undefined ? undefined : (answerOptions[correctAnswer] ?? 'A'),
       correct: answer.correct,
       pointsAwarded: answer.pointsAwarded ?? (answer.correct ? 1 : 0),
     };
@@ -471,7 +456,6 @@ export const assignmentService = {
       questions: assessment.questions.map((question) => {
         const learnerQuestion = { ...question };
         delete learnerQuestion.correctOption;
-        delete learnerQuestion.correctAnswers;
         return learnerQuestion;
       }),
     };
@@ -590,23 +574,6 @@ export const assignmentService = {
     };
   },
 
-  async listAIDraftQuestions(assessmentId: EntityId): Promise<AIDraftQuestion[]> {
-    if (MOCK_ENROLMENT) return [];
-    const { data } = await apiClient.get<ApiReviewedQuestion[]>(
-      `/assessments/${encodeURIComponent(String(assessmentId))}/review-questions`,
-    );
-    return data
-      .filter((question) => question.source === 'AI_DRAFT')
-      .map((question) => ({
-        id: question.id,
-        position: question.position,
-        prompt: question.prompt,
-        options: question.options,
-        correctIndex: question.correctAnswers[0] ?? 0,
-        status: question.status,
-      }));
-  },
-
   async publishAssessment(assessmentId: EntityId): Promise<AssessmentSummary> {
     if (!MOCK_ENROLMENT) {
       const { data } = await apiClient.patch<ApiAssessment>(
@@ -651,12 +618,7 @@ export const assignmentService = {
       if (!isBackendCourseUuid(assessmentId)) {
         const { data } = await apiClient.post<{ scorePoints: number; maximumPoints: number }>(
           `/assessments/${encodeURIComponent(String(assessmentId))}/attempts`,
-          {
-            answers: answers.map((answer) => ({
-              questionId: answer.questionId,
-              selectedOptions: answer.selectedOptions,
-            })),
-          },
+          { answers },
         );
         return {
           id: `${assessmentId}-${Date.now()}`,
@@ -677,7 +639,7 @@ export const assignmentService = {
         {
           answers: answers.map((answer) => ({
             questionId: answer.questionId,
-            selectedOptions: answer.selectedOptions,
+            selectedOptions: [answerOptions.indexOf(answer.selectedOption)],
           })),
         },
       );
@@ -698,27 +660,17 @@ export const assignmentService = {
     }
     if (
       answers.length !== assessment.questions.length ||
-      new Set(answers.map((answer) => answer.questionId)).size !== assessment.questions.length ||
-      answers.some((answer) => answer.selectedOptions.length === 0)
+      new Set(answers.map((answer) => answer.questionId)).size !== assessment.questions.length
     ) {
       throw new Error('Submit one answer for every question.');
     }
     const results = assessment.questions.map((question) => {
       const selected = answers.find((answer) => answer.questionId === question.id);
-      const correctAnswers =
-        question.correctAnswers ??
-        (question.correctOption === undefined
-          ? []
-          : [answerOptions.indexOf(question.correctOption)]);
-      const selectedOptions = selected?.selectedOptions ?? [];
-      const correct =
-        selectedOptions.length === correctAnswers.length &&
-        new Set(selectedOptions).size === selectedOptions.length &&
-        selectedOptions.every((option) => correctAnswers.includes(option));
+      const correct = selected?.selectedOption === question.correctOption;
       return {
         questionId: question.id,
-        selectedOptions,
-        correctAnswers,
+        selectedOption: selected?.selectedOption ?? 'A',
+        correctOption: question.correctOption ?? 'A',
         correct,
         pointsAwarded: correct ? question.points : 0,
       };

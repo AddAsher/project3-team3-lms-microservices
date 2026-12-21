@@ -223,16 +223,15 @@ public class EnrolmentService {
     }
 
     @Transactional
-    public void completeCourse(UUID learnerId, UUID courseId, Instant completedAt) {
+    public void completeCourse(UUID learnerId, UUID courseId) {
         int updated = jdbc.update("""
                 UPDATE enrolments
                 SET status = 'COMPLETED', completed_at = now(), version = version + 1
-                WHERE learner_id = ? AND course_id = ? AND status = 'CONFIRMED' AND requested_at <= ?
-                """, learnerId, courseId, Timestamp.from(completedAt));
+                WHERE learner_id = ? AND course_id = ? AND status = 'CONFIRMED'
+                """, learnerId, courseId);
         if (updated == 0) return;
         UUID enrolmentId = jdbc.queryForObject("""
                 SELECT id FROM enrolments WHERE learner_id = ? AND course_id = ? AND status = 'COMPLETED'
-                ORDER BY requested_at DESC LIMIT 1
                 """, UUID.class, learnerId, courseId);
         outbox.append("Enrolment", enrolmentId, "EnrolmentCompleted", 1, learnerId.toString(),
                 java.util.Map.of("enrolmentId", enrolmentId, "learnerId", learnerId, "courseId", courseId));

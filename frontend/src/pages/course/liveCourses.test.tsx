@@ -231,7 +231,7 @@ beforeEach(() => {
         break;
       case 'post /assessments/11/attempts':
         expect(JSON.parse(config.data)).toEqual({
-          answers: [{ questionId: 12, selectedOptions: [0] }],
+          answers: [{ questionId: 12, selectedOption: 'A' }],
         });
         data = { scorePoints: 1, maximumPoints: 1 };
         break;
@@ -267,7 +267,7 @@ test('learner enrolls, completes a lesson, and takes the assessment from Assessm
 
   open('/assignments');
   await userEvent.click(await screen.findByRole('button', { name: 'Start assessment' }));
-  await userEvent.click(await screen.findByRole('radio', { name: 'A. A language' }));
+  await userEvent.click(await screen.findByRole('radio', { name: 'A language' }));
   await userEvent.click(screen.getByRole('button', { name: 'Submit assessment' }));
   expect(await screen.findByText(/Score: 1 \/ 1 points/)).toBeVisible();
 });

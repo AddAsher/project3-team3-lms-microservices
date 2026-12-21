@@ -152,7 +152,7 @@ spring:
             - id: enrolment-assessment-service
               uri: ${ENROLMENT_URI:http://enrolment-assessment-service:8084}
               predicates:
-                - Path=/api/v1/courses/*/enrolments/**,/api/v1/courses/*/assessments/**,/api/v1/courses/*/question-bank/**,/api/v1/assessments/**,/api/v1/question-bank/**,/api/v1/enrolment/**
+                - Path=/api/v1/courses/*/enrolments/**,/api/v1/courses/*/assessments/**,/api/v1/assessments/**,/api/v1/enrolment/**
             - id: review-service
               uri: ${REVIEW_URI:http://review-service:8085}
               predicates:

@@ -42,6 +42,17 @@ public class QuizDraftController {
     private final int maxContentAttempts;
     private final Duration contentRetryDelay;
 
+    public QuizDraftController(QuizDraftStorage storage, @Qualifier("quizCourseClient") RestClient courses,
+            @Qualifier("quizContentClient") RestClient content, CircuitBreakerFactory<?, ?> breakers,
+            ObjectProvider<ChatModel> models, JsonMapper json) {
+        this(storage, new CourseOwnershipClient(courses), content, breakers, models, json,
+                Bulkhead.of("quizModel", io.github.resilience4j.bulkhead.BulkheadConfig.custom()
+                        .maxConcurrentCalls(5)
+                        .maxWaitDuration(Duration.ZERO)
+                        .build()), 3, Duration.ofMillis(200));
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
     public QuizDraftController(QuizDraftStorage storage, CourseOwnershipClient courseOwnership,
             @Qualifier("quizContentClient") RestClient content, CircuitBreakerFactory<?, ?> breakers,
             ObjectProvider<ChatModel> models, JsonMapper json, Bulkhead modelBulkhead,

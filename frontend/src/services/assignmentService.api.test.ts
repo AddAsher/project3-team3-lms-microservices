@@ -125,7 +125,7 @@ describe('assignmentService API mode', () => {
       type: 'SINGLE_CHOICE',
       points: 1,
     };
-    const answer = [{ questionId, selectedOptions: [1] }];
+    const answer = [{ questionId, selectedOption: 'B' as const }];
     const assessmentRequest = { title: 'Quiz', questionIds: [questionId], attemptLimit: 2 };
 
     await expect(assignmentService.listQuestionBank(courseId)).resolves.toMatchObject([
@@ -165,7 +165,7 @@ describe('assignmentService API mode', () => {
       scorePoints: 3,
       maximumPoints: 3,
       scorePercent: 100,
-      answers: [{ selectedOptions: [1], correctAnswers: [1], pointsAwarded: 3 }],
+      answers: [{ selectedOption: 'B', correctOption: 'B', pointsAwarded: 3 }],
     });
     await expect(assignmentService.listMyAttempts(assessmentId, learnerId)).resolves.toHaveLength(1);
     await expect(assignmentService.listTrainerResults(assessmentId)).resolves.toMatchObject([
@@ -227,95 +227,7 @@ describe('assignmentService API mode', () => {
 
     await expect(
       assignmentService.listMyAttempts(assessmentId, '00000000-0000-4000-8000-000000000008'),
-    ).resolves.toMatchObject([{ answers: [{ selectedOptions: [1], correctAnswers: undefined }] }]);
-  });
-
-  test('preserves all multi-choice options and submits every selected answer', async () => {
-    const assessmentId = 'd8f81a38-6948-4cf5-b85f-188cb0b0c1a6';
-    const questionId = 'e8b71a38-6948-4cf5-b85f-188cb0b0c1a7';
-    const learnerId = '00000000-0000-4000-8000-000000000008';
-    const assessment = {
-      id: assessmentId,
-      courseId: 'c8c0b21c-c7bc-4b67-8f5c-b93d432aef61',
-      title: 'Multi-choice quiz',
-      status: 'PUBLISHED',
-      attemptLimit: 1,
-    };
-    const question = {
-      id: questionId,
-      position: 1,
-      prompt: 'Select all correct options',
-      type: 'MULTI_CHOICE',
-      options: ['One', 'Two', 'Three', 'Four', 'Five'],
-      correctAnswers: [0, 4],
-      points: 2,
-    };
-    const attempt = {
-      id: 'f8a71a38-6948-4cf5-b85f-188cb0b0c1a8',
-      assessmentId,
-      learnerId,
-      attemptNumber: 1,
-      score: 2,
-      maximumScore: 2,
-      passed: true,
-      submittedAt: '2026-11-25T10:00:00.000Z',
-      answers: [{
-        questionId,
-        selectedOptions: [0, 4],
-        correctAnswers: [0, 4],
-        correct: true,
-        pointsAwarded: 2,
-      }],
-    };
-    jest.spyOn(apiClient, 'get')
-      .mockResolvedValueOnce({ data: assessment })
-      .mockResolvedValueOnce({ data: [question] });
-    const post = jest.spyOn(apiClient, 'post').mockResolvedValue({ data: attempt });
-
-    const paper = await assignmentService.getAssessment(assessmentId);
-    expect(paper.questions[0]).toMatchObject({
-      type: 'MULTI_CHOICE',
-      options: question.options,
-      correctAnswers: [0, 4],
-    });
-    await expect(
-      assignmentService.submitAttempt(
-        assessmentId,
-        [{ questionId, selectedOptions: [0, 4] }],
-        learnerId,
-      ),
-    ).resolves.toMatchObject({
-      answers: [{ selectedOptions: [0, 4], correctAnswers: [0, 4] }],
-    });
-    expect(post).toHaveBeenCalledWith(`/assessments/${assessmentId}/attempts`, {
-      answers: [{ questionId, selectedOptions: [0, 4] }],
-    });
-  });
-
-  test('loads persisted AI-draft review metadata from the owner-only endpoint', async () => {
-    const assessmentId = 'd8f81a38-6948-4cf5-b85f-188cb0b0c1a6';
-    const questionId = 'e8b71a38-6948-4cf5-b85f-188cb0b0c1a7';
-    const get = jest.spyOn(apiClient, 'get').mockResolvedValue({
-      data: [{
-        id: questionId,
-        position: 2,
-        prompt: 'Persisted question?',
-        options: ['One', 'Two', 'Three', 'Four', 'Five'],
-        correctAnswers: [4],
-        source: 'AI_DRAFT',
-        status: 'DRAFT',
-      }],
-    });
-
-    await expect(assignmentService.listAIDraftQuestions(assessmentId)).resolves.toEqual([{
-      id: questionId,
-      position: 2,
-      prompt: 'Persisted question?',
-      options: ['One', 'Two', 'Three', 'Four', 'Five'],
-      correctIndex: 4,
-      status: 'DRAFT',
-    }]);
-    expect(get).toHaveBeenCalledWith(`/assessments/${assessmentId}/review-questions`);
+    ).resolves.toMatchObject([{ answers: [{ selectedOption: 'B', correctOption: undefined }] }]);
   });
 
   test('loads lesson choices and calls the enrolment-assessment AI draft and approval endpoints', async () => {

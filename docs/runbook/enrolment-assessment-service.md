@@ -105,39 +105,27 @@ port `8084` directly or through the gateway on port `8080`.
 | GET | `/actuator/prometheus` | Public | Prometheus metrics |
 | GET | `/swagger-ui.html`, `/v3/api-docs` | Public | Interactive API docs and OpenAPI |
 | POST | `/api/v1/courses/{courseId}/enrolments` | Learner | Request enrolment; responds `202` with `PENDING` while course validation runs |
-| GET | `/api/v1/enrolments/me` | Learner | List the caller's enrolments |
-| GET | `/api/v1/courses/{courseId}/enrolments/me` | Learner | Read the caller's latest enrolment for a course |
 | GET | `/api/v1/enrolments/{id}` | Owning learner or admin | Read enrolment and saga outcome |
-| DELETE | `/api/v1/enrolments/{id}` | Owning learner | Withdraw from an enrolment |
+| GET | `/api/v1/courses/{courseId}/enrolments/me` | Learner | Read the caller's latest enrolment for a course |
 | POST | `/api/v1/courses/{courseId}/assessments` | Course-owning trainer or admin | Create a draft assessment |
-| GET | `/api/v1/courses/{courseId}/assessments` | Trainer, learner, or admin | List assessments; enrolled learners see published and archived assessments |
+| GET | `/api/v1/courses/{courseId}/assessments` | Trainer, learner, or admin | List assessments; learners see published ones only |
 | GET | `/api/v1/assessments/{id}` | Trainer, learner, or admin | Read an assessment; learners cannot see drafts |
-| GET | `/api/v1/assessments/{id}/questions` | Trainer, learner, or admin | Read questions without answer keys; learners see published or archived approved questions |
-| GET | `/api/v1/assessments/{id}/review-questions` | Course-owning trainer or admin | Read question keys, source, and approval status |
+| GET | `/api/v1/assessments/{id}/questions` | Trainer, learner, or admin | Read questions without answer keys; learners see published content only |
 | POST | `/api/v1/assessments/{id}/questions` | Course-owning trainer or admin | Add a question to a draft |
 | PATCH | `/api/v1/assessments/{assessmentId}/questions/{questionId}/approve` | Course-owning trainer or admin | Approve a question for publication |
 | PATCH | `/api/v1/assessments/{id}/publish` | Course-owning trainer or admin | Publish a draft with approved questions |
-| PATCH | `/api/v1/assessments/{id}/archive` | Course-owning trainer or admin | Archive a published assessment and retain learner attempts |
-| DELETE | `/api/v1/assessments/{id}` | Course-owning trainer or admin | Delete a draft and return its questions to the bank |
-| GET | `/api/v1/assessments/{id}/results` | Course-owning trainer or admin | Read all attempts for the assessment |
-| POST | `/api/v1/assessments/{id}/attempts` | Enrolled learner | Submit an attempt; requires confirmed or completed enrolment and remaining attempts |
-| GET | `/api/v1/assessments/{id}/attempts` | Enrolled learner | Read the caller's attempts, including after archive |
-| GET/POST | `/api/v1/courses/{courseId}/question-bank` | Course-owning trainer or admin | List or add course-bank questions |
-| POST | `/api/v1/courses/{courseId}/question-bank/batch` | Course-owning trainer or admin | Add a batch of course-bank questions |
-| DELETE | `/api/v1/question-bank/{questionId}` | Course-owning trainer or admin | Delete an unused bank question |
-| POST | `/api/v1/assessments/ai-drafts` | Course-owning trainer or admin | Generate unsaved suggestions for review and editing in the question-bank form |
+| POST | `/api/v1/assessments/{id}/attempts` | Learner | Submit an attempt; requires confirmed enrolment and remaining attempts |
+| GET | `/api/v1/assessments/{id}/attempts` | Learner | Read the caller's attempts for an assessment |
 | POST | `/api/v1/assessments/{id}/questions/ai-draft` | Course-owning trainer or admin | Draft 1–10 questions from a lesson in the same course; drafts require review and approval |
 
-The trainer UI uses the unsaved suggestion endpoint, then saves reviewed or edited questions through the normal
-question-bank endpoint. Assessment creation requires a title; omitted `passMark` and `attemptLimit` default to
-`75` and `1`. A new assessment is a `DRAFT` and may be created before it has questions, but publishing requires
-at least one approved question. Questions added through the normal assessment or question-bank endpoints are
-approved immediately. The legacy assessment AI-draft endpoint stores questions as `DRAFT`; all such questions
-must be approved before that assessment can be published.
+Assessment creation requires a title; omitted `passMark` and `attemptLimit` default to `75` and `1`. A new
+assessment is a `DRAFT` and may be created before it has questions, but publishing requires at least one approved
+question. Questions added through `POST /api/v1/assessments/{id}/questions` are approved immediately; AI-drafted
+questions start as `DRAFT` and must be approved with the question approval endpoint before publishing.
 
 For enrolment, poll `GET /api/v1/enrolments/{id}` (or the `/courses/{courseId}/enrolments/me` endpoint) after the `202`
 response until the status is `CONFIRMED` or `REJECTED`. `PENDING` is an expected intermediate status. A repeated request
-while an active enrolment exists returns `409`. A completed enrolment remains eligible to read and submit assessments.
+while an active enrolment exists returns `409`.
 
 ## Events
 
@@ -148,7 +136,7 @@ created by the `kafka-init` container when the stack starts.
 |---|---|---|
 | Consumes (`enrolment-saga`) | `lms.saga.enrolment.replies` | `CourseValidated` confirms an enrolment; `CourseRejected` rejects it |
 | Consumes (`enrolment-projections`) | `lms.course.events` | `CourseArchived` marks the course archived; unrelated valid event types are ignored |
-| Consumes (`enrolment-projections`) | `lms.content.events` | `CourseCompleted` completes only a confirmed enrolment requested before the event's `occurredAt`; `LessonCompleted` is recorded for deduplication; unrelated valid event types are ignored |
+| Consumes (`enrolment-projections`) | `lms.content.events` | `CourseCompleted` completes the enrolment; `LessonCompleted` is recorded for deduplication; unrelated valid event types are ignored |
 | Publishes | `lms.enrolment.events` | `EnrolmentRequested`, `EnrolmentConfirmed`, `EnrolmentRejected`, `EnrolmentCompleted`, and `EnrolmentWithdrawn` |
 | Publishes | `lms.saga.enrolment.commands` | `ValidateCourse` asks course-service to validate an enrolment request |
 | Publishes | `lms.assessment.events` | `AssessmentGraded` after an attempt is scored |

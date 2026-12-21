@@ -73,7 +73,6 @@ resilience4j:
     instances:
       quizModel:
         maxConcurrentCalls: 5
-        maxWaitDuration: 0ms
   retry:
     instances:
       quizLesson:

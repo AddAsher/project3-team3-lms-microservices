@@ -3,13 +3,13 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { getPublishedCourseById } from '../../services/courseCatalogue';
 import { enrollmentService } from '../../services/enrollmentService';
-import { getPublishedCourseByTitle, isBackendCourseUuid } from '../../services/courseIdResolver';
+import { getPublishedCourseByTitle } from '../../services/courseIdResolver';
 import { MOCK_COURSE } from '../../services/env';
 import type { Course } from '../../mocks/mockCourses';
 import type { Enrollment } from '../../types/enrollment';
 import './EnrollmentsPage.css';
 
-type EnrollmentCourse = Omit<Course, 'id'> & { id: number | string; routeId?: number | string };
+type EnrollmentCourse = Omit<Course, 'id'> & { id: number | string; routeId?: number };
 type EnrolledCourse = Enrollment & { course: EnrollmentCourse | null };
 
 export default function EnrollmentsPage() {
@@ -39,7 +39,7 @@ export default function EnrollmentsPage() {
         Promise.all(
           enrollments.map(async (enrollment) => {
             try {
-              const course = MOCK_COURSE && !isBackendCourseUuid(String(enrollment.courseId))
+              const course = MOCK_COURSE
                 ? (() => {
                     const published = getPublishedCourseById(Number(enrollment.courseId));
                     return published ? { ...published, routeId: published.id } : null;
@@ -49,7 +49,8 @@ export default function EnrollmentsPage() {
                       const demoCourse = getPublishedCourseByTitle(summary.title);
                       return {
                         id: summary.id,
-                        routeId: summary.id,
+                        routeId:
+                          demoCourse?.id ?? (/^\d+$/.test(summary.id) ? Number(summary.id) : undefined),
                         title: summary.title,
                         category: demoCourse?.category ?? 'Course',
                         trainer: demoCourse?.trainer ?? 'Not available',
@@ -89,8 +90,7 @@ export default function EnrollmentsPage() {
       const matchesSearch = course
         ? `${course.title} ${course.category} ${course.trainer}`.toLowerCase().includes(query)
         : 'unavailable course'.includes(query);
-      const filterStatus = status === 'CONFIRMED' ? 'ENROLLED' : status;
-      return matchesSearch && (statusFilter === 'ALL' || filterStatus === statusFilter);
+      return matchesSearch && (statusFilter === 'ALL' || status === statusFilter);
     });
   }, [courses, search, statusFilter]);
 
@@ -200,12 +200,12 @@ export default function EnrollmentsPage() {
                   </span>
                 </div>
                 {course && <p className="enrollment-summary">{course.summary}</p>}
-                {(course || ['ENROLLED', 'CONFIRMED'].includes(status)) && (
+                {(course || status === 'ENROLLED') && (
                   <div className="enrollment-card-actions">
-                    {course && status !== 'UNENROLLED' && (
+                    {course && course.routeId !== undefined && status !== 'UNENROLLED' && (
                       <Link
                         className="enrollment-action"
-                        to={`/courses/${course.routeId ?? course.id}/learn`}
+                        to={`/courses/${course.routeId}/learn`}
                         aria-label={`Access ${course.title}`}
                       >
                         Access course
@@ -221,8 +221,8 @@ export default function EnrollmentsPage() {
                         {updatingEnrollmentId === id ? 'Unenrolling…' : 'Unenroll'}
                       </button>
                     )}
-                    {course && status === 'UNENROLLED' && (
-                      <Link className="enrollment-action" to={`/courses/${course.routeId ?? course.id}`}>
+                    {course && course.routeId !== undefined && status === 'UNENROLLED' && (
+                      <Link className="enrollment-action" to={`/courses/${course.routeId}`}>
                         Enroll again
                       </Link>
                     )}

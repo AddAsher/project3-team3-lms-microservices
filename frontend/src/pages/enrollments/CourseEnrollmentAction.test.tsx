@@ -48,22 +48,6 @@ describe('CourseEnrollmentAction', () => {
     );
   });
 
-  test('uses the live enrolment course UUID for learning navigation', async () => {
-    const courseId = 'c8c0b21c-c7bc-4b67-8f5c-b93d432aef61';
-    jest.spyOn(enrollmentService, 'getCurrentEnrollment').mockResolvedValue({
-      ...activeEnrollment,
-      courseId,
-      status: 'CONFIRMED',
-    });
-
-    renderAction('00000000-0000-4000-8000-000000000008');
-
-    expect(await screen.findByRole('link', { name: 'Access course' })).toHaveAttribute(
-      'href',
-      `/courses/${courseId}/learn`,
-    );
-  });
-
   test('shows completed and unavailable statuses, and allows cancelling enrollment confirmation', async () => {
     const user = userEvent.setup();
     const list = jest

@@ -29,41 +29,6 @@ describe('EnrollmentsPage', () => {
     );
   });
 
-  test('resolves UUID-backed enrolments when the course catalogue is mocked and filters them as enrolled', async () => {
-    const user = userEvent.setup();
-    const courseId = 'c8c0b21c-c7bc-4b67-8f5c-b93d432aef61';
-    signInAs('LEARNER');
-    jest.spyOn(enrollmentService, 'listMyEnrollments').mockResolvedValue([
-      {
-        id: 'e8b71a38-6948-4cf5-b85f-188cb0b0c1a7',
-        learnerId: '00000000-0000-4000-8000-000000000008',
-        courseId,
-        status: 'CONFIRMED',
-        lastEnrolledAt: '2026-12-20T00:00:00.000Z',
-      },
-    ]);
-    jest.spyOn(enrollmentService, 'getCourseSummary').mockResolvedValue({
-      id: courseId,
-      title: 'New backend course',
-    });
-
-    render(
-      <AuthProvider>
-        <MemoryRouter>
-          <EnrollmentsPage />
-        </MemoryRouter>
-      </AuthProvider>,
-    );
-
-    expect(await screen.findByRole('heading', { name: 'New backend course' })).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText('Filter by status'), 'ENROLLED');
-    expect(screen.getByRole('link', { name: 'Access New backend course' })).toHaveAttribute(
-      'href',
-      `/courses/${courseId}/learn`,
-    );
-    expect(screen.getByRole('button', { name: 'Unenroll' })).toBeInTheDocument();
-  });
-
   test('links learners with no enrollments to the catalogue', async () => {
     signInAs('LEARNER');
     localStorage.setItem('lms-enrollments', '[]');

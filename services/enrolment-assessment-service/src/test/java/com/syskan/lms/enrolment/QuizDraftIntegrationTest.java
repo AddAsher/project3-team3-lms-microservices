@@ -25,9 +25,6 @@ import com.syskan.lms.enrolment.common.ServiceUnavailableException;
 import com.syskan.lms.enrolment.support.AbstractIntegrationTest;
 import java.util.List;
 import java.util.UUID;
-import java.time.Duration;
-import io.github.resilience4j.bulkhead.Bulkhead;
-import io.github.resilience4j.bulkhead.BulkheadConfig;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -79,10 +76,8 @@ class QuizDraftIntegrationTest extends AbstractIntegrationTest {
         when(model.call(any(Prompt.class))).thenReturn(new ChatResponse(List.of(new Generation(new AssistantMessage("""
                 [{"prompt":"What is Java?","options":["A language","A planet","A fruit","A river"],"correctIndex":0}]
                 """)))));
-        controller = new QuizDraftController(storage,
-                new com.syskan.lms.enrolment.application.CourseOwnershipClient(courseBuilder.build()),
-                contentBuilder.build(), breakers, provider, json,
-                Bulkhead.of("testQuizModel", BulkheadConfig.ofDefaults()), 3, Duration.ofMillis(200));
+        controller = new QuizDraftController(storage, courseBuilder.build(), contentBuilder.build(),
+                breakers, provider, json);
     }
 
     @Test
