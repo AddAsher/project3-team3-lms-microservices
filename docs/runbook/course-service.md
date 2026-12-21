@@ -49,7 +49,7 @@ The [OpenAPI contract](../../contracts/openapi/course-service.yaml) defines requ
 
 | Topic | Direction and message |
 |---|---|
-| `lms.course.events` | Publishes `CoursePublished` and `CourseArchived` through the transactional outbox |
+| `lms.course.events` | Publishes `CoursePublished` and `CourseArchived` (both with the course title, used in notifications) through the transactional outbox |
 | `lms.saga.enrolment.commands` | Consumes `ValidateCourse` |
 | `lms.saga.enrolment.replies` | Sends `CourseValidated` or `CourseRejected`, keyed by `enrolmentId` |
 | `lms.saga.enrolment.commands.DLT` | Records malformed validation commands |

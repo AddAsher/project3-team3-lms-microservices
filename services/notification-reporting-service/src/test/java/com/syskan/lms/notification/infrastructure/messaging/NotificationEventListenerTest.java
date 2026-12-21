@@ -56,6 +56,40 @@ class NotificationEventListenerTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void messagesNameTheCourseOnceItsTitleIsKnown() {
+        UUID trainer = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+        listener.onCourseEvent(event("CoursePublished", titled(trainer, "\"Java 100%\"")));
+        // An event without a title (from before the field existed) keeps the one already known.
+        listener.onCourseEvent(event("CoursePublished", course(trainer, "PUBLISHED")));
+
+        listener.onEvent(event("EnrolmentConfirmed", enrolment(user)));
+        listener.onEvent(event("EnrolmentConfirmed", enrolment(other)));
+        listener.onEvent(event("EnrolmentRejected", rejected("COURSE_NOT_PUBLISHED")));
+        listener.onEvent(event("EnrolmentRejected", rejected("VALIDATION_TIMEOUT")));
+        listener.onEvent(event("EnrolmentCompleted", enrolment(user)));
+        listener.onEvent(event("ReviewCreated", review(4)));
+        listener.onCourseEvent(event("CourseArchived", course(trainer, "ARCHIVED")));
+
+        assertThat(messages(user)).containsExactlyInAnyOrder(
+                "Your enrolment in Java 100% is confirmed. You can start learning now.",
+                "Your enrolment in Java 100% was not accepted because the course is not available.",
+                "Your enrolment in Java 100% could not be confirmed in time. Please try again.",
+                "You completed Java 100%. Well done! You can now review it.");
+        assertThat(messages(other)).containsExactlyInAnyOrder(
+                "Your enrolment in Java 100% is confirmed. You can start learning now.",
+                "Java 100%, which you are enrolled in, was archived.");
+        assertThat(messages(trainer)).containsExactly("A learner left a 4-star review on Java 100%.");
+    }
+
+    @Test
+    void anArchivedCourseIsNamedFromItsOwnEvent() {
+        listener.onEvent(event("EnrolmentConfirmed", enrolment(user)));
+        listener.onCourseEvent(event("CourseArchived", titled(UUID.randomUUID(), "\"Old Course\"")));
+        assertThat(messages(user)).contains("Old Course, which you are enrolled in, was archived.");
+    }
+
+    @Test
     void aRejectedEnrolmentSaysWhy() {
         listener.onEvent(event("EnrolmentRejected", rejected("COURSE_NOT_PUBLISHED")));
         assertThat(only(user).type()).isEqualTo("ENROLLMENT_REJECTED");
@@ -98,6 +132,7 @@ class NotificationEventListenerTest extends AbstractIntegrationTest {
         listener.onCourseEvent(event("CourseArchived", course(UUID.randomUUID(), "ARCHIVED")));
 
         assertThat(types(user)).containsExactlyInAnyOrder("ENROLLMENT", "COURSE_ARCHIVED");
+        assertThat(messages(user)).contains("A course you are enrolled in was archived.");
         assertThat(types(finished)).containsExactlyInAnyOrder("ENROLLMENT", "COURSE_COMPLETION");
         assertThat(types(withdrawn)).containsExactly("ENROLLMENT");
     }
@@ -195,6 +230,7 @@ class NotificationEventListenerTest extends AbstractIntegrationTest {
         for (String value : List.of(
                 event("EnrolmentConfirmed", "{" + learner + "}"),
                 event("EnrolmentRejected", "{" + learner + "}"),
+                event("CoursePublished", titled(user, "7")),
                 event("AssessmentGraded", "{" + learner + ",\"score\":\"8\"}"),
                 event("AssessmentGraded", "{" + learner + ",\"score\":8,\"maximumScore\":10}"),
                 event("UserRolesChanged", "{\"userId\":\"" + user + "\",\"oldRoles\":[]}"))) {
@@ -205,12 +241,13 @@ class NotificationEventListenerTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void theDemoSeedKnowsTheTrainerAndLearnersOfSeededCourses() {
-        var seed = new ResourceDatabasePopulator(new ClassPathResource("db/seed/dev/R__seed_course_recipients.sql"));
+    void theDemoSeedKnowsTheTrainerTitleAndLearnersOfSeededCourses() {
+        var seed = new ResourceDatabasePopulator(new ClassPathResource("db/seed/dev/R__seed_course_recipients.sql"),
+                new ClassPathResource("db/seed/dev/R__seed_course_titles.sql"));
         seed.execute(jdbc.getDataSource());
         seed.execute(jdbc.getDataSource());
 
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM course_trainer WHERE course_id::text LIKE "
+        assertThat(jdbc.queryForObject("SELECT count(title) FROM course_trainer WHERE course_id::text LIKE "
                 + "'00000000-0000-4000-8100-%'", Long.class)).isEqualTo(11L);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM course_learner WHERE course_id::text LIKE "
                 + "'00000000-0000-4000-8100-%'", Long.class)).isEqualTo(6L);
@@ -240,6 +277,11 @@ class NotificationEventListenerTest extends AbstractIntegrationTest {
 
     private String course(UUID trainer, String status) {
         return "{\"courseId\":\"%s\",\"trainerId\":\"%s\",\"status\":\"%s\"}".formatted(course, trainer, status);
+    }
+
+    private String titled(UUID trainer, String titleJson) {
+        return "{\"courseId\":\"%s\",\"trainerId\":\"%s\",\"status\":\"PUBLISHED\",\"title\":%s}"
+                .formatted(course, trainer, titleJson);
     }
 
     private String review(int rating) {

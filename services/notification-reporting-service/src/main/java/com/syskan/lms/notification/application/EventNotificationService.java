@@ -2,6 +2,7 @@ package com.syskan.lms.notification.application;
 
 import java.sql.Timestamp;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -12,7 +13,8 @@ import org.springframework.transaction.annotation.Transactional;
  * {@code processed_events} in the same transaction as its notifications, so a redelivered event does nothing
  * and a failed one is retried whole.
  *
- * <p>Messages don't name the course: the events carry only its id, and this service has no copy of titles.
+ * <p>Messages name the course when its title is known. It comes from the course events, so it is missing for
+ * a course published before they carried it, and for a graded assessment, whose event has no course id.
  */
 @Service
 public class EventNotificationService {
@@ -27,22 +29,25 @@ public class EventNotificationService {
         if (alreadyProcessed(event)) return;
         jdbc.update("INSERT INTO course_learner (course_id, learner_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
                 courseId, learnerId);
-        notify(event, learnerId, "ENROLLMENT", "Your enrolment is confirmed. You can start learning now.");
+        notify(event, learnerId, "ENROLLMENT",
+                "Your enrolment%s is confirmed. You can start learning now.".formatted(inCourse(courseId)));
     }
 
     @Transactional
-    public void enrolmentRejected(SourceEvent event, UUID learnerId, String reason) {
+    public void enrolmentRejected(SourceEvent event, UUID learnerId, UUID courseId, String reason) {
         if (alreadyProcessed(event)) return;
-        notify(event, learnerId, "ENROLLMENT_REJECTED", "VALIDATION_TIMEOUT".equals(reason)
-                ? "Your enrolment could not be confirmed in time. Please try again."
-                : "Your enrolment was not accepted because the course is not available.");
+        String message = "VALIDATION_TIMEOUT".equals(reason)
+                ? "Your enrolment%s could not be confirmed in time. Please try again."
+                : "Your enrolment%s was not accepted because the course is not available.";
+        notify(event, learnerId, "ENROLLMENT_REJECTED", message.formatted(inCourse(courseId)));
     }
 
     @Transactional
     public void enrolmentCompleted(SourceEvent event, UUID learnerId, UUID courseId) {
         if (alreadyProcessed(event)) return;
         removeLearner(courseId, learnerId);
-        notify(event, learnerId, "COURSE_COMPLETION", "You completed a course. Well done! You can now review it.");
+        notify(event, learnerId, "COURSE_COMPLETION", "You completed %s. Well done! You can now review it."
+                .formatted(title(courseId).orElse("a course")));
     }
 
     /** The learner withdrew themselves, so there is nothing to tell them. */
@@ -59,22 +64,30 @@ public class EventNotificationService {
                 .formatted(score, maximumScore, passed ? "passed" : "not passed"));
     }
 
+    /** @param title the course's name, or null if the event has none */
     @Transactional
-    public void coursePublished(SourceEvent event, UUID courseId, UUID trainerId) {
+    public void coursePublished(SourceEvent event, UUID courseId, UUID trainerId, String title) {
         if (alreadyProcessed(event)) return;
         jdbc.update("""
-                INSERT INTO course_trainer (course_id, trainer_id) VALUES (?, ?)
-                ON CONFLICT (course_id) DO UPDATE SET trainer_id = EXCLUDED.trainer_id
-                """, courseId, trainerId);
+                INSERT INTO course_trainer (course_id, trainer_id, title) VALUES (?, ?, ?)
+                ON CONFLICT (course_id) DO UPDATE SET trainer_id = EXCLUDED.trainer_id,
+                    title = COALESCE(EXCLUDED.title, course_trainer.title)
+                """, courseId, trainerId, title);
     }
 
-    /** Tells every learner still taking the course (FR-018). */
+    /**
+     * Tells every learner still taking the course (FR-018).
+     *
+     * @param title the course's name, or null if the event has none
+     */
     @Transactional
-    public void courseArchived(SourceEvent event, UUID courseId) {
+    public void courseArchived(SourceEvent event, UUID courseId, String title) {
         if (alreadyProcessed(event)) return;
+        String message = Optional.ofNullable(title).or(() -> title(courseId))
+                .map(name -> name + ", which you are enrolled in, was archived.")
+                .orElse("A course you are enrolled in was archived.");
         jdbc.queryForList("SELECT learner_id FROM course_learner WHERE course_id = ?", UUID.class, courseId)
-                .forEach(learner -> notify(event, learner, "COURSE_ARCHIVED",
-                        "A course you are enrolled in was archived."));
+                .forEach(learner -> notify(event, learner, "COURSE_ARCHIVED", message));
     }
 
     /**
@@ -91,8 +104,8 @@ public class EventNotificationService {
         if (trainer.isEmpty()) {
             throw new IllegalStateException("No trainer known yet for course " + courseId);
         }
-        notify(event, trainer.getFirst(), "REVIEW",
-                "A learner left a %d-star review on one of your courses.".formatted(rating));
+        notify(event, trainer.getFirst(), "REVIEW", "A learner left a %d-star review on %s."
+                .formatted(rating, title(courseId).orElse("one of your courses")));
     }
 
     @Transactional
@@ -114,6 +127,15 @@ public class EventNotificationService {
                 INSERT INTO processed_events (event_id, event_type) VALUES (?, ?)
                 ON CONFLICT (event_id) DO NOTHING
                 """, event.id(), event.type()) == 0;
+    }
+
+    private Optional<String> title(UUID courseId) {
+        return jdbc.queryForList("SELECT title FROM course_trainer WHERE course_id = ? AND title IS NOT NULL",
+                String.class, courseId).stream().findFirst();
+    }
+
+    private String inCourse(UUID courseId) {
+        return title(courseId).map(title -> " in " + title).orElse("");
     }
 
     private void removeLearner(UUID courseId, UUID learnerId) {

@@ -101,7 +101,7 @@ public class CatalogueService {
     private void recordEvent(Course course, String eventType) {
         outbox.append("Course", course.getId(), eventType, 1, course.getId().toString(),
                 Map.of("courseId", course.getId(), "trainerId", course.getTrainerId(),
-                        "status", course.getStatus().name()));
+                        "status", course.getStatus().name(), "title", course.getTitle()));
     }
 
     private Course ownedCourse(UUID id, UUID caller, boolean admin) {

@@ -103,13 +103,15 @@ notification per event and recipient, usually within a second or two.
 - Every event is applied once: its id goes into `processed_events` in the same transaction.
 - A failing event is retried 3 times, one second apart, then goes to `<topic>.DLT`; a malformed one goes
   there at once. A review of a course whose trainer is unknown also ends up there, so it is not lost.
-- Messages don't name the course: the events carry only its id.
+- Messages name the course, using the `title` in `CoursePublished` (kept in `course_trainer`). A course published
+  before that field existed is not named. Neither is the course of a graded assessment: `AssessmentGraded` has no
+  course id.
 
 Dev and stage also load demo data (`db/seed/dev/`, wired by
 `config-repo/notification-reporting-service-dev.yml` and `-stage.yml`): notifications
-(`R__seed_notifications.sql`; learner1@lms.test starts with three, two of them unread) and the trainers
-and learners of the demo courses (`R__seed_course_recipients.sql`; keep it the same as course-service's
-and enrolment-assessment-service's seeds). Prod never loads them.
+(`R__seed_notifications.sql`; learner1@lms.test starts with three, two of them unread) and the trainers,
+learners and titles of the demo courses (`R__seed_course_recipients.sql`, `R__seed_course_titles.sql`; keep
+them the same as course-service's and enrolment-assessment-service's seeds). Prod never loads them.
 
 ## Reporting
 
@@ -161,7 +163,7 @@ docker exec lms-kafka-1 /opt/kafka/bin/kafka-get-offsets.sh --bootstrap-server l
 | 403 on the Reports page | Reports are ADMIN only. Sign in as admin1@lms.test, not a learner. |
 | 404 marking a notification read | The id belongs to another user or does not exist. Refresh the list and use an id from it. |
 | Gateway answers 503 for notification URLs | This service is down or restarting. Check `make ps` and the logs; it restarts by itself after a crash. |
-| Service will not start, Flyway error in logs | A migration failed or was edited after being applied. Never edit an applied migration; add a new `V4__...` instead. For a clean demo database, reset the stack (below). |
+| Service will not start, Flyway error in logs | A migration failed or was edited after being applied. Never edit an applied migration; add a new `V5__...` instead. For a clean demo database, reset the stack (below). |
 | Summary shows "Unavailable" for courses/content | Expected today: those totals belong to M2/M3 and are `null` until they provide metrics. The other four numbers are real. |
 | No new notification after an action | Check that the action notifies you (see "Notification event flow"). Then check the consumer's lag and the dead-letter topics (see "Checks in Kafka"). |
 

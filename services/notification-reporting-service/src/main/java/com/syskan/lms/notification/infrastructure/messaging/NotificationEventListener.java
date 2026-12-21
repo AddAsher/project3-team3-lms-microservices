@@ -59,7 +59,7 @@ public class NotificationEventListener {
             }
             case "EnrolmentRejected" -> {
                 JsonNode payload = event.payloadV1();
-                notifications.enrolmentRejected(source(event), learner(payload),
+                notifications.enrolmentRejected(source(event), learner(payload), course(payload),
                         EventEnvelope.text(payload, "reason"));
             }
             case "EnrolmentCompleted" -> {
@@ -78,10 +78,13 @@ public class NotificationEventListener {
             case "CoursePublished" -> {
                 JsonNode payload = event.payloadV1();
                 notifications.coursePublished(source(event), course(payload),
-                        EventEnvelope.uuid(payload, "trainerId"));
+                        EventEnvelope.uuid(payload, "trainerId"),
+                        title(payload));
             }
-            case "CourseArchived" ->
-                notifications.courseArchived(source(event), course(event.payloadV1()));
+            case "CourseArchived" -> {
+                JsonNode payload = event.payloadV1();
+                notifications.courseArchived(source(event), course(payload), title(payload));
+            }
             case "ReviewCreated" -> {
                 JsonNode payload = event.payloadV1();
                 notifications.reviewCreated(source(event), course(payload), integer(payload, "rating"));
@@ -114,6 +117,11 @@ public class NotificationEventListener {
 
     private static UUID user(JsonNode payload) {
         return EventEnvelope.uuid(payload, "userId");
+    }
+
+    /** Optional in the course events: older ones don't have it. */
+    private static String title(JsonNode payload) {
+        return payload.hasNonNull("title") ? EventEnvelope.text(payload, "title") : null;
     }
 
     private static int integer(JsonNode payload, String field) {
