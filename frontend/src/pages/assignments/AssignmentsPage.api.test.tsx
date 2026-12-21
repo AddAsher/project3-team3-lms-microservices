@@ -53,6 +53,93 @@ describe('AssignmentsPage with live course loading', () => {
     expect(assignmentService.listAssessments).toHaveBeenCalledWith(managedCourse.id, managedCourse.title);
   });
 
+  test('reloads persisted AI questions and keeps publishing disabled until they are approved', async () => {
+    const courseId = 'c8c0b21c-c7bc-4b67-8f5c-b93d432aef61';
+    const assessmentId = 'd8f81a38-6948-4cf5-b85f-188cb0b0c1a6';
+    const questionId = 'e8b71a38-6948-4cf5-b85f-188cb0b0c1a7';
+    jest.spyOn(assignmentService, 'listManagedCourses').mockResolvedValue([
+      { id: courseId, title: 'Java Fundamentals', trainerId },
+    ]);
+    jest.spyOn(assignmentService, 'listQuestionBank').mockResolvedValue([]);
+    jest.spyOn(assignmentService, 'listAssessments').mockResolvedValue([
+      {
+        id: assessmentId,
+        courseId,
+        title: 'Persisted AI quiz',
+        description: null,
+        status: 'DRAFT',
+        attemptLimit: 1,
+      },
+    ]);
+    const review = jest.spyOn(assignmentService, 'listAIDraftQuestions').mockResolvedValue([
+      {
+        id: questionId,
+        position: 1,
+        prompt: 'Question restored after refresh?',
+        options: ['One', 'Two', 'Three', 'Four', 'Five'],
+        correctIndex: 4,
+        status: 'DRAFT',
+      },
+    ]);
+
+    render(<AssignmentsPage />);
+
+    expect(await screen.findByText('Review question 1: Question restored after refresh?'))
+      .toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Publish Persisted AI quiz' })).toBeDisabled();
+    expect(review).toHaveBeenCalledWith(assessmentId);
+  });
+
+  test('removes bank questions after linking them and refreshes the bank after draft deletion', async () => {
+    const courseId = 'c8c0b21c-c7bc-4b67-8f5c-b93d432aef61';
+    const questionId = 'e8b71a38-6948-4cf5-b85f-188cb0b0c1a7';
+    const assessmentId = 'd8f81a38-6948-4cf5-b85f-188cb0b0c1a6';
+    const bankQuestion = {
+      id: questionId,
+      courseId,
+      prompt: 'A question to consume',
+      optionA: 'One',
+      optionB: 'Two',
+      optionC: 'Three',
+      optionD: 'Four',
+      points: 1,
+    };
+    const draft = {
+      id: assessmentId,
+      courseId,
+      title: 'Linked draft',
+      description: null,
+      status: 'DRAFT' as const,
+      attemptLimit: 1,
+    };
+    jest.spyOn(assignmentService, 'listManagedCourses').mockResolvedValue([
+      { id: courseId, title: 'Java Fundamentals', trainerId },
+    ]);
+    jest.spyOn(assignmentService, 'listQuestionBank')
+      .mockResolvedValueOnce([bankQuestion])
+      .mockResolvedValueOnce([bankQuestion]);
+    jest.spyOn(assignmentService, 'listAssessments').mockResolvedValue([]);
+    jest.spyOn(assignmentService, 'listAIDraftQuestions').mockResolvedValue([]);
+    const create = jest.spyOn(assignmentService, 'createAssessment').mockResolvedValue(draft);
+    jest.spyOn(assignmentService, 'deleteDraft').mockResolvedValue();
+    const user = userEvent.setup();
+
+    render(<AssignmentsPage />);
+
+    await user.click(await screen.findByLabelText(/A question to consume/));
+    await user.type(screen.getByLabelText('Assessment title'), 'Linked draft');
+    await user.click(screen.getByRole('button', { name: 'Create draft' }));
+    expect(create).toHaveBeenCalledWith(courseId, {
+      title: 'Linked draft',
+      attemptLimit: 1,
+      questionIds: [questionId],
+    }, 'Java Fundamentals');
+    expect(screen.queryByLabelText(/A question to consume/)).not.toBeInTheDocument();
+
+    await user.click(await screen.findByRole('button', { name: 'Delete Linked draft' }));
+    expect(await screen.findByLabelText(/A question to consume/)).toBeInTheDocument();
+  });
+
   test('shows an error when trainer-managed courses cannot be loaded', async () => {
     jest.spyOn(assignmentService, 'listManagedCourses').mockRejectedValue(new Error('offline'));
 
@@ -122,6 +209,82 @@ describe('AssignmentsPage with live course loading', () => {
     expect(await screen.findByRole('heading', { name: 'First assessment' })).toBeInTheDocument();
   });
 
+  test('keeps completed enrolments and submits all selected multi-choice options', async () => {
+    const courseId = 'c8c0b21c-c7bc-4b67-8f5c-b93d432aef61';
+    const assessmentId = 'd8f81a38-6948-4cf5-b85f-188cb0b0c1a6';
+    const questionId = 'e8b71a38-6948-4cf5-b85f-188cb0b0c1a7';
+    signIn('LEARNER', learnerId);
+    jest.spyOn(enrollmentService, 'listMyEnrollments').mockResolvedValue([
+      {
+        id: 'f8a71a38-6948-4cf5-b85f-188cb0b0c1a8',
+        learnerId,
+        courseId,
+        status: 'COMPLETED',
+        lastEnrolledAt: '2026-12-20T00:00:00.000Z',
+      },
+    ]);
+    jest.spyOn(enrollmentService, 'getCourseSummary').mockResolvedValue({
+      id: courseId,
+      title: 'Completed course',
+    });
+    jest.spyOn(assignmentService, 'listAssessments').mockResolvedValue([
+      {
+        id: assessmentId,
+        courseId,
+        title: 'Multi-choice quiz',
+        description: null,
+        status: 'PUBLISHED',
+        attemptLimit: 1,
+      },
+    ]);
+    jest.spyOn(assignmentService, 'listMyAttempts').mockResolvedValue([]);
+    jest.spyOn(assignmentService, 'getAssessment').mockResolvedValue({
+      id: assessmentId,
+      courseId,
+      title: 'Multi-choice quiz',
+      description: null,
+      status: 'PUBLISHED',
+      attemptLimit: 1,
+      questions: [{
+        id: questionId,
+        courseId,
+        prompt: 'Select all correct answers',
+        optionA: 'One',
+        optionB: 'Two',
+        optionC: 'Three',
+        optionD: 'Four',
+        options: ['One', 'Two', 'Three', 'Four', 'Five'],
+        type: 'MULTI_CHOICE',
+        points: 2,
+      }],
+    });
+    const submit = jest.spyOn(assignmentService, 'submitAttempt').mockResolvedValue({
+      id: 'a8b71a38-6948-4cf5-b85f-188cb0b0c1a9',
+      assessmentId,
+      attemptNumber: 1,
+      scorePoints: 2,
+      maximumPoints: 2,
+      scorePercent: 100,
+      submittedAt: '2026-12-20T00:00:00.000Z',
+      answers: [],
+    });
+    const user = userEvent.setup();
+
+    render(<AssignmentsPage />);
+
+    expect(await screen.findByRole('tab', { name: 'Completed course' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Start assessment' }));
+    await user.click(await screen.findByRole('checkbox', { name: 'A. One' }));
+    await user.click(screen.getByRole('checkbox', { name: 'E. Five' }));
+    await user.click(screen.getByRole('button', { name: 'Submit assessment' }));
+
+    expect(submit).toHaveBeenCalledWith(
+      assessmentId,
+      [{ questionId, selectedOptions: [0, 4] }],
+      learnerId,
+    );
+  });
+
   test('does not expose an answer key when an attempt omits it', async () => {
     const courseId = 'c8c0b21c-c7bc-4b67-8f5c-b93d432aef61';
     const assessmentId = 'd8f81a38-6948-4cf5-b85f-188cb0b0c1a6';
@@ -159,7 +322,7 @@ describe('AssignmentsPage with live course loading', () => {
         maximumPoints: 1,
         scorePercent: 0,
         submittedAt: '2026-12-20T00:00:00.000Z',
-        answers: [{ questionId, selectedOption: 'B', correct: false, pointsAwarded: 0 }],
+        answers: [{ questionId, selectedOptions: [1], correct: false, pointsAwarded: 0 }],
       },
     ]);
     jest.spyOn(assignmentService, 'getAssessment').mockResolvedValue({

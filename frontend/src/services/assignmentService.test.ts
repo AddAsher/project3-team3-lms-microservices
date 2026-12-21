@@ -18,7 +18,7 @@ describe('assignmentService mock', () => {
     expect(paper.questions[0].correctOption).toBeUndefined();
     const result = await assignmentService.submitAttempt(
       paper.id,
-      [{ questionId: paper.questions[0].id, selectedOption: 'A' }],
+      [{ questionId: paper.questions[0].id, selectedOptions: [0] }],
       '00000000-0000-4000-8000-000000000008',
     );
     expect(result).toMatchObject({
@@ -28,15 +28,15 @@ describe('assignmentService mock', () => {
       scorePercent: 100,
     });
     expect(result.answers[0]).toMatchObject({
-      selectedOption: 'A',
-      correctOption: 'A',
+      selectedOptions: [0],
+      correctAnswers: [0],
       correct: true,
     });
 
     await expect(
       assignmentService.submitAttempt(
         paper.id,
-        [{ questionId: paper.questions[0].id, selectedOption: 'B' }],
+        [{ questionId: paper.questions[0].id, selectedOptions: [1] }],
         '00000000-0000-4000-8000-000000000008',
       ),
     ).rejects.toThrow('attempt limit');
@@ -78,12 +78,12 @@ describe('assignmentService mock', () => {
     const paper = await assignmentService.getAssessment(published.id);
     const first = await assignmentService.submitAttempt(
       paper.id,
-      paper.questions.map((question) => ({ questionId: question.id, selectedOption: 'A' })),
+      paper.questions.map((question) => ({ questionId: question.id, selectedOptions: [0] })),
       '00000000-0000-4000-8000-000000000042',
     );
     const second = await assignmentService.submitAttempt(
       paper.id,
-      paper.questions.map((question) => ({ questionId: question.id, selectedOption: 'B' })),
+      paper.questions.map((question) => ({ questionId: question.id, selectedOptions: [1] })),
       '00000000-0000-4000-8000-000000000042',
     );
 
@@ -95,7 +95,7 @@ describe('assignmentService mock', () => {
     await expect(
       assignmentService.submitAttempt(
         paper.id,
-        paper.questions.map((question) => ({ questionId: question.id, selectedOption: 'A' })),
+        paper.questions.map((question) => ({ questionId: question.id, selectedOptions: [0] })),
         '00000000-0000-4000-8000-000000000042',
       ),
     ).rejects.toThrow('attempt limit');
@@ -224,8 +224,8 @@ describe('assignmentService mock', () => {
       assignmentService.submitAttempt(
         published.id,
         [
-          { questionId: 101, selectedOption: 'A' },
-          { questionId: 101, selectedOption: 'B' },
+          { questionId: 101, selectedOptions: [0] },
+          { questionId: 101, selectedOptions: [1] },
         ],
         '00000000-0000-4000-8000-000000000008',
       ),
@@ -233,7 +233,7 @@ describe('assignmentService mock', () => {
     await expect(
       assignmentService.submitAttempt(
         published.id,
-        [{ questionId: 999, selectedOption: 'A' }],
+        [{ questionId: 999, selectedOptions: [0] }],
         '00000000-0000-4000-8000-000000000008',
       ),
     ).rejects.toThrow('An answer refers to a question outside this assessment.');
@@ -248,7 +248,7 @@ describe('assignmentService mock', () => {
 
     const result = await assignmentService.submitAttempt(
       201,
-      [{ questionId: 101, selectedOption: 'A' }],
+      [{ questionId: 101, selectedOptions: [0] }],
       '00000000-0000-4000-8000-000000000008',
     );
     expect(result).toMatchObject({
@@ -257,8 +257,8 @@ describe('assignmentService mock', () => {
       scorePercent: 0,
       answers: [
         {
-          selectedOption: 'A',
-          correctOption: 'A',
+          selectedOptions: [0],
+          correctAnswers: [],
           correct: false,
           pointsAwarded: 0,
         },

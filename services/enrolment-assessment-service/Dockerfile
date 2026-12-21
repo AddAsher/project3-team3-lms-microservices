@@ -8,12 +8,7 @@ WORKDIR /build
 # mount, shared by every image built on the same machine (the 8 images of the stack download each
 # dependency once); "locked" stops two parallel builds writing to it at once.
 COPY pom.xml .
-RUN --mount=type=cache,target=/root/.m2,sharing=locked \
-    for attempt in 1 2 3; do \
-        mvn -B -q dependency:go-offline && exit 0; \
-        if [ "$attempt" -lt 3 ]; then sleep "$((attempt * 10))"; fi; \
-    done; \
-    exit 1
+RUN --mount=type=cache,target=/root/.m2,sharing=locked mvn -B -q dependency:go-offline
 
 # Tests run in CI and in "mvnw verify", not in the image build.
 COPY src ./src

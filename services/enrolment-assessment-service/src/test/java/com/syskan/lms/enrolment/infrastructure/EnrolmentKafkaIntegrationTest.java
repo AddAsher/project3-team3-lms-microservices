@@ -46,7 +46,7 @@ class EnrolmentKafkaIntegrationTest extends AbstractIntegrationTest {
     private static final String COMMAND_TOPIC = "lms.saga.enrolment.commands";
     private static final Duration WAIT = Duration.ofSeconds(30);
     private static final KafkaContainer KAFKA =
-            new KafkaContainer(DockerImageName.parse("apache/kafka:3.8.0"));
+            new KafkaContainer(DockerImageName.parse("apache/kafka:4.4.0"));
 
     static {
         KAFKA.start();

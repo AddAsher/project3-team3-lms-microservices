@@ -84,6 +84,7 @@ export interface paths {
             };
             cookie?: never;
         };
+        /** @description Learners with confirmed or completed enrolments can list published and archived assessments. */
         get: operations["listAssessments"];
         put?: never;
         post: operations["createAssessment"];
@@ -174,6 +175,7 @@ export interface paths {
             };
             cookie?: never;
         };
+        /** @description Learners with confirmed or completed enrolments can read approved questions for published or archived assessments; answer keys are omitted. */
         get: operations["listAssessmentQuestions"];
         put?: never;
         post: operations["addAssessmentQuestion"];
@@ -200,6 +202,25 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["approveAssessmentQuestion"];
+        trace?: never;
+    };
+    "/api/v1/assessments/{id}/review-questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** @description Owner-authorized question list with answer keys, source, and approval status for trainer review. */
+        get: operations["listAssessmentReviewQuestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/assessments/{id}/publish": {
@@ -285,23 +306,6 @@ export interface paths {
         put?: never;
         /** @description Draft questions from a lesson in the same course. Requires an administrator or the trainer who owns the course. */
         post: operations["draftAssessmentQuestions"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/assessments/ai-drafts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description Generate unsaved question-bank suggestions from a lesson. Requires an administrator or the trainer who owns the course. */
-        post: operations["draftQuestionBankSuggestions"];
         delete?: never;
         options?: never;
         head?: never;
@@ -427,11 +431,6 @@ export interface components {
             source: "AI_DRAFT";
             /** @constant */
             status: "DRAFT";
-        };
-        DraftQuestionSuggestion: {
-            prompt: string;
-            options: string[];
-            correctIndex: number;
         };
     };
     responses: never;
@@ -1127,6 +1126,49 @@ export interface operations {
             };
         };
     };
+    listAssessmentReviewQuestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Questions for review */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Question"][];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Course owner or administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Assessment not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     publishAssessment: {
         parameters: {
             query?: never;
@@ -1247,6 +1289,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Active or completed enrolment required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     submitAssessmentAttempt: {
@@ -1287,7 +1336,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Confirmed learner enrolment required */
+            /** @description Confirmed or completed learner enrolment required */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1404,71 +1453,6 @@ export interface operations {
             };
             /** @description Assessment is no longer eligible for drafting */
             409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description A downstream dependency failed or returned unusable output */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    draftQuestionBankSuggestions: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** Format: uuid */
-                    courseId: string;
-                    /** Format: uuid */
-                    lessonId: string;
-                    count: number;
-                };
-            };
-        };
-        responses: {
-            /** @description Unsaved question suggestions for trainer review */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DraftQuestionSuggestion"][];
-                };
-            };
-            /** @description Invalid request or lesson text */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Authentication required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Administrator or course-owning trainer required */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Course or lesson was not found */
-            404: {
                 headers: {
                     [name: string]: unknown;
                 };

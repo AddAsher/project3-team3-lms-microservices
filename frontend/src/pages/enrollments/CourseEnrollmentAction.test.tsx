@@ -48,6 +48,22 @@ describe('CourseEnrollmentAction', () => {
     );
   });
 
+  test('uses the live enrolment course UUID for learning navigation', async () => {
+    const courseId = 'c8c0b21c-c7bc-4b67-8f5c-b93d432aef61';
+    jest.spyOn(enrollmentService, 'getCurrentEnrollment').mockResolvedValue({
+      ...activeEnrollment,
+      courseId,
+      status: 'CONFIRMED',
+    });
+
+    renderAction('00000000-0000-4000-8000-000000000008');
+
+    expect(await screen.findByRole('link', { name: 'Access course' })).toHaveAttribute(
+      'href',
+      `/courses/${courseId}/learn`,
+    );
+  });
+
   test('shows completed and unavailable statuses, and allows cancelling enrollment confirmation', async () => {
     const user = userEvent.setup();
     const list = jest
@@ -88,7 +104,7 @@ describe('CourseEnrollmentAction', () => {
 
     const failedLoad = renderAction('00000000-0000-4000-8000-000000000008');
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Enrollment status could not be loaded. offline',
+      'Enrollment status could not be loaded. Please reload and try again.',
     );
     failedLoad.unmount();
 
@@ -112,28 +128,6 @@ describe('CourseEnrollmentAction', () => {
       'You are enrolled in React Development.',
     );
     expect(enroll).toHaveBeenCalledTimes(3);
-  });
-
-  test('explains when a locally-created course has no backend course to enrol in', async () => {
-    const courseId = 'c8c0b21c-c7bc-4b67-8f5c-b93d432aef61';
-    jest.spyOn(enrollmentService, 'getCurrentEnrollment').mockRejectedValue(
-      new Error('The course Java Fundamentals was not found in the backend.'),
-    );
-
-    render(
-      <MemoryRouter>
-        <CourseEnrollmentAction
-          courseId={courseId}
-          courseTitle="Java Fundamentals"
-          learnerId="00000000-0000-4000-8000-000000000008"
-        />
-      </MemoryRouter>,
-    );
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Enrollment status could not be loaded. The course Java Fundamentals was not found in the backend.',
-    );
-    expect(screen.queryByRole('button', { name: 'Enroll in course' })).not.toBeInTheDocument();
   });
 
   test('disables confirmation buttons while an enrollment request is pending', async () => {

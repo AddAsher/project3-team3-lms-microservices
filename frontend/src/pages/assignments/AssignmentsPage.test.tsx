@@ -164,7 +164,7 @@ describe('AssignmentsPage', () => {
     expect(screen.getByRole('heading', { name: 'Java terms' })).toBeInTheDocument();
     expect(screen.getByText('Status: DRAFT; attempts allowed: 2')).toBeInTheDocument();
 
-    await user.click(screen.getByLabelText(/What is a class/));
+    await user.click(screen.getByLabelText(/What is a method/));
     await user.type(screen.getByLabelText('Assessment title'), 'Second draft');
     await user.click(screen.getByRole('button', { name: 'Create draft' }));
     expect(await screen.findByRole('heading', { name: 'Second draft' })).toBeInTheDocument();
@@ -178,52 +178,32 @@ describe('AssignmentsPage', () => {
     expect(screen.getByText('No draft assessments.')).toBeInTheDocument();
   }, 15000);
 
-  test('trainers review editable AI questions, save them to the bank, then create an assessment', async () => {
+  test('trainers can create an AI draft, review its answers, and approve generated questions', async () => {
     const user = userEvent.setup();
     const generated = {
+      id: 'b6f2502b-3ca4-46ef-a4f5-c4ee4aebf581',
+      position: 1,
       prompt: 'What is a variable?',
-      optionA: 'A named value',
-      optionB: 'A loop',
-      optionC: 'A method',
-      optionD: 'A package',
-      correctOption: 'C' as const,
-      points: 1,
-    };
-    const savedQuestions = [
-      { id: 901, courseId: 1, ...generated, prompt: 'Reviewed variable question' },
-      {
-        id: 902,
-        courseId: 1,
-        prompt: 'Trainer-added question',
-        optionA: 'One',
-        optionB: 'Two',
-        optionC: 'Three',
-        optionD: 'Four',
-        correctOption: 'A' as const,
-        points: 1,
-      },
-    ];
-    const createdAssessment = {
-      id: 501,
-      courseId: 1,
-      title: 'Variables AI quiz',
-      description: null,
+      options: ['A named value', 'A loop', 'A method', 'A package'],
+      correctIndex: 0,
       status: 'DRAFT' as const,
-      attemptLimit: 1,
+    };
+    const anotherGenerated = {
+      ...generated,
+      id: 'c6f2502b-3ca4-46ef-a4f5-c4ee4aebf582',
+      position: 2,
+      prompt: 'What is a class?',
     };
     jest.spyOn(assignmentService, 'isAIDraftingAvailable').mockReturnValue(true);
     jest
-      .spyOn(assignmentService, 'listAIDraftLessons')
-      .mockResolvedValue([{ id: '101', title: 'Java basics' }]);
-    const draftQuestions = jest
-      .spyOn(assignmentService, 'draftQuestionBankQuestions')
-      .mockResolvedValue([generated, { ...generated, prompt: 'What is a class?' }]);
-    const saveQuestions = jest
-      .spyOn(assignmentService, 'createQuestions')
-      .mockResolvedValue(savedQuestions);
-    const createAssessment = jest
-      .spyOn(assignmentService, 'createAssessment')
-      .mockResolvedValue(createdAssessment);
+      .spyOn(assignmentService, 'draftAssessmentQuestions')
+      .mockResolvedValue([generated, anotherGenerated]);
+    jest.spyOn(assignmentService, 'approveAIDraftQuestion').mockImplementation(
+      async (_assessmentId, questionId) => ({
+        ...(questionId === generated.id ? generated : anotherGenerated),
+        status: 'APPROVED',
+      }),
+    );
     signInAs('TRAINER');
     render(
       <AuthProvider>
@@ -231,55 +211,35 @@ describe('AssignmentsPage', () => {
       </AuthProvider>,
     );
 
-    await screen.findByRole('option', { name: 'Java basics' });
-    await user.selectOptions(screen.getByLabelText('Lesson for AI draft'), '101');
+    await user.type(await screen.findByLabelText('Assessment title'), 'Variables AI quiz');
+    await user.selectOptions(await screen.findByLabelText('Lesson for AI draft'), '101');
     await user.click(screen.getByRole('button', { name: 'Create AI Draft' }));
 
-    expect(await screen.findByText(/Review or edit them, then save them to the question bank/))
-      .toBeInTheDocument();
-    expect(screen.getAllByLabelText('Question text')).toHaveLength(2);
-    expect(screen.getAllByLabelText('Question text')[0]).toHaveValue('What is a variable?');
-    expect(screen.getAllByLabelText('Option C for question 1')[0]).toHaveValue('A method');
-    expect(screen.getAllByLabelText('Correct option')[0]).toHaveValue('C');
-    expect(draftQuestions).toHaveBeenCalledWith(1, '101', 5, 'Java Fundamentals');
+    expect(
+      await screen.findByText(/Review and approve them before publishing/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Variables AI quiz' })).toBeInTheDocument();
+    expect(screen.getAllByText('A. A named value (correct answer)')).toHaveLength(2);
+    const publish = screen.getByRole('button', { name: 'Publish Variables AI quiz' });
+    expect(publish).toBeDisabled();
 
-    await user.clear(screen.getAllByLabelText('Question text')[0]);
-    await user.type(screen.getAllByLabelText('Question text')[0], 'Reviewed variable question');
-    await user.click(screen.getAllByRole('button', { name: 'Remove question' })[1]);
-    expect(screen.getAllByLabelText('Question text')).toHaveLength(1);
+    await user.click(screen.getAllByRole('button', { name: 'Approve question' })[0]);
+    expect(await screen.findByText('Status: APPROVED')).toBeInTheDocument();
+    expect(screen.getByText('Status: DRAFT')).toBeInTheDocument();
+    expect(publish).toBeDisabled();
 
-    await user.click(screen.getByRole('button', { name: 'Add another question' }));
-    await user.type(screen.getAllByLabelText('Question text')[1], 'Trainer-added question');
-    await user.type(screen.getByLabelText('Option A for question 2'), 'One');
-    await user.type(screen.getByLabelText('Option B for question 2'), 'Two');
-    await user.type(screen.getByLabelText('Option C for question 2'), 'Three');
-    await user.type(screen.getByLabelText('Option D for question 2'), 'Four');
-    await user.click(screen.getByRole('button', { name: 'Save questions' }));
-
-    expect(saveQuestions).toHaveBeenCalledWith(1, [
-      { ...generated, prompt: 'Reviewed variable question' },
-      {
-        prompt: 'Trainer-added question',
-        optionA: 'One',
-        optionB: 'Two',
-        optionC: 'Three',
-        optionD: 'Four',
-        correctOption: 'A',
-        points: 1,
-      },
-    ]);
-
-    await user.click(screen.getByLabelText(/Reviewed variable question/));
-    await user.click(screen.getByLabelText(/Trainer-added question/));
-    await user.type(screen.getByLabelText('Assessment title'), 'Variables AI quiz');
-    await user.click(screen.getByRole('button', { name: 'Create draft' }));
-
-    expect(await screen.findByRole('heading', { name: 'Variables AI quiz' })).toBeInTheDocument();
-    expect(createAssessment).toHaveBeenCalledWith(1, {
-      title: 'Variables AI quiz',
-      attemptLimit: 1,
-      questionIds: [901, 902],
-    }, 'Java Fundamentals');
+    await user.click(screen.getByRole('button', { name: 'Approve question' }));
+    expect(await screen.findAllByText('Status: APPROVED')).toHaveLength(2);
+    expect(publish).toBeEnabled();
+    expect(assignmentService.draftAssessmentQuestions).toHaveBeenCalledWith(
+      expect.any(Number),
+      '101',
+      5,
+    );
+    expect(assignmentService.approveAIDraftQuestion).toHaveBeenCalledWith(
+      expect.any(Number),
+      generated.id,
+    );
   });
 
   test('AI drafting is clearly unavailable when the enrolment backend is mocked', async () => {
@@ -305,17 +265,17 @@ describe('AssignmentsPage', () => {
     const assessment = await assignmentService.publishAssessment(draft.id);
     await assignmentService.submitAttempt(
       assessment.id,
-      [{ questionId: 101, selectedOption: 'B' }],
+      [{ questionId: 101, selectedOptions: [1] }],
       '00000000-0000-4000-8000-000000000008',
     );
     await assignmentService.submitAttempt(
       assessment.id,
-      [{ questionId: 101, selectedOption: 'A' }],
+      [{ questionId: 101, selectedOptions: [0] }],
       '00000000-0000-4000-8000-000000000008',
     );
     await assignmentService.submitAttempt(
       assessment.id,
-      [{ questionId: 101, selectedOption: 'B' }],
+      [{ questionId: 101, selectedOptions: [1] }],
       '00000000-0000-4000-8000-000000000008',
     );
 
@@ -487,7 +447,7 @@ describe('AssignmentsPage', () => {
     const published = await assignmentService.publishAssessment(draft.id);
     await assignmentService.submitAttempt(
       published.id,
-      [{ questionId: 101, selectedOption: 'A' }],
+      [{ questionId: 101, selectedOptions: [0] }],
       '00000000-0000-4000-8000-000000000008',
     );
 
@@ -514,7 +474,7 @@ describe('AssignmentsPage', () => {
     const assessment = await assignmentService.publishAssessment(draft.id);
     await assignmentService.submitAttempt(
       assessment.id,
-      [{ questionId: 101, selectedOption: 'A' }],
+      [{ questionId: 101, selectedOptions: [0] }],
       '00000000-0000-4000-8000-000000000008',
     );
     const saved = JSON.parse(localStorage.getItem('lms-assignment-data') ?? '{}');
@@ -641,7 +601,7 @@ describe('AssignmentsPage', () => {
     expect(deleteQuestion).toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: `Publish ${draft.title}` }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Assessment could not be published: offline',
+      'Assessment could not be published.',
     );
     expect(publish).toHaveBeenCalled();
     const assessmentCard = screen.getByRole('heading', { name: draft.title }).closest('article');
@@ -760,9 +720,7 @@ describe('AssignmentsPage', () => {
     expect(deleteDraft).toHaveBeenCalled();
 
     await user.click(screen.getByRole('button', { name: 'Archive Java basics quiz' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Assessment could not be archived: offline',
-    );
+    expect(await screen.findByRole('alert')).toHaveTextContent('Assessment could not be archived.');
 
     await user.selectOptions(screen.getByLabelText('Course'), '2');
     expect(await screen.findByRole('alert')).toHaveTextContent(

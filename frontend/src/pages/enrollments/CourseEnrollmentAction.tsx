@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { toApiError } from '../../api/errors';
 import { enrollmentService } from '../../services/enrollmentService';
 import type { Enrollment } from '../../types/enrollment';
 import { MOCK_ENROLMENT } from '../../services/env';
 import './CourseEnrollmentAction.css';
 
 type CourseEnrollmentActionProps = {
-  courseId: number | string;
+  courseId: number;
   courseTitle: string;
   learnerId?: string;
   onEnrollmentChange?: () => void;
@@ -60,11 +59,9 @@ export default function CourseEnrollmentAction({
             }
           }
         },
-        (cause) => {
-          if (active) {
-            const detail = cause instanceof Error ? cause.message : toApiError(cause).message;
-            setError(`Enrollment status could not be loaded. ${detail}`);
-          }
+        () => {
+          if (active)
+            setError('Enrollment status could not be loaded. Please reload and try again.');
         },
       )
       .finally(() => {
@@ -145,7 +142,10 @@ export default function CourseEnrollmentAction({
         <div className="details-enrollment">
           <p>You are enrolled in this course.</p>
           <div className="details-enrollment-actions">
-            <Link className="course-enrollment-button" to={`/courses/${courseId}/learn`}>
+            <Link
+              className="course-enrollment-button"
+              to={`/courses/${enrollment.courseId}/learn`}
+            >
               Access course
             </Link>
             <button

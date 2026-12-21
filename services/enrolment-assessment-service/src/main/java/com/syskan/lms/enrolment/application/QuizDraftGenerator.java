@@ -2,7 +2,6 @@ package com.syskan.lms.enrolment.application;
 
 import com.syskan.lms.enrolment.common.BadRequestException;
 import io.github.resilience4j.bulkhead.Bulkhead;
-import io.github.resilience4j.bulkhead.BulkheadConfig;
 import java.util.HashSet;
 import java.util.List;
 import java.util.function.Function;
@@ -24,13 +23,6 @@ public class QuizDraftGenerator {
     private final ObjectReader draftsReader;
     private final Bulkhead bulkhead;
     private final Function<Prompt, ChatResponse> modelCall;
-
-    public QuizDraftGenerator(ChatModel model, JsonMapper json) {
-        this(model, json, Bulkhead.of("quizModel", BulkheadConfig.custom()
-                .maxConcurrentCalls(5)
-                .maxWaitDuration(java.time.Duration.ZERO)
-                .build()), model::call);
-    }
 
     public QuizDraftGenerator(ChatModel model, JsonMapper json, Bulkhead bulkhead) {
         this(model, json, bulkhead, model::call);

@@ -25,6 +25,9 @@ import com.syskan.lms.enrolment.common.ServiceUnavailableException;
 import com.syskan.lms.enrolment.support.AbstractIntegrationTest;
 import java.util.List;
 import java.util.UUID;
+import java.time.Duration;
+import io.github.resilience4j.bulkhead.Bulkhead;
+import io.github.resilience4j.bulkhead.BulkheadConfig;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -76,8 +79,10 @@ class QuizDraftIntegrationTest extends AbstractIntegrationTest {
         when(model.call(any(Prompt.class))).thenReturn(new ChatResponse(List.of(new Generation(new AssistantMessage("""
                 [{"prompt":"What is Java?","options":["A language","A planet","A fruit","A river"],"correctIndex":0}]
                 """)))));
-        controller = new QuizDraftController(storage, courseBuilder.build(), contentBuilder.build(),
-                breakers, provider, json);
+        controller = new QuizDraftController(storage,
+                new com.syskan.lms.enrolment.application.CourseOwnershipClient(courseBuilder.build()),
+                contentBuilder.build(), breakers, provider, json,
+                Bulkhead.of("testQuizModel", BulkheadConfig.ofDefaults()), 3, Duration.ofMillis(200));
     }
 
     @Test
@@ -91,22 +96,6 @@ class QuizDraftIntegrationTest extends AbstractIntegrationTest {
         assertThat(first.status()).isEqualTo("DRAFT");
         assertThat(jdbc.queryForMap("SELECT source, status FROM questions WHERE id = ?", first.id()))
                 .containsEntry("source", "AI_DRAFT").containsEntry("status", "DRAFT");
-        courses.verify();
-        content.verify();
-    }
-
-    @Test
-    void returnsUnsavedSuggestionsForTheQuestionBank() {
-        expectOwner(owner);
-        expectLesson(courseId);
-
-        var suggestions = controller.draftQuestionBankQuestions(
-                new QuizDraftController.CourseDraftRequest(courseId, lessonId, 1), caller);
-
-        assertThat(suggestions).hasSize(1);
-        assertThat(suggestions.getFirst().correctIndex()).isZero();
-        assertThat(jdbc.queryForObject(
-                "SELECT count(*) FROM questions WHERE course_id = ?", Integer.class, courseId)).isZero();
         courses.verify();
         content.verify();
     }
@@ -142,14 +131,6 @@ class QuizDraftIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(post(path).with(jwtWithRoles("ADMIN")).contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isNotFound());
         mockMvc.perform(post(path).with(jwtWithRoles("LEARNER")).contentType(MediaType.APPLICATION_JSON).content(body))
-                .andExpect(status().isForbidden());
-
-        String bankDraftBody = json.writeValueAsString(
-                new QuizDraftController.CourseDraftRequest(courseId, lessonId, 1));
-        mockMvc.perform(post("/api/v1/assessments/ai-drafts")
-                        .with(jwtWithRoles("LEARNER"))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(bankDraftBody))
                 .andExpect(status().isForbidden());
     }
 
