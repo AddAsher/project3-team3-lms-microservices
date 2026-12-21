@@ -6,7 +6,7 @@ import { MOCK_ENROLMENT } from '../../services/env';
 import './CourseEnrollmentAction.css';
 
 type CourseEnrollmentActionProps = {
-  courseId: number;
+  courseId: number | string;
   courseTitle: string;
   learnerId?: string;
   onEnrollmentChange?: () => void;

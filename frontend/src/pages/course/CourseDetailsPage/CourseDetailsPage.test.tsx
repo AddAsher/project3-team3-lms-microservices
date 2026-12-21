@@ -64,3 +64,19 @@ test('places learner enrollment action after the course details and confirms enr
     '/courses/2/learn',
   );
 });
+
+test('uses the summary and placeholders for optional course details', async () => {
+  signInAs('LEARNER');
+  const course = { ...mockCourses[0], description: '', objectives: '', prerequisites: '' };
+  render(
+    <AuthProvider>
+      <MemoryRouter>
+        <CourseDetailsPage course={course} onBack={jest.fn()} />
+      </MemoryRouter>
+    </AuthProvider>,
+  );
+  expect(screen.getAllByText(course.summary)).toHaveLength(2);
+  expect(screen.getByText('Objectives not specified.')).toBeInTheDocument();
+  expect(screen.getByText('No prerequisites specified.')).toBeInTheDocument();
+  await screen.findByRole('list', { name: 'Java Fundamentals modules' });
+});

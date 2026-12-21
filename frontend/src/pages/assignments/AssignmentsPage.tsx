@@ -16,9 +16,8 @@ import type {
   Question,
 } from '../../services/assignmentService';
 import { enrollmentService } from '../../services/enrollmentService';
-import { liveCourseService } from '../../services/liveCourseService';
 import { isBackendCourseUuid } from '../../services/courseIdResolver';
-import { MOCK_COURSE, MOCK_ENROLMENT } from '../../services/env';
+import { MOCK_ENROLMENT } from '../../services/env';
 import { mockCourses } from '../../mocks/mockCourses';
 import './AssignmentsPage.css';
 
@@ -136,11 +135,8 @@ function LearnerAssessments({ learnerId }: { learnerId: string }) {
       try {
         const [enrollments, catalogue] = await Promise.all([
           enrollmentService.listMyEnrollments(learnerId),
-          MOCK_ENROLMENT
-            ? MOCK_COURSE
-              ? Promise.resolve(mockCourses)
-              : liveCourseService.catalogue()
-            : Promise.resolve([]),
+          // Mock enrolments use the demo catalogue's number ids, even when courses are live.
+          Promise.resolve(MOCK_ENROLMENT ? mockCourses : []),
         ]);
         const coursesById = new Map(catalogue.map((course) => [course.id, course]));
         const activeEnrollments = enrollments.filter((item) =>

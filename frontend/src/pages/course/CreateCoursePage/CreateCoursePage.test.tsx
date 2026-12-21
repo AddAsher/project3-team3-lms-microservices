@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { AuthProvider } from '../../../context/AuthContext';
 import { clearSession, demoUser, signInAs } from '../../../test-utils/session';
 import { getDraftCourses } from '../../../services/courseStorage';
+import { identityService } from '../../../services/identityService';
 import CreateCoursePage from './CreateCoursePage';
 
 function renderCreatePage() {
@@ -92,6 +93,32 @@ test('an admin assigns a course to a trainer from User Administration', async ()
       expect.objectContaining({ trainerId: trainer.id, trainerName: name, status: 'DRAFT' }),
     ]);
   } finally {
+    clearSession();
+  }
+});
+
+test.each([
+  ['empty', 'No active trainers available'],
+  ['offline', 'Unable to load trainers'],
+])('an admin cannot save a draft when the trainer directory is %s', async (state, message) => {
+  signInAs('ADMIN');
+  const list = jest.spyOn(identityService, 'listUsers');
+  if (state === 'offline') {
+    list.mockRejectedValue(new Error('Offline'));
+  } else {
+    list.mockResolvedValue({ content: [], page: 0, size: 50, totalElements: 0, totalPages: 0 });
+  }
+  try {
+    renderCreatePage();
+    expect(await screen.findByRole('option', { name: message })).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('Course Title *'), 'Course');
+    await userEvent.selectOptions(screen.getByLabelText('Category *'), 'Programming');
+    await userEvent.type(screen.getByLabelText('Short Summary *'), 'Summary');
+    await userEvent.click(screen.getByRole('button', { name: 'Save Draft' }));
+    expect(screen.getByText('A valid trainer assignment is required.')).toBeInTheDocument();
+    expect(getDraftCourses()).toHaveLength(0);
+  } finally {
+    list.mockRestore();
     clearSession();
   }
 });

@@ -1,9 +1,9 @@
 # Frontend guide (P3)
 
 The P3 frontend is the P2 React app, moved to `frontend/` and pointed at the API gateway. Identity
-(login, register, profile, admin users), M3 content, M4 enrolment/assessment and M5 review run on
-their real services; M2 and M6 still use P2 mock data until their owners wire them. This guide is for
-that wiring.
+(login, register, profile, admin users), M2 course, M3 content, M4 enrolment/assessment and M5 review
+run on their real services; M6 still uses P2 mock data until its owner wires it. This guide is for that
+wiring.
 
 Questions about the shared layer: ask Albert (M1). Decisions behind it: ASSUMPTIONS **D-24**.
 
@@ -60,7 +60,7 @@ One switch per module, in `frontend/.env.local` (copy [`frontend/.env.example`](
 | Variable | Default | Owner | Service file(s) that read it |
 | --- | --- | --- | --- |
 | `VITE_MOCK_IDENTITY` | `false` (real) | Albert (M1) | `services/identityService.ts` |
-| `VITE_MOCK_COURSE` | `true` | Tushar (M2) | `services/liveCourseService.ts` callers, `pages/course/*` |
+| `VITE_MOCK_COURSE` | `false` (real) | Tushar (M2) | `services/liveCourseService.ts` callers, `pages/course/*` |
 | `VITE_MOCK_CONTENT` | `false` (real) | Orestes (M3) | `services/contentService.ts` |
 | `VITE_MOCK_ENROLMENT` | `false` (real) | Dennis (M4) | `services/enrollmentService.ts`, `services/assignmentService.ts` |
 | `VITE_MOCK_REVIEW` | `true` | Vera (M5) | `services/reviewService.ts` |
@@ -177,7 +177,7 @@ How pages show them:
   `src/services/env.ts`, `src/main.tsx`.
 - Jest replaces `src/services/env.ts` with `src/__mocks__/envMock.ts` (everything mocked). To test
   your real API path, mock `env` in the test with your switch off and fake the HTTP layer; see
-  `pages/course/liveCourses.test.tsx` (switch off + axios adapter) and
+  `pages/course/courseLearningJourney.test.tsx` (switch off + axios adapter) and
   `src/api/client.refresh.test.ts` (a fake gateway adapter).
 - Sign-in helpers: `src/test-utils/session.ts` (`signInAs('TRAINER')`, `clearSession()`,
   `makeUser({ roles: [...] })`).

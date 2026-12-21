@@ -139,3 +139,44 @@
     width: 100%;
   }
 }
+
+.live-course-page label {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.live-course-page :is(input, select, textarea) {
+  width: 100%;
+  max-width: 36rem;
+  padding: 0.55rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.4rem;
+  background: var(--color-surface);
+  color: inherit;
+}
+
+.live-course-page form,
+.live-course-list {
+  display: grid;
+  gap: 1rem;
+}
+
+.live-course-list {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  padding: 0;
+  list-style: none;
+}
+
+.live-course-page h1 {
+  font-size: clamp(1.75rem, 3vw, 2.25rem);
+  font-weight: 600;
+}
+
+.live-course-list h2 {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.live-course-page :is(a, button) {
+  justify-self: start;
+}

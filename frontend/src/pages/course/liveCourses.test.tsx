@@ -1,11 +1,9 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { useAuth } from '../../context/AuthContext';
-import { createApiError } from '../../api/errors';
 import { apiClient } from '../../api/client';
-import type { Role } from '../../types/auth';
-import { makeUser } from '../../test-utils/session';
+import { useAuth } from '../../context/AuthContext';
+import { getCourseContent } from '../../services/contentService';
 import {
   CourseDetailsRoute,
   CreateCourseRoute,
@@ -13,455 +11,221 @@ import {
   TrainerCoursesRoute,
 } from './courseRouteElements';
 import CoursesPage from './CoursesPage/CoursesPage';
-import { LearnerCoursePage } from '../content/LearnerCoursePage';
-import EnrollmentsPage from '../enrollments/EnrollmentsPage';
-import AssignmentsPage from '../assignments/AssignmentsPage';
-import type { Enrollment } from '../../types/enrollment';
 
 jest.mock('../../services/env', () => ({
   API_BASE_URL: 'http://localhost:8080',
-  IS_DEV: false,
-  MOCK_IDENTITY: false,
   MOCK_COURSE: false,
-  MOCK_CONTENT: false,
-  MOCK_ENROLMENT: false,
-  MOCK_REVIEW: false,
-  MOCK_NOTIFICATION: false,
 }));
 jest.mock('../../context/AuthContext', () => ({ useAuth: jest.fn() }));
+jest.mock('../../services/contentService', () => ({ getCourseContent: jest.fn() }));
 
 const course = {
-  id: 42,
-  title: 'Mobile Java',
-  category: 'Mobile Development',
-  summary: 'Build an app',
-  description: 'A practical course',
-  objectives: 'Write Java',
-  prerequisites: 'None',
-  trainerId: '00000000-0000-4000-8000-000000000003',
-  trainerName: 'Marcus Okafor',
-  status: 'DRAFT',
+  id: '00000000-0000-4000-8100-000000000001',
+  title: 'Java Fundamentals',
+  description: 'Build an inventory tracker.',
+  level: 'BEGINNER',
+  categoryId: '10000000-0000-4000-8000-000000000001',
+  status: 'PUBLISHED',
 };
 const adapter = apiClient.defaults.adapter;
-let categories: string[];
-let stored: typeof course | undefined;
-let enrollment: Enrollment | undefined;
-
-function signIn(role: Role, id: string) {
-  jest.mocked(useAuth).mockReturnValue({
-    user: makeUser({
-      id,
-      roles: [role],
-      firstName: 'Demo',
-      lastName: 'User',
-      email: 'demo@lms.test',
-    }),
-    isAuthenticated: true,
-    login: jest.fn(),
-    logout: jest.fn(),
-    hasRole: (...roles) => roles.includes(role),
-    updateUser: jest.fn(),
-    isInitializing: false,
-    sessionExpired: false,
-  });
-}
 
 function open(path: string) {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
+        <Route path="/courses" element={<CoursesPage />} />
+        <Route path="/courses/create" element={<CreateCourseRoute />} />
+        <Route path="/courses/:courseId" element={<CourseDetailsRoute />} />
         <Route path="/trainer/courses" element={<TrainerCoursesRoute />} />
         <Route path="/trainer/courses/:courseId/edit" element={<EditCourseRoute />} />
-        <Route path="/courses/create" element={<CreateCourseRoute />} />
-        <Route path="/courses" element={<CoursesPage />} />
-        <Route path="/courses/:courseId" element={<CourseDetailsRoute />} />
-        <Route path="/courses/:courseId/learn" element={<LearnerCoursePage />} />
-        <Route path="/enrollments" element={<EnrollmentsPage />} />
-        <Route path="/assignments" element={<AssignmentsPage />} />
       </Routes>
     </MemoryRouter>,
   );
 }
 
 beforeEach(() => {
-  categories = ['Programming'];
-  stored = undefined;
-  enrollment = undefined;
-  apiClient.defaults.adapter = async (config) => {
-    const path = `${config.method} ${config.url}`;
-    let data: unknown;
-    switch (path) {
-      case 'get /courses/categories':
-        data = [...categories];
-        break;
-      case 'post /courses/categories': {
-        const { name } = JSON.parse(config.data) as { name: string };
-        categories.push(name);
-        data = { name };
-        break;
-      }
-      case 'get /courses/managed':
-        data = stored ? [stored] : [];
-        break;
-      case 'get /admin/users':
-        data = {
-          totalPages: 2,
-          content:
-            config.params.page === 0
-              ? [
-                  {
-                    id: '00000000-0000-4000-8000-000000000003',
-                    firstName: 'Marcus',
-                    lastName: 'Okafor',
-                  },
-                ]
-              : [
-                  {
-                    id: '00000000-0000-4000-8000-000000000004',
-                    firstName: 'Sofia',
-                    lastName: 'Rossi',
-                  },
-                ],
-        };
-        break;
-      case 'post /courses':
-        stored = { ...course, ...JSON.parse(config.data) };
-        data = stored;
-        break;
-      case 'put /courses/42':
-        stored = { ...course, ...JSON.parse(config.data) };
-        data = stored;
-        break;
-      case 'patch /courses/42/publish':
-        stored = { ...stored!, status: 'PUBLISHED' };
-        data = stored;
-        break;
-      case 'get /courses':
-        data = stored?.status === 'PUBLISHED' ? [stored] : [];
-        break;
-      case 'get /courses/42':
-        data = stored;
-        break;
-      case 'get /enrollments':
-        data = enrollment ? [enrollment, { ...enrollment, id: 24, courseId: 99 }] : [];
-        break;
-      // M3: the courses the learner may study (content-service's own copy of the enrolments)
-      case 'get /content/my-courses':
-        data =
-          enrollment && enrollment.status !== 'UNENROLLED'
-            ? [{ courseId: '42', percentComplete: 0 }]
-            : [];
-        break;
-      case 'post /courses/42/enrollments':
-        enrollment = {
-          id: 23,
-          courseId: 42,
-          learnerId: '00000000-0000-4000-8000-000000000008',
-          lastEnrolledAt: '2026-12-05T00:00:00Z',
-          status: 'ENROLLED',
-        };
-        data = enrollment;
-        break;
-      case 'delete /enrollments/23':
-        enrollment = {
-          id: 23,
-          courseId: 42,
-          learnerId: '00000000-0000-4000-8000-000000000008',
-          lastEnrolledAt: '2026-12-05T00:00:00Z',
-          status: 'UNENROLLED',
-        };
-        data = enrollment;
-        break;
-      case 'get /courses/42/modules':
-        if (!enrollment || enrollment.status === 'UNENROLLED') {
-          throw createApiError(403, 'FORBIDDEN', 'Enrollment required', '/courses/42/modules');
-        }
-        data = [
-          {
-            id: 7,
-            courseId: 42,
-            title: 'First module',
-            position: 0,
-            lessons: [
-              {
-                id: 10,
-                moduleId: 7,
-                title: 'First lesson',
-                lessonType: 'ARTICLE',
-                resourceUrl: 'https://example.com/lesson',
-                position: 0,
-                required: true,
-              },
-            ],
-          },
-        ];
-        break;
-      case 'get /courses/42/progress':
-        data = { lessons: [] };
-        break;
-      case 'put /lessons/10/progress':
-        expect(JSON.parse(config.data)).toEqual({ status: 'COMPLETED' });
-        data = {
-          learnerId: '00000000-0000-4000-8000-000000000008',
-          lessonId: 10,
-          status: 'COMPLETED',
-        };
-        break;
-      case 'get /courses/42/assessments':
-        data = [{ id: 11, title: 'Java basics quiz', description: 'One question' }];
-        break;
-      case 'get /assessments/11/attempts':
-        data = [];
-        break;
-      case 'get /assessments/11':
-        data = {
-          id: 11,
-          title: 'Java basics quiz',
-          questions: [
-            {
-              id: 12,
-              prompt: 'What is Java?',
-              optionA: 'A language',
-              optionB: 'A browser',
-              optionC: 'A folder',
-              optionD: 'An image',
-            },
-          ],
-        };
-        break;
-      case 'post /assessments/11/attempts':
-        expect(JSON.parse(config.data)).toEqual({
-          answers: [{ questionId: 12, selectedOptions: [0] }],
-        });
-        data = { scorePoints: 1, maximumPoints: 1 };
-        break;
-      default:
-        throw new Error(`Unexpected request ${path}`);
-    }
-    return { data, status: 200, statusText: 'OK', headers: {}, config };
-  };
+  jest.mocked(getCourseContent).mockResolvedValue([]);
+  jest.mocked(useAuth).mockReturnValue({
+    user: null,
+    isAuthenticated: true,
+    login: jest.fn(),
+    logout: jest.fn(),
+    hasRole: jest.fn(),
+    updateUser: jest.fn(),
+    isInitializing: false,
+    sessionExpired: false,
+  });
 });
-
 afterEach(() => {
   apiClient.defaults.adapter = adapter;
   jest.restoreAllMocks();
 });
 
-test('learner enrolls, completes a lesson, and takes the assessment from Assessments', async () => {
-  signIn('LEARNER', '00000000-0000-4000-8000-000000000008');
-  stored = { ...course, status: 'PUBLISHED' };
-  const page = open('/courses/42');
-
-  expect(await screen.findByText('Enrol in this course to see its lessons.')).toBeVisible();
-  await userEvent.click(await screen.findByRole('button', { name: 'Enroll in course' }));
-  await userEvent.click(screen.getByRole('button', { name: 'Confirm enrollment' }));
-  expect(enrollment).toMatchObject({ courseId: 42, status: 'ENROLLED' });
-  expect(await screen.findByText('First lesson')).toBeVisible();
-  expect(screen.getByRole('link', { name: 'Start learning: Mobile Java' })).toBeVisible();
-  await userEvent.click(await screen.findByRole('link', { name: 'Access course' }));
-  expect(await screen.findByRole('heading', { name: 'First lesson' })).toBeVisible();
-  await userEvent.click(screen.getByRole('button', { name: 'Mark as complete' }));
-  expect(await screen.findByText('✓ Completed')).toBeVisible();
-  expect(screen.getByText('Course Assessments')).toBeVisible();
-  page.unmount();
-
-  open('/assignments');
-  await userEvent.click(await screen.findByRole('button', { name: 'Start assessment' }));
-  await userEvent.click(await screen.findByRole('radio', { name: 'A. A language' }));
-  await userEvent.click(screen.getByRole('button', { name: 'Submit assessment' }));
-  expect(await screen.findByText(/Score: 1 \/ 1 points/)).toBeVisible();
-});
-
-test('learner can unenroll and is then blocked from the live learning page', async () => {
-  signIn('LEARNER', '00000000-0000-4000-8000-000000000008');
-  stored = { ...course, status: 'PUBLISHED' };
-  enrollment = {
-    id: 23,
-    courseId: 42,
-    learnerId: '00000000-0000-4000-8000-000000000008',
-    lastEnrolledAt: '2026-12-05T00:00:00Z',
-    status: 'ENROLLED',
-  };
-  const page = open('/courses/42');
-  expect(await screen.findByText('First lesson')).toBeVisible();
-  await userEvent.click(await screen.findByRole('button', { name: 'Unenroll' }));
-  expect(await screen.findByRole('button', { name: 'Enroll again' })).toBeVisible();
-  expect(await screen.findByText('Enrol in this course to see its lessons.')).toBeVisible();
-  expect(screen.queryByText('First lesson')).not.toBeInTheDocument();
-  page.unmount();
-
-  open('/courses/42/learn');
-  expect(await screen.findByRole('heading', { name: 'Enrolment required' })).toBeVisible();
-});
-
-test('the enrollment page links to the actual enrolled course', async () => {
-  signIn('LEARNER', '00000000-0000-4000-8000-000000000008');
-  stored = { ...course, status: 'PUBLISHED' };
-  enrollment = {
-    id: 23,
-    courseId: 42,
-    learnerId: '00000000-0000-4000-8000-000000000008',
-    lastEnrolledAt: '2026-12-05T00:00:00Z',
-    status: 'ENROLLED',
-  };
-  open('/enrollments');
-  expect(await screen.findByRole('link', { name: 'Access Mobile Java' })).toHaveAttribute(
-    'href',
-    '/courses/42/learn',
+test('learner searches the paginated catalogue with a category and level and opens a UUID course', async () => {
+  const user = userEvent.setup();
+  const get = jest.spyOn(apiClient, 'get').mockImplementation(async (path: string) => ({
+    data: path.startsWith('/courses?')
+      ? { content: [course], totalPages: 2, page: path.includes('page=1') ? 1 : 0 }
+      : course,
+  }));
+  open('/courses');
+  await screen.findByRole('link', { name: course.title });
+  await user.type(screen.getByLabelText('Search courses'), 'Java');
+  await user.selectOptions(screen.getByLabelText('Category'), course.categoryId);
+  await user.selectOptions(screen.getByLabelText('Level'), 'BEGINNER');
+  await waitFor(() =>
+    expect(get).toHaveBeenLastCalledWith(
+      '/courses?q=Java&level=BEGINNER&page=0&size=12&categoryId=' + course.categoryId,
+      expect.anything(),
+    ),
   );
+  await user.click(screen.getByRole('button', { name: 'Next' }));
+  await waitFor(() =>
+    expect(get).toHaveBeenLastCalledWith(expect.stringContaining('page=1'), expect.anything()),
+  );
+  await user.click(screen.getByRole('button', { name: 'Previous' }));
+  await waitFor(() =>
+    expect(get).toHaveBeenLastCalledWith(expect.stringContaining('page=0'), expect.anything()),
+  );
+  await user.click(await screen.findByRole('link', { name: course.title }));
+  expect(await screen.findByRole('heading', { name: course.title })).toBeInTheDocument();
+  expect(get).toHaveBeenLastCalledWith('/courses/' + course.id, expect.anything());
+  expect(getCourseContent).toHaveBeenCalledWith(course.id);
+  expect(await screen.findByText(course.title + ' has no modules yet.')).toBeInTheDocument();
 });
 
-test('an archived course enrollment does not block assessments for published courses', async () => {
-  signIn('LEARNER', '00000000-0000-4000-8000-000000000008');
-  stored = { ...course, status: 'PUBLISHED' };
-  enrollment = {
-    id: 23,
-    courseId: 42,
-    learnerId: '00000000-0000-4000-8000-000000000008',
-    lastEnrolledAt: '2026-12-05T00:00:00Z',
-    status: 'ENROLLED',
-  };
-  open('/assignments');
-  expect(await screen.findByText('Java basics quiz')).toBeVisible();
-  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-});
-
-test('admin adds a category, trainer publishes a course in it, and learner can find it', async () => {
-  signIn('ADMIN', '00000000-0000-4000-8000-000000000001');
-  const admin = open('/trainer/courses');
-  await userEvent.type(screen.getByLabelText('Category name'), 'Mobile Development');
-  await userEvent.click(screen.getByRole('button', { name: 'Add Category' }));
-  expect(await screen.findByText('Category “Mobile Development” added.')).toBeVisible();
-  admin.unmount();
-
-  signIn('TRAINER', '00000000-0000-4000-8000-000000000003');
-  const trainer = open('/courses/create');
-  await screen.findByRole('option', { name: 'Mobile Development' });
-  await userEvent.type(screen.getByLabelText('Course Title *'), 'Mobile Java');
-  await userEvent.selectOptions(screen.getByLabelText('Category *'), 'Mobile Development');
-  await userEvent.type(screen.getByLabelText('Short Summary *'), 'Build an app');
-  await userEvent.click(screen.getByRole('button', { name: 'Save Draft' }));
-  expect(await screen.findByRole('heading', { name: 'Mobile Java' })).toBeVisible();
-  expect(screen.queryByRole('button', { name: 'Add Category' })).not.toBeInTheDocument();
-  jest.spyOn(window, 'confirm').mockReturnValue(true);
-  await userEvent.click(screen.getByRole('button', { name: 'Publish' }));
-  expect(await screen.findByText('Course publish action completed.')).toBeVisible();
-  expect(stored).toMatchObject({
-    category: 'Mobile Development',
-    trainerId: '00000000-0000-4000-8000-000000000003',
-    status: 'PUBLISHED',
+test('trainer creates, edits, publishes, and archives a course with the P3 contract', async () => {
+  const user = userEvent.setup();
+  let draft = { ...course, status: 'DRAFT' };
+  jest.spyOn(apiClient, 'get').mockImplementation(async (path: string) => ({
+    data: path.startsWith('/courses/manage?')
+      ? { content: [draft], page: 0, totalPages: 1 }
+      : draft,
+  }));
+  const post = jest.spyOn(apiClient, 'post').mockResolvedValue({});
+  const put = jest.spyOn(apiClient, 'put').mockImplementation(async (_path, body) => {
+    draft = { ...draft, ...(body as Partial<typeof draft>) };
+    return { data: draft };
   });
-  trainer.unmount();
-
-  signIn('LEARNER', '00000000-0000-4000-8000-000000000008');
-  open('/courses');
-  await screen.findByRole('option', { name: 'Mobile Development' });
-  await userEvent.selectOptions(screen.getByLabelText('Category'), 'Mobile Development');
-  await userEvent.click(screen.getByRole('button', { name: 'View Details' }));
-  expect(await screen.findByRole('heading', { name: 'Mobile Java' })).toBeVisible();
-});
-
-test('trainer loads a stored draft by URL, edits it, and returns to course management', async () => {
-  signIn('TRAINER', '00000000-0000-4000-8000-000000000003');
-  stored = { ...course };
-  open('/trainer/courses/42/edit');
-  const title = await screen.findByLabelText('Course Title *');
-  expect(title).toHaveValue('Mobile Java');
-  await userEvent.clear(title);
-  await userEvent.type(title, 'Mobile Java updated');
-  await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
-  expect(await screen.findByRole('heading', { name: 'Mobile Java updated' })).toBeVisible();
-  expect(stored).toMatchObject({ title: 'Mobile Java updated', status: 'DRAFT' });
-});
-
-test('admin can reassign a draft to a trainer from the next directory page', async () => {
-  signIn('ADMIN', '00000000-0000-4000-8000-000000000001');
-  stored = { ...course };
-  open('/trainer/courses/42/edit');
-
-  const trainer = await screen.findByLabelText('Assigned Trainer');
-  expect(trainer).toHaveValue('00000000-0000-4000-8000-000000000003');
-  await screen.findByRole('option', { name: 'Sofia Rossi' });
-  await userEvent.selectOptions(trainer, '00000000-0000-4000-8000-000000000004');
-  await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
-
-  expect(await screen.findByRole('heading', { name: course.title })).toBeVisible();
-  expect(stored).toMatchObject({
-    trainerId: '00000000-0000-4000-8000-000000000004',
-    status: 'DRAFT',
+  const patch = jest.spyOn(apiClient, 'patch').mockImplementation(async (path: string) => {
+    draft = { ...draft, status: path.endsWith('/publish') ? 'PUBLISHED' : 'ARCHIVED' };
+    return { data: draft };
   });
+  open('/courses/create');
+  await user.type(screen.getByLabelText('Course Title'), course.title);
+  await user.type(screen.getByLabelText('Full Description'), course.description);
+  await user.click(screen.getByRole('button', { name: 'Save Draft' }));
+  expect(post).toHaveBeenCalledWith('/courses', {
+    title: course.title,
+    description: course.description,
+    level: 'BEGINNER',
+    categoryId: null,
+  });
+  await user.click(await screen.findByRole('link', { name: 'Edit ' + course.title }));
+  await user.selectOptions(await screen.findByLabelText('Level'), 'ADVANCED');
+  await user.click(screen.getByRole('button', { name: 'Save Draft' }));
+  expect(put).toHaveBeenCalledWith(
+    '/courses/' + course.id,
+    expect.objectContaining({ level: 'ADVANCED' }),
+  );
+  await user.click(await screen.findByRole('button', { name: 'Publish ' + course.title }));
+  await user.click(await screen.findByRole('button', { name: 'Archive ' + course.title }));
+  expect(patch).toHaveBeenNthCalledWith(1, '/courses/' + course.id + '/publish');
+  expect(patch).toHaveBeenNthCalledWith(2, '/courses/' + course.id + '/archive');
+  expect(await screen.findByText('ARCHIVED · ADVANCED')).toBeInTheDocument();
 });
 
-test('admin sees that the active trainer directory failed to load', async () => {
-  signIn('ADMIN', '00000000-0000-4000-8000-000000000001');
-  stored = { ...course };
-  const respond = apiClient.defaults.adapter as import('axios').AxiosAdapter;
-  apiClient.defaults.adapter = (config) =>
-    config.url === '/admin/users' ? Promise.reject(new Error('offline')) : respond(config);
-
-  open('/trainer/courses/42/edit');
-  expect(await screen.findByRole('alert')).toHaveTextContent('Active trainers could not be loaded');
-  expect(screen.getByLabelText('Assigned Trainer')).toBeDisabled();
+test('learner can return after a course detail request fails', async () => {
+  jest.spyOn(apiClient, 'get').mockRejectedValue(new Error('Course not found'));
+  open('/courses/' + course.id);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Course could not be loaded.');
+  expect(screen.getByRole('link', { name: 'Back to Courses' })).toHaveAttribute('href', '/courses');
 });
 
-test('trainer sees an error if the managed course list cannot load', async () => {
-  signIn('TRAINER', '00000000-0000-4000-8000-000000000003');
-  apiClient.defaults.adapter = async () => {
-    throw new Error('offline');
-  };
-  open('/trainer/courses/42/edit');
-  expect(await screen.findByRole('alert')).toHaveTextContent('Course could not be loaded');
-});
-
-test('learner can return to the catalogue if the course was archived', async () => {
-  signIn('LEARNER', '00000000-0000-4000-8000-000000000008');
-  const respond = apiClient.defaults.adapter as import('axios').AxiosAdapter;
-  apiClient.defaults.adapter = (config) =>
-    config.url === '/courses/42' ? Promise.reject(new Error('not found')) : respond(config);
-
-  open('/courses/42');
-  expect(await screen.findByRole('alert')).toHaveTextContent('Course could not be loaded');
-  await userEvent.click(screen.getByRole('button', { name: 'Back to Courses' }));
-  expect(await screen.findByRole('heading', { name: 'Explore Courses' })).toBeVisible();
-});
-
-test('catalogue stays available if categories fail to load', async () => {
-  signIn('LEARNER', '00000000-0000-4000-8000-000000000008');
-  stored = { ...course, status: 'PUBLISHED' };
-  const respond = apiClient.defaults.adapter as import('axios').AxiosAdapter;
-  apiClient.defaults.adapter = (config) =>
-    config.url === '/courses/categories' ? Promise.reject(new Error('offline')) : respond(config);
-
+test('learner sees an empty result for an unmatched search', async () => {
+  jest.spyOn(apiClient, 'get').mockResolvedValue({ data: { content: [], totalPages: 0, page: 0 } });
   open('/courses');
-  expect(await screen.findByText('Course categories could not be loaded.')).toBeVisible();
-  expect(screen.getByRole('heading', { name: course.title })).toBeVisible();
+  expect(await screen.findByText('No courses found.')).toBeInTheDocument();
 });
 
-test('admin can retry a failed category submission without retyping the name', async () => {
-  signIn('ADMIN', '00000000-0000-4000-8000-000000000001');
-  const respond = apiClient.defaults.adapter as import('axios').AxiosAdapter;
-  apiClient.defaults.adapter = (config) =>
-    config.method === 'post' ? Promise.reject(new Error('offline')) : respond(config);
+test('trainer cannot edit a published course', async () => {
+  jest.spyOn(apiClient, 'get').mockResolvedValue({ data: course });
+  open('/trainer/courses/' + course.id + '/edit');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Only draft courses can be edited.');
+});
 
+test('trainer sees a failed transition and can retry it', async () => {
+  const user = userEvent.setup();
+  jest.spyOn(apiClient, 'get').mockResolvedValue({
+    data: { content: [course], page: 0, totalPages: 1 },
+  });
+  jest
+    .spyOn(apiClient, 'patch')
+    .mockRejectedValueOnce(new Error('Unavailable'))
+    .mockResolvedValueOnce({ data: { ...course, status: 'ARCHIVED' } });
   open('/trainer/courses');
-  const category = screen.getByLabelText('Category name');
-  const submit = screen.getByRole('button', { name: 'Add Category' });
-  await userEvent.type(category, 'Mobile Development');
-  await userEvent.click(submit);
-  expect(await screen.findByRole('alert')).toBeVisible();
-  expect(category).toHaveValue('Mobile Development');
-
-  apiClient.defaults.adapter = respond;
-  await userEvent.click(submit);
-  expect(await screen.findByText('Category “Mobile Development” added.')).toBeVisible();
+  const archive = await screen.findByRole('button', { name: 'Archive ' + course.title });
+  await user.click(archive);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Course status could not be changed.');
+  await user.click(archive);
+  expect(await screen.findByText('ARCHIVED · BEGINNER')).toBeInTheDocument();
 });
 
-test('course manager reports a failed list request', async () => {
-  signIn('TRAINER', '00000000-0000-4000-8000-000000000003');
-  apiClient.defaults.adapter = async () => {
-    throw new Error('offline');
-  };
+test('trainer keeps an existing category outside the demo list and sees a save error', async () => {
+  const user = userEvent.setup();
+  const categoryId = '00000000-0000-4000-8000-000000000099';
+  jest
+    .spyOn(apiClient, 'get')
+    .mockResolvedValue({ data: { ...course, categoryId, status: 'DRAFT' } });
+  jest.spyOn(apiClient, 'put').mockRejectedValue(new Error('Unavailable'));
+  open('/trainer/courses/' + course.id + '/edit');
+  expect(await screen.findByLabelText('Category')).toHaveValue(categoryId);
+  await user.click(screen.getByRole('button', { name: 'Save Draft' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Course could not be saved.');
+});
 
+test.each(['/courses', '/trainer/courses', '/trainer/courses/' + course.id + '/edit'])(
+  'shows a load failure on %s',
+  async (path) => {
+    jest.spyOn(apiClient, 'get').mockRejectedValue(new Error('Offline'));
+    open(path);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not be loaded/);
+  },
+);
+
+test('shows an empty trainer catalogue', async () => {
+  jest.spyOn(apiClient, 'get').mockResolvedValue({ data: { content: [], page: 0, totalPages: 0 } });
   open('/trainer/courses');
-  expect(await screen.findByText('Courses could not be loaded.')).toBeVisible();
+  expect(await screen.findByText('No courses found.')).toBeInTheDocument();
 });
+
+test.each(['success', 'failure'])(
+  'ignores stale catalogue request %s after a filter change',
+  async (outcome) => {
+    const user = userEvent.setup();
+    let resolveStale!: (value: unknown) => void;
+    let rejectStale!: (error: Error) => void;
+    const stale = new Promise((resolve, reject) => {
+      resolveStale = resolve;
+      rejectStale = reject;
+    });
+    jest
+      .spyOn(apiClient, 'get')
+      .mockImplementationOnce(() => stale)
+      .mockResolvedValue({
+        data: { content: [course], page: 0, totalPages: 1 },
+      });
+    open('/courses');
+    await user.selectOptions(screen.getByLabelText('Level'), 'BEGINNER');
+    await screen.findByRole('link', { name: course.title });
+    await act(async () => {
+      if (outcome === 'success') {
+        resolveStale({ data: { content: [], page: 0, totalPages: 0 } });
+      } else {
+        rejectStale(new Error('Superseded request'));
+      }
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: course.title })).toBeInTheDocument();
+  },
+);

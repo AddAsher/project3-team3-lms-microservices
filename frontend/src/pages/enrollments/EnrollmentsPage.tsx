@@ -4,7 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { getPublishedCourseById } from '../../services/courseCatalogue';
 import { enrollmentService } from '../../services/enrollmentService';
 import { getPublishedCourseByTitle, isBackendCourseUuid } from '../../services/courseIdResolver';
-import { MOCK_COURSE } from '../../services/env';
+import { MOCK_COURSE, MOCK_ENROLMENT } from '../../services/env';
 import type { Course } from '../../mocks/mockCourses';
 import type { Enrollment } from '../../types/enrollment';
 import './EnrollmentsPage.css';
@@ -39,28 +39,29 @@ export default function EnrollmentsPage() {
         Promise.all(
           enrollments.map(async (enrollment) => {
             try {
-              const course = MOCK_COURSE && !isBackendCourseUuid(String(enrollment.courseId))
-                ? (() => {
-                    const published = getPublishedCourseById(Number(enrollment.courseId));
-                    return published ? { ...published, routeId: published.id } : null;
-                  })()
-                : await enrollmentService.getCourseSummary(String(enrollment.courseId)).then(
-                    (summary) => {
-                      const demoCourse = getPublishedCourseByTitle(summary.title);
-                      return {
-                        id: summary.id,
-                        routeId: summary.id,
-                        title: summary.title,
-                        category: demoCourse?.category ?? 'Course',
-                        trainer: demoCourse?.trainer ?? 'Not available',
-                        summary: demoCourse?.summary ?? '',
-                        description: demoCourse?.description ?? '',
-                        objectives: demoCourse?.objectives ?? '',
-                        prerequisites: demoCourse?.prerequisites ?? '',
-                        status: 'PUBLISHED',
-                      };
-                    },
-                  );
+              const course =
+                (MOCK_COURSE || MOCK_ENROLMENT) && !isBackendCourseUuid(String(enrollment.courseId))
+                  ? (() => {
+                      const published = getPublishedCourseById(Number(enrollment.courseId));
+                      return published ? { ...published, routeId: published.id } : null;
+                    })()
+                  : await enrollmentService
+                      .getCourseSummary(String(enrollment.courseId))
+                      .then((summary) => {
+                        const demoCourse = getPublishedCourseByTitle(summary.title);
+                        return {
+                          id: summary.id,
+                          routeId: summary.id,
+                          title: summary.title,
+                          category: demoCourse?.category ?? 'Course',
+                          trainer: demoCourse?.trainer ?? 'Not available',
+                          summary: demoCourse?.summary ?? '',
+                          description: demoCourse?.description ?? '',
+                          objectives: demoCourse?.objectives ?? '',
+                          prerequisites: demoCourse?.prerequisites ?? '',
+                          status: 'PUBLISHED',
+                        };
+                      });
               return { ...enrollment, course };
             } catch {
               return { ...enrollment, course: null };
@@ -94,7 +95,9 @@ export default function EnrollmentsPage() {
     });
   }, [courses, search, statusFilter]);
 
-  const activeCount = courses.filter(({ status }) => ['ENROLLED', 'CONFIRMED'].includes(status)).length;
+  const activeCount = courses.filter(({ status }) =>
+    ['ENROLLED', 'CONFIRMED'].includes(status),
+  ).length;
   const completedCount = courses.filter(({ status }) => status === 'COMPLETED').length;
 
   async function handleUnenroll(enrollmentId: number | string) {
@@ -222,7 +225,10 @@ export default function EnrollmentsPage() {
                       </button>
                     )}
                     {course && status === 'UNENROLLED' && (
-                      <Link className="enrollment-action" to={`/courses/${course.routeId ?? course.id}`}>
+                      <Link
+                        className="enrollment-action"
+                        to={`/courses/${course.routeId ?? course.id}`}
+                      >
                         Enroll again
                       </Link>
                     )}
