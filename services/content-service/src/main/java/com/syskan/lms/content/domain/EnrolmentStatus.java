@@ -5,7 +5,8 @@ public enum EnrolmentStatus {
     PENDING,
     CONFIRMED,
     REJECTED,
-    COMPLETED;
+    COMPLETED,
+    WITHDRAWN;
 
     /** A learner may study the course once enrolment is confirmed, and keeps access after completing it. */
     public boolean grantsAccess() {

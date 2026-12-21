@@ -2,19 +2,17 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { toApiError } from '../../api/errors';
 import {
   assignmentService,
-  type AnswerOption,
   type AssessmentPaper,
   type AttemptResult,
   type AssessmentSummary,
+  type EntityId,
 } from '../../services/assignmentService';
-
-const options = ['A', 'B', 'C', 'D'] as const;
 
 export function CourseAssessments({
   courseId,
   learnerId,
 }: {
-  courseId: number;
+  courseId: EntityId;
   learnerId: string;
 }) {
   const [assessments, setAssessments] = useState<AssessmentSummary[]>();
@@ -38,7 +36,7 @@ export function CourseAssessments({
     };
   }, [courseId]);
 
-  async function openAssessment(id: number) {
+  async function openAssessment(id: EntityId) {
     setBusy(true);
     setError('');
     try {
@@ -56,8 +54,12 @@ export function CourseAssessments({
     const values = new FormData(event.currentTarget);
     const answers = assessment.questions.map(({ id }) => ({
       questionId: id,
-      selectedOption: values.get(String(id)) as AnswerOption,
+      selectedOptions: values.getAll(String(id)).map(Number),
     }));
+    if (answers.some((answer) => answer.selectedOptions.length === 0)) {
+      setError('Answer every question before submitting.');
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -91,11 +93,11 @@ export function CourseAssessments({
               <button
                 type="button"
                 className="lms-btn lms-btn-secondary"
-                disabled={busy}
+                disabled={busy || assessment.status === 'ARCHIVED'}
                 aria-label={`Open assessment: ${assessment.title}`}
                 onClick={() => void openAssessment(assessment.id)}
               >
-                Open assessment
+                {assessment.status === 'ARCHIVED' ? 'Assessment archived' : 'Open assessment'}
               </button>
             </li>
           ))}
@@ -117,10 +119,20 @@ export function CourseAssessments({
               {paper.questions.map((question) => (
                 <fieldset className="course-assessment-question" key={question.id} disabled={busy}>
                   <legend className="font-medium">{question.prompt}</legend>
-                  {options.map((option) => (
+                  {(question.options ?? [
+                    question.optionA,
+                    question.optionB,
+                    question.optionC,
+                    question.optionD,
+                  ]).map((option, optionIndex) => (
                     <label key={option} className="flex items-center gap-2">
-                      <input type="radio" name={String(question.id)} value={option} required />
-                      {question[`option${option}`]}
+                      <input
+                        type={question.type === 'MULTI_CHOICE' ? 'checkbox' : 'radio'}
+                        name={String(question.id)}
+                        value={optionIndex}
+                        required={question.type !== 'MULTI_CHOICE'}
+                      />
+                      {String.fromCharCode(65 + optionIndex)}. {option}
                     </label>
                   ))}
                 </fieldset>

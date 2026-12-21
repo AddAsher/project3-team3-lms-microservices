@@ -4,6 +4,9 @@ import { Link, useNavigate } from 'react-router-dom';
 import { courseApi } from '../../services/courseApi';
 import type { Course, CoursePage, CourseRequest } from '../../services/courseApi';
 import { CourseCurriculum } from '../../components/organisms/CourseCurriculum/CourseCurriculum';
+import { useAuth } from '../../context/AuthContext';
+import { MOCK_ENROLMENT } from '../../services/env';
+import CourseEnrollmentAction from '../enrollments/CourseEnrollmentAction';
 import './courseLayout.css';
 
 const levels = ['BEGINNER', 'INTERMEDIATE', 'ADVANCED'];
@@ -143,6 +146,8 @@ export function LiveCatalogue() {
 }
 
 export function LiveCourseDetail({ id }: { id: string }) {
+  const { user, hasRole } = useAuth();
+  const [curriculumRevision, setCurriculumRevision] = useState(0);
   const { data, failed } = useCourseRequest<Course>('/courses/' + encodeURIComponent(id));
   return (
     <main className="course-layout course-flow live-course-page">
@@ -154,7 +159,16 @@ export function LiveCourseDetail({ id }: { id: string }) {
           <h1>{data.title}</h1>
           <p>{data.level}</p>
           <p>{data.description}</p>
-          <CourseCurriculum courseId={data.id} courseTitle={data.title} />
+          <CourseCurriculum key={curriculumRevision} courseId={data.id} courseTitle={data.title} />
+          {/* M4. The mock enrolments only know the demo catalogue's number ids. */}
+          {!MOCK_ENROLMENT && (
+            <CourseEnrollmentAction
+              courseId={data.id}
+              courseTitle={data.title}
+              learnerId={hasRole('LEARNER') ? user?.id : undefined}
+              onEnrollmentChange={() => setCurriculumRevision((revision) => revision + 1)}
+            />
+          )}
         </>
       )}
     </main>

@@ -174,13 +174,7 @@ function CourseLearning({ courseId }: { courseId: string }) {
         )}
       </div>
       {!MOCK_ENROLMENT && (
-        // CourseAssessments (M4) still types P2's number ids; ids are UUID strings in P3, and M4's
-        // wiring changes its prop to match. Until then the string is passed through as it is.
-        <CourseAssessments
-          key={courseId}
-          courseId={courseId as unknown as number}
-          learnerId={learnerId}
-        />
+        <CourseAssessments key={courseId} courseId={courseId} learnerId={learnerId} />
       )}
     </div>
   );

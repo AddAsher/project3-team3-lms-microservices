@@ -164,7 +164,7 @@ describe('AssignmentsPage', () => {
     expect(screen.getByRole('heading', { name: 'Java terms' })).toBeInTheDocument();
     expect(screen.getByText('Status: DRAFT; attempts allowed: 2')).toBeInTheDocument();
 
-    await user.click(screen.getByLabelText(/What is a class/));
+    await user.click(screen.getByLabelText(/What is a method/));
     await user.type(screen.getByLabelText('Assessment title'), 'Second draft');
     await user.click(screen.getByRole('button', { name: 'Create draft' }));
     expect(await screen.findByRole('heading', { name: 'Second draft' })).toBeInTheDocument();
@@ -178,6 +178,83 @@ describe('AssignmentsPage', () => {
     expect(screen.getByText('No draft assessments.')).toBeInTheDocument();
   }, 15000);
 
+  test('trainers can create an AI draft, review its answers, and approve generated questions', async () => {
+    const user = userEvent.setup();
+    const generated = {
+      id: 'b6f2502b-3ca4-46ef-a4f5-c4ee4aebf581',
+      position: 1,
+      prompt: 'What is a variable?',
+      options: ['A named value', 'A loop', 'A method', 'A package'],
+      correctIndex: 0,
+      status: 'DRAFT' as const,
+    };
+    const anotherGenerated = {
+      ...generated,
+      id: 'c6f2502b-3ca4-46ef-a4f5-c4ee4aebf582',
+      position: 2,
+      prompt: 'What is a class?',
+    };
+    jest.spyOn(assignmentService, 'isAIDraftingAvailable').mockReturnValue(true);
+    jest
+      .spyOn(assignmentService, 'draftAssessmentQuestions')
+      .mockResolvedValue([generated, anotherGenerated]);
+    jest.spyOn(assignmentService, 'approveAIDraftQuestion').mockImplementation(
+      async (_assessmentId, questionId) => ({
+        ...(questionId === generated.id ? generated : anotherGenerated),
+        status: 'APPROVED',
+      }),
+    );
+    signInAs('TRAINER');
+    render(
+      <AuthProvider>
+        <AssignmentsPage />
+      </AuthProvider>,
+    );
+
+    await user.type(await screen.findByLabelText('Assessment title'), 'Variables AI quiz');
+    await user.selectOptions(await screen.findByLabelText('Lesson for AI draft'), '101');
+    await user.click(screen.getByRole('button', { name: 'Create AI Draft' }));
+
+    expect(
+      await screen.findByText(/Review and approve them before publishing/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Variables AI quiz' })).toBeInTheDocument();
+    expect(screen.getAllByText('A. A named value (correct answer)')).toHaveLength(2);
+    const publish = screen.getByRole('button', { name: 'Publish Variables AI quiz' });
+    expect(publish).toBeDisabled();
+
+    await user.click(screen.getAllByRole('button', { name: 'Approve question' })[0]);
+    expect(await screen.findByText('Status: APPROVED')).toBeInTheDocument();
+    expect(screen.getByText('Status: DRAFT')).toBeInTheDocument();
+    expect(publish).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Approve question' }));
+    expect(await screen.findAllByText('Status: APPROVED')).toHaveLength(2);
+    expect(publish).toBeEnabled();
+    expect(assignmentService.draftAssessmentQuestions).toHaveBeenCalledWith(
+      expect.any(Number),
+      '101',
+      5,
+    );
+    expect(assignmentService.approveAIDraftQuestion).toHaveBeenCalledWith(
+      expect.any(Number),
+      generated.id,
+    );
+  });
+
+  test('AI drafting is clearly unavailable when the enrolment backend is mocked', async () => {
+    signInAs('TRAINER');
+    render(
+      <AuthProvider>
+        <AssignmentsPage />
+      </AuthProvider>,
+    );
+
+    expect(await screen.findByText('Connect to the live assessment backend to use AI drafting.'))
+      .toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Create AI Draft' })).toBeDisabled();
+  });
+
   test('trainers see a learner attempt count and highest score', async () => {
     localStorage.clear();
     const draft = await assignmentService.createAssessment(1, {
@@ -188,17 +265,17 @@ describe('AssignmentsPage', () => {
     const assessment = await assignmentService.publishAssessment(draft.id);
     await assignmentService.submitAttempt(
       assessment.id,
-      [{ questionId: 101, selectedOption: 'B' }],
+      [{ questionId: 101, selectedOptions: [1] }],
       '00000000-0000-4000-8000-000000000008',
     );
     await assignmentService.submitAttempt(
       assessment.id,
-      [{ questionId: 101, selectedOption: 'A' }],
+      [{ questionId: 101, selectedOptions: [0] }],
       '00000000-0000-4000-8000-000000000008',
     );
     await assignmentService.submitAttempt(
       assessment.id,
-      [{ questionId: 101, selectedOption: 'B' }],
+      [{ questionId: 101, selectedOptions: [1] }],
       '00000000-0000-4000-8000-000000000008',
     );
 
@@ -370,7 +447,7 @@ describe('AssignmentsPage', () => {
     const published = await assignmentService.publishAssessment(draft.id);
     await assignmentService.submitAttempt(
       published.id,
-      [{ questionId: 101, selectedOption: 'A' }],
+      [{ questionId: 101, selectedOptions: [0] }],
       '00000000-0000-4000-8000-000000000008',
     );
 
@@ -397,7 +474,7 @@ describe('AssignmentsPage', () => {
     const assessment = await assignmentService.publishAssessment(draft.id);
     await assignmentService.submitAttempt(
       assessment.id,
-      [{ questionId: 101, selectedOption: 'A' }],
+      [{ questionId: 101, selectedOptions: [0] }],
       '00000000-0000-4000-8000-000000000008',
     );
     const saved = JSON.parse(localStorage.getItem('lms-assignment-data') ?? '{}');

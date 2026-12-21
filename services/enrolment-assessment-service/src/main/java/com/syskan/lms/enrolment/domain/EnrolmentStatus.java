@@ -4,5 +4,6 @@ public enum EnrolmentStatus {
     PENDING,
     CONFIRMED,
     REJECTED,
-    COMPLETED
+    COMPLETED,
+    WITHDRAWN,
 }

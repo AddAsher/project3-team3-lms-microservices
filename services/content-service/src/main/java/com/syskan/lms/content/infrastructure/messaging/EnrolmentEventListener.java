@@ -19,14 +19,14 @@ import tools.jackson.databind.json.JsonMapper;
  * Consumes lms.enrolment.events and updates the local enrolment copy through
  * {@link EnrolmentSyncService}.
  *
- * <p>Contract (HLD §4.7, until enrolment-assessment-service publishes JSON schemas): the record key
+ * <p>Contract (HLD §4.7 and contracts/events/lms.enrolment.events): the record key
  * is the learnerId, the payload is {@code {enrolmentId, learnerId, courseId}} and the event type
  * says the new status.
  *
  * <ul>
- *   <li>EnrolmentRequested, EnrolmentConfirmed, EnrolmentRejected and EnrolmentCompleted are
- *       applied; only CONFIRMED and COMPLETED give the learner access. Other event types are
- *       ignored.</li>
+ *   <li>EnrolmentRequested, EnrolmentConfirmed, EnrolmentRejected, EnrolmentCompleted and
+ *       EnrolmentWithdrawn are applied; only CONFIRMED and COMPLETED give the learner access.
+ *       Other event types are ignored.</li>
  *   <li>An event that doesn't match the contract throws {@link IllegalArgumentException} and goes
  *       to lms.enrolment.events.DLT (see {@link ContentKafkaConfig}).</li>
  * </ul>
@@ -44,7 +44,8 @@ public class EnrolmentEventListener {
             "EnrolmentRequested", EnrolmentStatus.PENDING,
             "EnrolmentConfirmed", EnrolmentStatus.CONFIRMED,
             "EnrolmentRejected", EnrolmentStatus.REJECTED,
-            "EnrolmentCompleted", EnrolmentStatus.COMPLETED);
+            "EnrolmentCompleted", EnrolmentStatus.COMPLETED,
+            "EnrolmentWithdrawn", EnrolmentStatus.WITHDRAWN);
 
     private final EnrolmentSyncService sync;
     private final JsonMapper json;

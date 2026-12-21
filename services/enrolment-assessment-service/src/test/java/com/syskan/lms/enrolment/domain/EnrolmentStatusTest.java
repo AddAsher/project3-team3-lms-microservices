@@ -11,6 +11,7 @@ class EnrolmentStatusTest {
                 EnrolmentStatus.PENDING,
                 EnrolmentStatus.CONFIRMED,
                 EnrolmentStatus.REJECTED,
-                EnrolmentStatus.COMPLETED);
+                EnrolmentStatus.COMPLETED,
+                EnrolmentStatus.WITHDRAWN);
     }
 }

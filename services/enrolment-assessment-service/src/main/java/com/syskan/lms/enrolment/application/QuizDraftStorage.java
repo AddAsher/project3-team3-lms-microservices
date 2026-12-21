@@ -37,9 +37,9 @@ public class QuizDraftStorage {
             UUID id = UUID.randomUUID();
             jdbc.update("""
                     INSERT INTO questions
-                    (id, assessment_id, position, prompt, type, options, correct_answers, source, status)
-                    VALUES (?, ?, ?, ?, 'SINGLE_CHOICE', ?::jsonb, ?::jsonb, 'AI_DRAFT', 'DRAFT')
-                    """, id, assessmentId, ++position, draft.prompt(),
+                    (id, course_id, assessment_id, position, prompt, type, options, correct_answers, source, status)
+                    VALUES (?, ?, ?, ?, ?, 'SINGLE_CHOICE', ?::jsonb, ?::jsonb, 'AI_DRAFT', 'DRAFT')
+                    """, id, courseId, assessmentId, ++position, draft.prompt(),
                     json.writeValueAsString(draft.options()), json.writeValueAsString(List.of(draft.correctIndex())));
             saved.add(new SavedQuestion(id, position, draft.prompt(), draft.options(), draft.correctIndex(),
                     "AI_DRAFT", "DRAFT"));
