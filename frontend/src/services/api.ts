@@ -2,7 +2,14 @@ import { apiClient } from '../api/client';
 import { MOCK_NOTIFICATION } from './env';
 import { notificationMock, reportMock } from './notification/notificationMock';
 
-export type NotificationType = 'ENROLLMENT' | 'ASSESSMENT' | 'COURSE_COMPLETION';
+export type NotificationType =
+  | 'ENROLLMENT'
+  | 'ENROLLMENT_REJECTED'
+  | 'ASSESSMENT'
+  | 'COURSE_COMPLETION'
+  | 'COURSE_ARCHIVED'
+  | 'REVIEW'
+  | 'ACCOUNT';
 
 export interface LmsNotification {
   id: string;
@@ -48,7 +55,7 @@ export const reportHttpApi = {
   },
 };
 
-/** VITE_MOCK_NOTIFICATION (default on) picks the in-memory mock; read on every call. */
+/** VITE_MOCK_NOTIFICATION (default off) picks the in-memory mock; read on every call. */
 export const notificationApi: typeof notificationHttpApi = {
   list: (recipientId) =>
     (MOCK_NOTIFICATION ? notificationMock : notificationHttpApi).list(recipientId),

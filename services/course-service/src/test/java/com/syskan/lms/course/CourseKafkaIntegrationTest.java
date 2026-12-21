@@ -103,6 +103,13 @@ class CourseKafkaIntegrationTest extends AbstractIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT published_at IS NOT NULL FROM outbox WHERE event_key = ?", Boolean.class, key))
                 .isTrue();
         assertThat(json.readTree(event).path("eventType").asText()).isEqualTo("CoursePublished");
+        assertThat(json.readTree(event).path("payload").path("title").asText()).isEqualTo("Outbox");
+        catalogue.archive(id, trainer, false);
+        String archived = jdbc.queryForObject("""
+                SELECT payload::text FROM outbox WHERE event_key = ? AND event_type = 'CourseArchived'
+                """, String.class, key);
+        assertThat(json.readTree(archived).path("payload").path("title").asText()).isEqualTo("Outbox");
+        runRelay(relay);
     }
 
     private void runRelay(CourseOutboxRelay relay) {

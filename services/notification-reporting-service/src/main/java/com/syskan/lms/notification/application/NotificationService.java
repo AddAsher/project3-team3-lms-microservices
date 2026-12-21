@@ -12,8 +12,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * In-app notifications and the admin dashboard summary (FR-018, FR-019).
  *
- * <p>Notifications are addressed by recipient user id (the JWT subject). There is no Kafka
- * consumer yet, so rows currently come from the dev/stage seed data; see the runbook.
+ * <p>Notifications are addressed by recipient user id (the JWT subject). They are created from other
+ * services' events by {@link EventNotificationService}; dev and stage also load seed data.
  */
 @Service
 public class NotificationService {
@@ -64,8 +64,11 @@ public class NotificationService {
     public DashboardSummary summary() {
         long enrollments = countByType("ENROLLMENT");
         long completed = countByType("COURSE_COMPLETION");
-        Long activeLearners = jdbc.queryForObject(
-                "SELECT count(DISTINCT recipient_id) FROM notifications", Long.class);
+        // Learning notifications only: trainers and admins get REVIEW and ACCOUNT ones.
+        Long activeLearners = jdbc.queryForObject("""
+                SELECT count(DISTINCT recipient_id) FROM notifications
+                WHERE type IN ('ENROLLMENT', 'ASSESSMENT', 'COURSE_COMPLETION')
+                """, Long.class);
         Double completionRate = enrollments == 0 ? null
                 : Math.round(completed * 1000.0 / enrollments) / 10.0;
         return new DashboardSummary(null, null, enrollments, completed, activeLearners,

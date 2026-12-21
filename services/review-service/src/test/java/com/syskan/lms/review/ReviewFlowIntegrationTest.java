@@ -3,6 +3,7 @@ package com.syskan.lms.review;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -89,6 +90,14 @@ class ReviewFlowIntegrationTest extends AbstractIntegrationTest {
         await().atMost(Duration.ofSeconds(30)).untilAsserted(() ->
                 assertThat(jdbc.queryForObject("SELECT count(*) FROM eligibility_projection WHERE enrolment_id = ?",
                         Long.class, enrolment)).isEqualTo(1L));
+
+        // What the Reviews page lists: the completed course is now there for its learner.
+        mockMvc.perform(get("/api/v1/review/eligible-enrolments")
+                        .with(jwt().jwt(token -> token.subject(learner.toString()))
+                                .authorities(new SimpleGrantedAuthority("ROLE_LEARNER"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(enrolment.toString()))
+                .andExpect(jsonPath("$[0].courseId").value(course.toString()));
 
         mockMvc.perform(submission(route, UUID.randomUUID(), 5)).andExpect(status().isForbidden());
         mockMvc.perform(submission(route, learner, 6)).andExpect(status().isBadRequest());

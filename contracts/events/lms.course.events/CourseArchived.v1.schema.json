@@ -49,6 +49,12 @@
         },
         "status": {
           "const": "ARCHIVED"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The course's name. Optional: events published before it was added don't have it."
         }
       }
     }
