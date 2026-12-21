@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import type { CourseModule } from '../../types/content';
 import { getCourseContent, saveCourseContent } from '../../services/contentService';
 import { moveItem } from '../../utils/moveItem';
+import { temporaryId } from '../../utils/temporaryId';
 import { Alert, Button, Card } from '../../components/atoms';
 import { FormField } from '../../components/molecules/FormField/FormField';
 import { ReorderControls } from '../../components/molecules/ReorderControls/ReorderControls';
@@ -13,7 +14,7 @@ type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 // The trainer's screen (/trainer/courses/:courseId/content): holds every module,
 // lets the trainer edit, reorder and add, then save.
 export const TrainerContentPage = () => {
-  const courseId = Number(useParams().courseId); // the course number from the URL
+  const courseId = useParams().courseId ?? ''; // the course id (UUID) from the URL
   const [modules, setModules] = useState<CourseModule[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -60,7 +61,7 @@ export const TrainerContentPage = () => {
       return;
     }
     const newModule: CourseModule = {
-      id: Math.max(0, ...modules.map((module) => module.id)) + 1, // temporary id
+      id: temporaryId(), // until the backend gives a real one
       courseId,
       title: newModuleTitle.trim(),
       position: modules.length + 1, // goes at the end

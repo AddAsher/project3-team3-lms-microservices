@@ -60,8 +60,8 @@ One switch per module, in `frontend/.env.local` (copy [`frontend/.env.example`](
 | --- | --- | --- | --- |
 | `VITE_MOCK_IDENTITY` | `false` (real) | Albert (M1) | `services/identityService.ts` |
 | `VITE_MOCK_COURSE` | `true` | Tushar (M2) | `services/liveCourseService.ts` callers, `pages/course/*` |
-| `VITE_MOCK_CONTENT` | `true` | Orestes (M3) | `services/contentService.ts` |
-| `VITE_MOCK_ENROLMENT` | `false` | Dennis (M4) | `services/enrollmentService.ts`, `services/assignmentService.ts` |
+| `VITE_MOCK_CONTENT` | `false` (real) | Orestes (M3) | `services/contentService.ts` |
+| `VITE_MOCK_ENROLMENT` | `false` (real) | Dennis (M4) | `services/enrollmentService.ts`, `services/assignmentService.ts` |
 | `VITE_MOCK_REVIEW` | `true` | Vera (M5) | `services/reviewService.ts` |
 | `VITE_MOCK_NOTIFICATION` | `true` | Mike (M6) | `services/api.ts` (`notificationApi`, `reportApi`) |
 | `VITE_USE_MOCK_API` | `false` | — | `true` = every module mocked (offline demo, P2's switch) |
@@ -254,7 +254,7 @@ Contract: `contracts/openapi/content-service.yaml`.
 | `GET /courses/{id}/progress` | `GET /courses/{courseId}/progress` | |
 | `PUT /lessons/{id}/progress` | `PUT /lessons/{lessonId}/progress` | |
 | `GET /courses/{id}`, `GET /courses/managed` | course-service: `GET /courses/{id}`, `GET /courses/manage` | Owned by M2 |
-| `GET /enrollments` (is the learner enrolled?) | `GET /courses/{courseId}/enrolments/me` | M4 returns the caller's current status for one course; the aggregate list is missing |
+| `GET /enrollments` (the learner's courses; is the learner enrolled?) | `GET /content/my-courses` (list) · `GET /courses/{courseId}/enrolments/me` (one course) | List: content-service's own copy of the learner's CONFIRMED and COMPLETED enrolments, with progress; titles still come from course-service. One course: M4 returns the caller's current status. IDs are UUID strings |
 | — | `PUT/DELETE /modules/{id}`, `GET/PUT/DELETE /lessons/{id}` | New in P3, if the editor needs them |
 
 ### Dennis — M4 enrolment and assessment (`VITE_MOCK_ENROLMENT`)

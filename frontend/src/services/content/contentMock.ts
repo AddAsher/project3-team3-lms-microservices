@@ -3,8 +3,9 @@ import { mockEnrolments, mockModules, mockProgress } from '../../mocks/contentMo
 import { mockCourses } from '../../mocks/mockCourses';
 import { calculateCompletion } from '../../utils/calculateCompletion';
 
-const courseTitle = (courseId: number) =>
-  mockCourses.find((course) => course.id === courseId)?.title ?? `Course ${courseId}`;
+// The mock courses (M2) still have number ids; the content mocks use the same numbers as strings.
+const courseTitle = (courseId: string) =>
+  mockCourses.find((course) => String(course.id) === courseId)?.title ?? `Course ${courseId}`;
 
 // In-memory content (VITE_MOCK_CONTENT=true): Jest and demos without a backend.
 export const contentMock: ContentImplementation = {
@@ -57,5 +58,5 @@ export const contentMock: ContentImplementation = {
 
   // The mock courses have no trainer ids, so a mock trainer can edit every course.
   getTrainerCourses: async () =>
-    mockCourses.map((course) => ({ courseId: course.id, title: course.title })),
+    mockCourses.map((course) => ({ courseId: String(course.id), title: course.title })),
 };

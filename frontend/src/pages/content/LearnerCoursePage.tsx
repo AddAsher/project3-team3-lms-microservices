@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { Alert, Card } from '../../components/atoms';
+import { CourseAssessments } from './CourseAssessments';
 import type { CourseModule, Lesson, LessonProgress } from '../../types/content';
 import {
   getCourseContent,
@@ -21,17 +22,17 @@ import '../course/courseLayout.css';
 
 // The learner's course screen (/courses/:courseId/learn): the outline on one side, the chosen lesson on the other.
 export const LearnerCoursePage = () => {
-  const courseId = Number(useParams().courseId);
+  const courseId = useParams().courseId ?? ''; // the course id (UUID) from the URL
   return <CourseLearning key={courseId} courseId={courseId} />;
 };
 
-function CourseLearning({ courseId }: { courseId: number }) {
+function CourseLearning({ courseId }: { courseId: string }) {
   const { user } = useAuth();
   const learnerId = user?.id ?? ''; // the logged-in learner (ProtectedRoute makes sure there is one)
 
   const [modules, setModules] = useState<CourseModule[]>([]);
   const [progress, setProgress] = useState<LessonProgress[]>([]);
-  const [selectedLessonId, setSelectedLessonId] = useState<number | null>(null);
+  const [selectedLessonId, setSelectedLessonId] = useState<string | null>(null);
   const [enrolled, setEnrolled] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -172,6 +173,11 @@ function CourseLearning({ courseId }: { courseId: number }) {
           </Card>
         )}
       </div>
+        <CourseAssessments
+          key={courseId}
+          courseId={courseId as unknown as number}
+          learnerId={learnerId}
+        />
     </div>
   );
 }

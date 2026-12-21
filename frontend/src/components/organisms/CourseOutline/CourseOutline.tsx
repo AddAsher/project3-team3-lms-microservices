@@ -3,8 +3,8 @@ import { LessonItem } from '../../molecules/LessonItem/LessonItem';
 
 type CourseOutlineProps = {
   modules: CourseModule[];
-  onSelectLesson: (lessonId: number) => void;
-  completedLessonIds?: number[];
+  onSelectLesson: (lessonId: string) => void;
+  completedLessonIds?: string[];
 };
 
 // Smallest position first. Copies the list so the original isn't changed.
