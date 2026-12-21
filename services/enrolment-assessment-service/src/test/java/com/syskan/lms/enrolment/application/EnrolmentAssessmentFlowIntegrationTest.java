@@ -348,6 +348,10 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
         assertThat(jdbc.queryForObject(
                 "SELECT enrolment_id FROM assessment_attempts WHERE id = ?", UUID.class, attempt.id()))
                 .isEqualTo(enrolment.id());
+        assertThat(jdbc.queryForObject("""
+                SELECT payload -> 'payload' ->> 'courseId' FROM outbox_event
+                WHERE aggregate_id = ? AND event_type = 'AssessmentGraded'
+                """, String.class, attempt.id())).isEqualTo(course.toString());
         assertThat(assessments.attempts(assessment.id(), jwt(learner, "ROLE_LEARNER")))
                 .extracting(AttemptResponse::id).contains(attempt.id());
 

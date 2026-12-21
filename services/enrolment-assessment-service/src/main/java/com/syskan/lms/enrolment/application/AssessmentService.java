@@ -413,7 +413,8 @@ public class AssessmentService {
                 json.writeValueAsString(storedAnswers));
         outbox.append("AssessmentAttempt", attemptId, "AssessmentGraded", 1, learnerId.toString(),
                 Map.of("attemptId", attemptId, "assessmentId", assessmentId, "learnerId", learnerId,
-                        "score", score, "maximumScore", maximum, "passed", passed));
+                        "score", score, "maximumScore", maximum, "passed", passed,
+                        "courseId", assessment.courseId()));
         return new AttemptResponse(attemptId, assessmentId, learnerId, prior + 1, score, maximum, passed,
                 Instant.now(), answers(json.writeValueAsString(storedAnswers)));
     }

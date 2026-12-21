@@ -72,8 +72,10 @@ public class NotificationEventListener {
             }
             case "AssessmentGraded" -> {
                 JsonNode payload = event.payloadV1();
-                notifications.assessmentGraded(source(event), learner(payload), integer(payload, "score"),
-                        integer(payload, "maximumScore"), bool(payload, "passed"));
+                // courseId is optional: older events don't have it.
+                notifications.assessmentGraded(source(event), learner(payload),
+                        payload.hasNonNull("courseId") ? course(payload) : null,
+                        integer(payload, "score"), integer(payload, "maximumScore"), bool(payload, "passed"));
             }
             case "CoursePublished" -> {
                 JsonNode payload = event.payloadV1();

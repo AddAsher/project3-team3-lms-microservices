@@ -115,6 +115,11 @@ class NotificationEventListenerTest extends AbstractIntegrationTest {
 
         listener.onEvent(event("AssessmentGraded", graded(3, false)));
         assertThat(messages(user)).contains("Your assessment was graded: 3/10 (not passed).");
+
+        String withCourse = graded(9, true).replace("}", ",\"courseId\":\"" + course + "\"}");
+        listener.onCourseEvent(event("CoursePublished", titled(UUID.randomUUID(), "\"Java\"")));
+        listener.onEvent(event("AssessmentGraded", withCourse));
+        assertThat(messages(user)).contains("Your assessment in Java was graded: 9/10 (passed).");
     }
 
     @Test

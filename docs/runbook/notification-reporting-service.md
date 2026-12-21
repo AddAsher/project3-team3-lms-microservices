@@ -104,8 +104,7 @@ notification per event and recipient, usually within a second or two.
 - A failing event is retried 3 times, one second apart, then goes to `<topic>.DLT`; a malformed one goes
   there at once. A review of a course whose trainer is unknown also ends up there, so it is not lost.
 - Messages name the course, using the `title` in `CoursePublished` (kept in `course_trainer`). A course published
-  before that field existed is not named. Neither is the course of a graded assessment: `AssessmentGraded` has no
-  course id.
+  before that field existed is not named, nor is the course of an `AssessmentGraded` event without a `courseId`.
 
 Dev and stage also load demo data (`db/seed/dev/`, wired by
 `config-repo/notification-reporting-service-dev.yml` and `-stage.yml`): notifications

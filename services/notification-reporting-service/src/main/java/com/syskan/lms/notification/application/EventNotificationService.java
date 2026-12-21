@@ -14,7 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
  * and a failed one is retried whole.
  *
  * <p>Messages name the course when its title is known. It comes from the course events, so it is missing for
- * a course published before they carried it, and for a graded assessment, whose event has no course id.
+ * a course published before they carried it.
  */
 @Service
 public class EventNotificationService {
@@ -57,11 +57,13 @@ public class EventNotificationService {
         removeLearner(courseId, learnerId);
     }
 
+    /** @param courseId the assessment's course, or null if the event has none */
     @Transactional
-    public void assessmentGraded(SourceEvent event, UUID learnerId, int score, int maximumScore, boolean passed) {
+    public void assessmentGraded(SourceEvent event, UUID learnerId, UUID courseId, int score, int maximumScore,
+            boolean passed) {
         if (alreadyProcessed(event)) return;
-        notify(event, learnerId, "ASSESSMENT", "Your assessment was graded: %d/%d (%s)."
-                .formatted(score, maximumScore, passed ? "passed" : "not passed"));
+        notify(event, learnerId, "ASSESSMENT", "Your assessment%s was graded: %d/%d (%s)."
+                .formatted(inCourse(courseId), score, maximumScore, passed ? "passed" : "not passed"));
     }
 
     /** @param title the course's name, or null if the event has none */
