@@ -41,7 +41,7 @@ types, and a section per owner with the P2 → P3 endpoint map.
 | `VITE_MOCK_CONTENT`      | `true`  | content pages on mock data                       |
 | `VITE_MOCK_ENROLMENT`    | `false` | enrolment and assessment pages on mock data      |
 | `VITE_MOCK_REVIEW`       | `false` | review pages on mock data                        |
-| `VITE_MOCK_NOTIFICATION` | `true`  | notifications and reports on mock data           |
+| `VITE_MOCK_NOTIFICATION` | `false` | notifications and reports on mock data           |
 | `VITE_USE_MOCK_API`      | `false` | every module mocked (offline demo, the P2 switch) |
 
 Dev builds show a **Mock: …** badge in the top bar listing the mocked modules, so nobody demos a

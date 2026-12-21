@@ -64,7 +64,7 @@ One switch per module, in `frontend/.env.local` (copy [`frontend/.env.example`](
 | `VITE_MOCK_CONTENT` | `false` (real) | Orestes (M3) | `services/contentService.ts` |
 | `VITE_MOCK_ENROLMENT` | `false` (real) | Dennis (M4) | `services/enrollmentService.ts`, `services/assignmentService.ts` |
 | `VITE_MOCK_REVIEW` | `true` | Vera (M5) | `services/reviewService.ts` |
-| `VITE_MOCK_NOTIFICATION` | `true` | Mike (M6) | `services/api.ts` (`notificationApi`, `reportApi`) |
+| `VITE_MOCK_NOTIFICATION` | `false` (real) | Mike (M6) | `services/api.ts` (`notificationApi`, `reportApi`) |
 | `VITE_USE_MOCK_API` | `false` | — | `true` = every module mocked (offline demo, P2's switch) |
 
 - **When you wire your module, set your switch to `false` in your `.env.local`.** When your pages
@@ -306,17 +306,17 @@ P2 files: `services/reviewService.ts` (`reviewApi` real, `reviewService` switch)
 
 P2 files: `services/api.ts` (`notificationHttpApi`, `reportHttpApi`; `notificationApi`/`reportApi`
 switch), `services/notification/notificationMock.ts`, `pages/notification/**`
-(`NotificationsPage`, `ReportsDashboardPage`), `pages/ReportsPage.tsx`. **No OpenAPI contract
-yet** (`contracts/openapi/notification-reporting-service.yaml` missing).
+(`NotificationsPage`, `ReportsDashboardPage`), `pages/ReportsPage.tsx`. OpenAPI contract:
+`contracts/openapi/notification-reporting-service.yaml`.
 
 | P2 call | P3 endpoint | Notes |
 | --- | --- | --- |
-| `GET /notifications` | HLD: `GET /notifications` | **Missing** in the service today (only `/notification/info`); gateway route exists |
-| `PATCH /notifications/{id}/read` | HLD: `PATCH /notifications/{id}/read` | **Missing** today |
-| `GET /admin/reports/summary` | HLD: `GET /admin/reports/summary` | **Missing** today; ADMIN |
+| `GET /notifications` | `GET /notifications` | Real; caller's notifications, newest first |
+| `PATCH /notifications/{id}/read` | `PATCH /notifications/{id}/read` | Real; 404 if not the caller's |
+| `GET /admin/reports/summary` | `GET /admin/reports/summary` | Real; ADMIN. Course/content totals are `null` until M2/M3 provide metrics |
 
-P3 notifications are addressed by the JWT's subject (the caller), so the frontend shouldn't need
-to send a recipient ID.
+P3 notifications are addressed by the JWT's subject (the caller). The frontend still sends a
+`recipientId` parameter; the service accepts and ignores it.
 
 ### Albert — M1 identity (done, real API)
 
@@ -349,7 +349,7 @@ request/response types in `services/identity/identityTypes.ts` are aliases of th
 | content-service | Orestes (M3) | present | only `GET /api/v1/content/info` is not in the contract |
 | enrolment-assessment-service | Dennis (M4) | present | only `GET /api/v1/enrolment/info` is not in the contract |
 | review-service | Vera (M5) | **missing** | 6 endpoints published, no contract |
-| notification-reporting-service | Mike (M6) | **missing** | 1 endpoint published (`/info`), no contract |
+| notification-reporting-service | Mike (M6) | present | notifications, mark-read, admin summary and `/info` |
 
 ## 10. Known limits
 
