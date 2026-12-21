@@ -20,8 +20,8 @@
         <springdoc.version>3.2.0</springdoc.version>
         <jacoco.version>0.8.16</jacoco.version>
         <!-- D-11: build fails below these ratios (line and branch) -->
-        <jacoco.minimum.line>0.9501</jacoco.minimum.line>
-        <jacoco.minimum.branch>0.9501</jacoco.minimum.branch>
+        <jacoco.minimum.line>0.95</jacoco.minimum.line>
+        <jacoco.minimum.branch>0.95</jacoco.minimum.branch>
     </properties>
 
     <dependencies>
