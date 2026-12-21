@@ -1,0 +1,6 @@
+# notification-reporting-service, stage profile. Stage also gets the demo notifications: they
+# refer only to the demo users (docs/SEED_USERS.md), so they hold no real personal data.
+# prod has no such file on purpose: it never loads demo data.
+spring:
+  flyway:
+    locations: classpath:db/migration,classpath:db/seed/dev

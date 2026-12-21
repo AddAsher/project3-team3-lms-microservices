@@ -1,6 +1,6 @@
 /*
- * In-memory notification-reporting-service (VITE_MOCK_NOTIFICATION=true, the default until M6
- * wires the notification pages). Same shapes as services/api.ts's notificationHttpApi/reportHttpApi.
+ * In-memory notification-reporting-service (VITE_MOCK_NOTIFICATION=true: Jest and offline
+ * demos). Same shapes as services/api.ts's notificationHttpApi/reportHttpApi.
  */
 import { createApiError } from '../../api/errors';
 import type { DashboardSummary, LmsNotification } from '../api';

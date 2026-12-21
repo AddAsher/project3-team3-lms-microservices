@@ -33,7 +33,7 @@ enrolment-assessment) are not published on the host; in stage and prod-like only
 | content-service | M3 Orestes | 8083 | http://localhost:8083/actuator/health/readiness | [content-service.md](content-service.md) |
 | enrolment-assessment-service | M4 Dennis | 8084 | http://localhost:8084/actuator/health/readiness | pending (M4 Dennis) |
 | review-service | M5 Vera | 8085 | http://localhost:8085/actuator/health/readiness | pending (M5 Vera) |
-| notification-reporting-service | M6 Mike | 8086 | http://localhost:8086/actuator/health/readiness | pending (M6 Mike) |
+| notification-reporting-service | M6 Mike | 8086 | http://localhost:8086/actuator/health/readiness | [notification-reporting-service.md](notification-reporting-service.md) |
 | web (the frontend) | M1 Albert (container, shared layer); module pages: each module's owner | 5173 (stage, prod-like: 5443) | `curl.exe -sI http://localhost:5173` (`Server: nginx` is the container) | [platform.md, The web app](platform.md#the-web-app) |
 
 What each service does and its API: the README in its folder (`services/<name>/README.md`,

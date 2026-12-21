@@ -1,6 +1,8 @@
 # notification-reporting-service
 
-**Owns:** notifications, processed_events, report snapshots (HLD section 3.3). Publishes NotificationRead.
+**Owns:** notifications and the admin dashboard summary (HLD section 3.3, FR-018/FR-019). The Kafka
+consumer that creates notifications from other services' events is not implemented yet; dev and
+stage load seed notifications instead (see the runbook).
 
 | | |
 |---|---|
@@ -62,6 +64,9 @@ The image runs as a non-root user and has a healthcheck on `/actuator/health/rea
 
 | Method | Path | Access | Purpose |
 |---|---|---|---|
+| GET | `/api/v1/notifications` | any valid token | The caller's notifications, newest first |
+| PATCH | `/api/v1/notifications/{id}/read` | the recipient | Mark one notification read |
+| GET | `/api/v1/admin/reports/summary` | ADMIN | Dashboard summary metrics (course/content totals are null for now) |
 | GET | `/api/v1/notification/info` | any valid token | Service name, version and active profiles |
 | GET | `/actuator/health/readiness`, `/actuator/health/liveness` | public | Probes (readiness includes the database) |
 | GET | `/actuator/prometheus` | public | Metrics (the actuator exposes only health and prometheus, P3-SEC-001) |

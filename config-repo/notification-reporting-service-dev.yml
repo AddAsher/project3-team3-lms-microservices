@@ -1,0 +1,5 @@
+# notification-reporting-service, dev profile. Loads the demo notifications after the schema
+# migrations. See docs/runbook/notification-reporting-service.md, "Demo data".
+spring:
+  flyway:
+    locations: classpath:db/migration,classpath:db/seed/dev

@@ -1,0 +1,141 @@
+openapi: 3.1.0
+info:
+  title: notification-reporting-service
+  version: 0.0.1-SNAPSHOT
+servers:
+- url: /
+security:
+- bearerAuth: []
+paths:
+  /api/v1/notifications:
+    get:
+      tags:
+      - notification-controller
+      summary: The caller's notifications, newest first
+      operationId: list
+      parameters:
+      - name: recipientId
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/NotificationView"
+  /api/v1/notifications/{id}/read:
+    patch:
+      tags:
+      - notification-controller
+      summary: Mark one of the caller's notifications as read
+      operationId: markRead
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: recipientId
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/NotificationView"
+  /api/v1/admin/reports/summary:
+    get:
+      tags:
+      - report-controller
+      summary: Dashboard summary metrics (ADMIN); null means not available yet
+      operationId: summary
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/DashboardSummary"
+  /api/v1/notification/info:
+    get:
+      tags:
+      - service-info-controller
+      summary: "Service name, version, instance (which replica answered) and active\
+        \ profiles (requires a token)"
+      operationId: info
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/ServiceInfoResponse"
+components:
+  schemas:
+    NotificationView:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        recipientId:
+          type: string
+          format: uuid
+        type:
+          type: string
+        message:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        read:
+          type: boolean
+    DashboardSummary:
+      type: object
+      properties:
+        totalCourses:
+          type: integer
+          format: int64
+        totalLearningContent:
+          type: integer
+          format: int64
+        totalEnrollments:
+          type: integer
+          format: int64
+        completedCourses:
+          type: integer
+          format: int64
+        activeLearners:
+          type: integer
+          format: int64
+        courseCompletionRate:
+          type: number
+          format: double
+    ServiceInfoResponse:
+      type: object
+      properties:
+        service:
+          type: string
+        version:
+          type: string
+        instance:
+          type: string
+        profiles:
+          type: array
+          items:
+            type: string
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
