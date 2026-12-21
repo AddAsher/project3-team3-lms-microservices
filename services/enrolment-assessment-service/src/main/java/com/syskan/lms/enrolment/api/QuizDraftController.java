@@ -7,6 +7,7 @@ import com.syskan.lms.enrolment.application.CourseOwnershipClient;
 import com.syskan.lms.enrolment.common.BadRequestException;
 import com.syskan.lms.enrolment.common.NotFoundException;
 import io.github.resilience4j.bulkhead.Bulkhead;
+import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -64,6 +65,19 @@ public class QuizDraftController {
     public List<QuizDraftStorage.SavedQuestion> draft(@PathVariable UUID id, @Valid @RequestBody DraftRequest request,
             JwtAuthenticationToken caller) {
         UUID courseId = storage.draftCourseId(id);
+        return storage.save(id, courseId, generate(courseId, request.lessonId(), request.count(), caller));
+    }
+
+    @PostMapping("/api/v1/assessments/ai-drafts")
+    @PreAuthorize("hasAnyRole('TRAINER','ADMIN')")
+    @Operation(summary = "Generate unsaved AI question-bank suggestions for trainer review")
+    public List<QuizDraftGenerator.Draft> draftQuestionBankQuestions(
+            @Valid @RequestBody CourseDraftRequest request, JwtAuthenticationToken caller) {
+        return generate(request.courseId(), request.lessonId(), request.count(), caller);
+    }
+
+    private List<QuizDraftGenerator.Draft> generate(
+            UUID courseId, UUID lessonId, int count, JwtAuthenticationToken caller) {
         String token = caller.getToken().getTokenValue();
         courseOwnership.requireOwner(courseId, caller);
         ChatModel model = models.getIfAvailable();
@@ -71,19 +85,18 @@ public class QuizDraftController {
             throw new QuizDraftUnavailableException("No quiz model is configured");
         }
         Lesson lesson = breakers.create("quizLesson").run(
-                () -> fetchLessonWithRetry(request.lessonId(), token),
+                () -> fetchLessonWithRetry(lessonId, token),
                 failure -> {
                     if (isMissingLesson(failure)) throw new NotFoundException("Lesson not found");
                     throw new QuizDraftUnavailableException("The content service is unavailable");
                 });
         if (lesson == null || !courseId.equals(lesson.courseId())) {
-            throw new BadRequestException("The lesson must belong to the assessment course");
+            throw new BadRequestException("The lesson must belong to the selected course");
         }
-        return storage.save(id, courseId,
-                new QuizDraftGenerator(model, json, modelBulkhead, prompt ->
-                        breakers.create("quizModel").run(() -> model.call(prompt), failure -> {
-                            throw new QuizDraftUnavailableException("The quiz model is unavailable");
-                        })).generate(lesson.bodyText(), request.count()));
+        return new QuizDraftGenerator(model, json, modelBulkhead, prompt ->
+                breakers.create("quizModel").run(() -> model.call(prompt), failure -> {
+                    throw new QuizDraftUnavailableException("The quiz model is unavailable");
+                })).generate(lesson.bodyText(), count);
     }
 
     private Lesson fetchLessonWithRetry(UUID lessonId, String token) {
@@ -128,5 +141,7 @@ public class QuizDraftController {
     }
 
     public record DraftRequest(@NotNull UUID lessonId, @Min(1) @Max(10) int count) {}
+    public record CourseDraftRequest(
+            @NotNull UUID courseId, @NotNull UUID lessonId, @Min(1) @Max(10) int count) {}
     private record Lesson(UUID courseId, String bodyText) {}
 }

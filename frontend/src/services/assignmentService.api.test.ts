@@ -372,4 +372,37 @@ describe('assignmentService API mode', () => {
       `/assessments/${assessmentId}/questions/${questionId}/approve`,
     );
   });
+
+  test('returns unsaved AI suggestions as editable question-bank questions', async () => {
+    const courseId = 'c8c0b21c-c7bc-4b67-8f5c-b93d432aef61';
+    const lessonId = 'd8f81a38-6948-4cf5-b85f-188cb0b0c1a6';
+    jest.spyOn(apiClient, 'get').mockResolvedValue({
+      data: { content: [{ id: courseId, title: 'Java Fundamentals' }] },
+    });
+    const post = jest.spyOn(apiClient, 'post').mockResolvedValue({
+      data: [{
+        prompt: 'What is a variable?',
+        options: ['A value', 'A loop', 'A method', 'A package'],
+        correctIndex: 2,
+      }],
+    });
+
+    await expect(
+      assignmentService.draftQuestionBankQuestions(1, lessonId, 1, 'Java Fundamentals'),
+    ).resolves.toEqual([{
+      prompt: 'What is a variable?',
+      optionA: 'A value',
+      optionB: 'A loop',
+      optionC: 'A method',
+      optionD: 'A package',
+      correctOption: 'C',
+      points: 1,
+    }]);
+
+    expect(post).toHaveBeenCalledWith('/assessments/ai-drafts', {
+      courseId,
+      lessonId,
+      count: 1,
+    });
+  });
 });

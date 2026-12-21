@@ -257,6 +257,34 @@ paths:
         '404': {description: Assessment or lesson was not found}
         '409': {description: Assessment is no longer eligible for drafting}
         '503': {description: A downstream dependency failed or returned unusable output}
+  /api/v1/assessments/ai-drafts:
+    post:
+      operationId: draftQuestionBankSuggestions
+      description: Generate unsaved question-bank suggestions from a lesson. Requires an administrator or the trainer who owns the course.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [courseId, lessonId, count]
+              properties:
+                courseId: {type: string, format: uuid}
+                lessonId: {type: string, format: uuid}
+                count: {type: integer, minimum: 1, maximum: 10}
+      responses:
+        '200':
+          description: Unsaved question suggestions for trainer review
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/DraftQuestionSuggestion'}
+        '400': {description: Invalid request or lesson text}
+        '401': {description: Authentication required}
+        '403': {description: Administrator or course-owning trainer required}
+        '404': {description: Course or lesson was not found}
+        '503': {description: A downstream dependency failed or returned unusable output}
 components:
   securitySchemes:
     bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
@@ -377,3 +405,15 @@ components:
         correctIndex: {type: integer, minimum: 0, maximum: 3}
         source: {const: AI_DRAFT}
         status: {const: DRAFT}
+    DraftQuestionSuggestion:
+      type: object
+      required: [prompt, options, correctIndex]
+      properties:
+        prompt: {type: string, minLength: 1, maxLength: 500}
+        options:
+          type: array
+          minItems: 4
+          maxItems: 4
+          uniqueItems: true
+          items: {type: string, minLength: 1, maxLength: 250}
+        correctIndex: {type: integer, minimum: 0, maximum: 3}

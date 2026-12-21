@@ -326,10 +326,15 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
                         .with(jwtForLearner(learner)))
                 .andExpect(status().isForbidden());
 
+        assertThatThrownBy(() -> assessments.publish(assessment.id(), author))
+                .isInstanceOf(BadRequestException.class)
+                .hasMessageContaining("approve every AI-drafted question");
+        assertThat(assessments.approveQuestion(assessment.id(), unapprovedQuestion, author).status())
+                .isEqualTo("APPROVED");
         AssessmentResponse published = assessments.publish(assessment.id(), author);
         assertThat(published.status()).isEqualTo("PUBLISHED");
         var learnerQuestions = assessments.questions(assessment.id(), learnerJwt);
-        assertThat(learnerQuestions).hasSize(1);
+        assertThat(learnerQuestions).hasSize(2);
         assertThat(learnerQuestions.getFirst().options()).containsExactly("A", "B", "C", "D");
         enrolments.completeCourse(learner, course, Instant.now());
         assertThat(enrolments.get(enrolment.id(), learnerJwt).status()).isEqualTo("COMPLETED");
@@ -340,11 +345,13 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
                 .isInstanceOf(ConflictException.class);
 
         AttemptResponse attempt = assessments.submit(assessment.id(),
-                new AttemptRequest(List.of(new AttemptRequest.AnswerRequest(manual.id(), List.of(1)))),
+                new AttemptRequest(List.of(
+                        new AttemptRequest.AnswerRequest(manual.id(), List.of(1)),
+                        new AttemptRequest.AnswerRequest(unapprovedQuestion, List.of(0)))),
                 jwt(learner, "ROLE_LEARNER"));
         assertThat(attempt.passed()).isTrue();
-        assertThat(attempt.score()).isEqualTo(5);
-        assertThat(attempt.maximumScore()).isEqualTo(5);
+        assertThat(attempt.score()).isEqualTo(8);
+        assertThat(attempt.maximumScore()).isEqualTo(8);
         assertThat(jdbc.queryForObject(
                 "SELECT enrolment_id FROM assessment_attempts WHERE id = ?", UUID.class, attempt.id()))
                 .isEqualTo(enrolment.id());
@@ -352,7 +359,9 @@ class EnrolmentAssessmentFlowIntegrationTest extends AbstractIntegrationTest {
                 .extracting(AttemptResponse::id).contains(attempt.id());
 
         assertThatThrownBy(() -> assessments.submit(assessment.id(),
-                new AttemptRequest(List.of(new AttemptRequest.AnswerRequest(manual.id(), List.of(1)))),
+                new AttemptRequest(List.of(
+                        new AttemptRequest.AnswerRequest(manual.id(), List.of(1)),
+                        new AttemptRequest.AnswerRequest(unapprovedQuestion, List.of(0)))),
                 jwt(learner, "ROLE_LEARNER")))
                 .isInstanceOf(ConflictException.class);
 

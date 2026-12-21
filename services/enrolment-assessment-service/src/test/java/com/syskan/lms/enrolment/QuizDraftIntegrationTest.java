@@ -101,6 +101,22 @@ class QuizDraftIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
+    void returnsUnsavedSuggestionsForTheQuestionBank() {
+        expectOwner(owner);
+        expectLesson(courseId);
+
+        var suggestions = controller.draftQuestionBankQuestions(
+                new QuizDraftController.CourseDraftRequest(courseId, lessonId, 1), caller);
+
+        assertThat(suggestions).hasSize(1);
+        assertThat(suggestions.getFirst().correctIndex()).isZero();
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM questions WHERE course_id = ?", Integer.class, courseId)).isZero();
+        courses.verify();
+        content.verify();
+    }
+
+    @Test
     void rejectsNonOwnersAndLessonsFromAnotherCourse() {
         expectOwner(UUID.randomUUID());
         assertThatThrownBy(() -> controller.draft(assessmentId, request(), caller))
@@ -131,6 +147,14 @@ class QuizDraftIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(post(path).with(jwtWithRoles("ADMIN")).contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isNotFound());
         mockMvc.perform(post(path).with(jwtWithRoles("LEARNER")).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden());
+
+        String bankDraftBody = json.writeValueAsString(
+                new QuizDraftController.CourseDraftRequest(courseId, lessonId, 1));
+        mockMvc.perform(post("/api/v1/assessments/ai-drafts")
+                        .with(jwtWithRoles("LEARNER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(bankDraftBody))
                 .andExpect(status().isForbidden());
     }
 

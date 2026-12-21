@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { toApiError } from '../../api/errors';
 import { enrollmentService } from '../../services/enrollmentService';
 import type { Enrollment } from '../../types/enrollment';
 import { MOCK_ENROLMENT } from '../../services/env';
 import './CourseEnrollmentAction.css';
 
 type CourseEnrollmentActionProps = {
-  courseId: number;
+  courseId: number | string;
   courseTitle: string;
   learnerId?: string;
   onEnrollmentChange?: () => void;
@@ -59,9 +60,11 @@ export default function CourseEnrollmentAction({
             }
           }
         },
-        () => {
-          if (active)
-            setError('Enrollment status could not be loaded. Please reload and try again.');
+        (cause) => {
+          if (active) {
+            const detail = cause instanceof Error ? cause.message : toApiError(cause).message;
+            setError(`Enrollment status could not be loaded. ${detail}`);
+          }
         },
       )
       .finally(() => {

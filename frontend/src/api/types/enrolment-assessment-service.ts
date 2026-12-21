@@ -312,6 +312,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/assessments/ai-drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Generate unsaved question-bank suggestions from a lesson. Requires an administrator or the trainer who owns the course. */
+        post: operations["draftQuestionBankSuggestions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -431,6 +448,11 @@ export interface components {
             source: "AI_DRAFT";
             /** @constant */
             status: "DRAFT";
+        };
+        DraftQuestionSuggestion: {
+            prompt: string;
+            options: string[];
+            correctIndex: number;
         };
     };
     responses: never;
@@ -1453,6 +1475,71 @@ export interface operations {
             };
             /** @description Assessment is no longer eligible for drafting */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A downstream dependency failed or returned unusable output */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    draftQuestionBankSuggestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    courseId: string;
+                    /** Format: uuid */
+                    lessonId: string;
+                    count: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Unsaved question suggestions for trainer review */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftQuestionSuggestion"][];
+                };
+            };
+            /** @description Invalid request or lesson text */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Administrator or course-owning trainer required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Course or lesson was not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -277,7 +277,8 @@ Note the spelling: P3 paths say **enrolments**.
 | `POST /assessments/{id}/attempts` | `POST /assessments/{id}/attempts` | 201; 403/409 when not allowed |
 | `GET /assessments/{id}/attempts` | `GET /assessments/{id}/attempts` | |
 | `GET/POST /courses/{id}/question-bank`, `/batch`, `DELETE /question-bank/{id}` | `GET/POST /courses/{courseId}/question-bank`, `POST /courses/{courseId}/question-bank/batch`, `DELETE /question-bank/{questionId}` | Shared course question bank; creating an assessment links selected questions to its draft |
-| — | `POST /assessments/{id}/questions/ai-draft` | Spring AI drafts. **503 `AI_UNAVAILABLE`** when the model or its breaker is down: show "AI drafting is unavailable right now. Add questions by hand." and keep the manual form usable; drafts need approval |
+| — | `POST /assessments/ai-drafts` | Returns unsaved Spring AI suggestions for the question-bank form. Trainers can edit/remove suggestions, add questions, and save reviewed questions through the normal question-bank API |
+| — | `POST /assessments/{id}/questions/ai-draft` | Legacy persisted drafts. **503 `AI_UNAVAILABLE`** when the model or its breaker is down; pending AI questions must be approved before publishing |
 | — | `GET /assessments/{id}/review-questions` | Owner-only response supplies persisted AI-draft review metadata and answer keys after refresh |
 | `POST /assessments/{id}/archive`, `DELETE /assessments/{id}` | `PATCH /assessments/{id}/archive`, `DELETE /assessments/{id}` | Archive published assessments; delete drafts and return bank questions |
 | `GET /assessments/{id}/results` (trainer) | `GET /assessments/{id}/results` | Owner-scoped learner attempts and scores |

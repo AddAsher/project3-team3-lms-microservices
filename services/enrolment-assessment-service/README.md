@@ -87,6 +87,7 @@ The image runs as a non-root user and has a healthcheck on `/actuator/health/rea
 | GET/POST | `/api/v1/courses/{courseId}/question-bank` | course owner or admin | List or add course-bank questions |
 | POST | `/api/v1/courses/{courseId}/question-bank/batch` | course owner or admin | Add multiple course-bank questions |
 | DELETE | `/api/v1/question-bank/{questionId}` | course owner or admin | Delete an unused bank question |
+| POST | `/api/v1/assessments/ai-drafts` | course owner or admin | Generate unsaved question-bank suggestions for review and editing |
 | POST | `/api/v1/assessments/{id}/questions/ai-draft` | course owner or admin | Generate draft questions from a lesson |
 
 ## AI quiz drafting
@@ -95,10 +96,14 @@ Configure `CONTENT_SERVICE_URL` and `COURSE_SERVICE_URL` when using Compose serv
 For OpenAI, set `AI_CHAT_PROVIDER=openai` and supply `OPENAI_API_KEY` through your environment.
 CI uses a stub model and no provider key.
 
+The trainer UI uses `POST /api/v1/assessments/ai-drafts` to receive unsaved suggestions. The trainer can edit
+or remove them, add questions, and save the accepted set through the normal question-bank endpoint before
+creating an assessment from the bank.
+
 An administrator or the trainer who owns the course can call
 `POST /api/v1/assessments/{id}/questions/ai-draft` on an existing draft assessment with
 `lessonId` and `count` (1 to 10). The lesson must belong to that course.
-The generated questions are stored with source `AI_DRAFT` and status `DRAFT`.
-The assessment owner must approve the questions through the assessment review workflow before publishing.
+This legacy endpoint stores generated questions with source `AI_DRAFT` and status `DRAFT`; the assessment
+owner must approve every generated question through the assessment review workflow before publishing.
 Learner question responses omit correct-answer data. A learner must have a confirmed or completed enrolment
 before viewing or submitting assessment content; the attempt is associated with that enrolment.

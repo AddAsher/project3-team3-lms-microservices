@@ -529,6 +529,30 @@ export const assignmentService = {
     return data.flatMap((module) => module.lessons);
   },
 
+  async draftQuestionBankQuestions(
+    courseId: EntityId,
+    lessonId: EntityId,
+    count: number,
+    courseTitle?: string,
+  ): Promise<NewQuestion[]> {
+    if (MOCK_ENROLMENT) {
+      throw new Error('AI quiz drafting requires the live enrolment-assessment service.');
+    }
+    const backendCourseId = await resolveBackendCourseId(courseId, courseTitle);
+    const { data } = await apiClient.post<
+      Array<{ prompt: string; options: string[]; correctIndex: number }>
+    >('/assessments/ai-drafts', { courseId: backendCourseId, lessonId, count });
+    return data.map(({ prompt, options, correctIndex }) => ({
+      prompt,
+      optionA: options[0],
+      optionB: options[1],
+      optionC: options[2],
+      optionD: options[3],
+      correctOption: answerOptions[correctIndex] ?? 'A',
+      points: 1,
+    }));
+  },
+
   async draftAssessmentQuestions(
     assessmentId: EntityId,
     lessonId: EntityId,

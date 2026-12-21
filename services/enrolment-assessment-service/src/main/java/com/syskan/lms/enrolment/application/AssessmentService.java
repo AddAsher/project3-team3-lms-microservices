@@ -291,6 +291,14 @@ public class AssessmentService {
             if (!"DRAFT".equals(getRaw(assessmentId).status())) {
                 throw new ConflictException("Only a draft assessment can be published");
             }
+            int pendingAiQuestions = jdbc.queryForObject("""
+                    SELECT count(*) FROM questions
+                    WHERE assessment_id = ? AND source = 'AI_DRAFT' AND status = 'DRAFT'
+                    """, Integer.class, assessmentId);
+            if (pendingAiQuestions > 0) {
+                throw new BadRequestException(
+                        "Review and approve every AI-drafted question before publishing");
+            }
             int count = jdbc.queryForObject("""
                     SELECT count(*) FROM questions
                     WHERE assessment_id = ? AND status = 'APPROVED'

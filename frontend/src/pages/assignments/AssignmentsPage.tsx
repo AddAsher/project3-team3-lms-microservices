@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { userHasRole } from '../../auth/roles';
 import type { FormEvent } from 'react';
+import { toApiError } from '../../api/errors';
 import { useAuth } from '../../context/AuthContext';
 import { assignmentService } from '../../services/assignmentService';
 import type {
@@ -639,51 +640,38 @@ function TrainerAssessments() {
     }
   }
 
-  async function createAIAssessment() {
+  async function createAIQuestionDraft() {
     if (
       courseId === null ||
       selectedLessonId === '' ||
-      !title.trim() ||
-      attemptLimit < 1 ||
       !Number.isInteger(aiQuestionCount) ||
       aiQuestionCount < 1 ||
       aiQuestionCount > 10
     ) {
-      setError('Enter a title, choose a lesson, and set valid attempt and AI question counts.');
+      setError('Choose a lesson and set a valid AI question count.');
       return;
     }
     setAiDrafting(true);
     setError('');
     try {
-      const createdAssessment = await assignmentService.createAssessment(
+      const generated = await assignmentService.draftQuestionBankQuestions(
         courseId,
-        {
-          title,
-          attemptLimit,
-          questionIds: [],
-        },
+        selectedLessonId,
+        aiQuestionCount,
         courses.find((course) => String(course.id) === String(courseId))?.title,
       );
-      setAssessments((current) => [createdAssessment, ...current]);
-      setTitle('');
-      try {
-        const generated = await assignmentService.draftAssessmentQuestions(
-          createdAssessment.id,
-          selectedLessonId,
-          aiQuestionCount,
+      setQuestionForms((current) => {
+        const hasUnsavedContent = current.some((question) =>
+          [question.prompt, question.optionA, question.optionB, question.optionC, question.optionD]
+            .some((value) => value.trim()),
         );
-        setAiDraftQuestions((current) => ({
-          ...current,
-          [String(createdAssessment.id)]: generated,
-        }));
-        setMessage(
-          `Assessment draft created with ${generated.length} AI-drafted question${generated.length === 1 ? '' : 's'}. Review and approve them before publishing.`,
-        );
-      } catch {
-        setError('Assessment draft was created, but AI questions could not be generated.');
-      }
+        return [...(hasUnsavedContent ? current : []), ...generated];
+      });
+      setMessage(
+        `Generated ${generated.length} AI-drafted question${generated.length === 1 ? '' : 's'}. Review or edit them, then save them to the question bank.`,
+      );
     } catch {
-      setError('Assessment draft could not be created.');
+      setError('AI questions could not be generated.');
     } finally {
       setAiDrafting(false);
     }
@@ -768,8 +756,10 @@ function TrainerAssessments() {
       );
       setMessage(`Assessment ${status === 'publish' ? 'published' : 'archived'}.`);
       setError('');
-    } catch {
-      setError(`Assessment could not be ${status === 'publish' ? 'published' : 'archived'}.`);
+    } catch (cause) {
+      const action = status === 'publish' ? 'published' : 'archived';
+      const detail = cause instanceof Error ? cause.message : toApiError(cause).message;
+      setError(`Assessment could not be ${action}: ${detail}`);
     }
   }
 
@@ -975,7 +965,7 @@ function TrainerAssessments() {
               <button type="submit">Create draft</button>
               <button
                 type="button"
-                onClick={() => void createAIAssessment()}
+                onClick={() => void createAIQuestionDraft()}
                 disabled={
                   aiDrafting ||
                   !assignmentService.isAIDraftingAvailable() ||
@@ -983,7 +973,7 @@ function TrainerAssessments() {
                   draftLessons.length === 0
                 }
               >
-                {aiDrafting ? 'Creating AI Draft…' : 'Create AI Draft'}
+                {aiDrafting ? 'Generating AI Questions…' : 'Create AI Draft'}
               </button>
             </form>
           </section>
@@ -1010,6 +1000,13 @@ function TrainerAssessments() {
                     >
                       Publish
                     </button>
+                    {(aiDraftQuestions[String(assessment.id)] ?? []).some(
+                      (question) => question.status === 'DRAFT',
+                    ) && (
+                      <p role="status">
+                        Review and approve every AI-drafted question before publishing.
+                      </p>
+                    )}
                     <button
                       type="button"
                       aria-label={`Delete ${assessment.title}`}

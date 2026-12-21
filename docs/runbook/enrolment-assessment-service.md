@@ -125,12 +125,15 @@ port `8084` directly or through the gateway on port `8080`.
 | GET/POST | `/api/v1/courses/{courseId}/question-bank` | Course-owning trainer or admin | List or add course-bank questions |
 | POST | `/api/v1/courses/{courseId}/question-bank/batch` | Course-owning trainer or admin | Add a batch of course-bank questions |
 | DELETE | `/api/v1/question-bank/{questionId}` | Course-owning trainer or admin | Delete an unused bank question |
+| POST | `/api/v1/assessments/ai-drafts` | Course-owning trainer or admin | Generate unsaved suggestions for review and editing in the question-bank form |
 | POST | `/api/v1/assessments/{id}/questions/ai-draft` | Course-owning trainer or admin | Draft 1–10 questions from a lesson in the same course; drafts require review and approval |
 
-Assessment creation requires a title; omitted `passMark` and `attemptLimit` default to `75` and `1`. A new
-assessment is a `DRAFT` and may be created before it has questions, but publishing requires at least one approved
-question. Questions added through `POST /api/v1/assessments/{id}/questions` are approved immediately; AI-drafted
-questions start as `DRAFT` and must be approved with the question approval endpoint before publishing.
+The trainer UI uses the unsaved suggestion endpoint, then saves reviewed or edited questions through the normal
+question-bank endpoint. Assessment creation requires a title; omitted `passMark` and `attemptLimit` default to
+`75` and `1`. A new assessment is a `DRAFT` and may be created before it has questions, but publishing requires
+at least one approved question. Questions added through the normal assessment or question-bank endpoints are
+approved immediately. The legacy assessment AI-draft endpoint stores questions as `DRAFT`; all such questions
+must be approved before that assessment can be published.
 
 For enrolment, poll `GET /api/v1/enrolments/{id}` (or the `/courses/{courseId}/enrolments/me` endpoint) after the `202`
 response until the status is `CONFIRMED` or `REJECTED`. `PENDING` is an expected intermediate status. A repeated request
