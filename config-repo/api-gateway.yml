@@ -141,6 +141,59 @@ spring:
               uri: ${NOTIFICATION_URI:http://notification-reporting-service:8086}
               predicates:
                 - Path=/api/v1/notifications/**,/api/v1/admin/reports/**,/api/v1/notification/**
+            # Knowledge assistant (P4, its own repo; ASSUMPTIONS D-25). Only these methods and paths are routed.
+            # P3 works without it: while it is down these answer 503. Questions and uploads may take longer than
+            # the normal response timeout; Retry never repeats a POST, so a question is never paid for twice.
+            # Origin is removed because the gateway already handles CORS: the assistant would add the CORS headers
+            # a second time, and browsers refuse duplicates.
+            - id: rag-assistant-ask
+              uri: ${RAG_ASSISTANT_URI:http://rag-assistant:8000}
+              predicates:
+                - Path=/api/v1/ask
+                - Method=POST
+              filters:
+                - RemoveRequestHeader=Origin
+                - name: MaxContentLength
+                  args:
+                    max-size: 64KB
+                    code: REQUEST_TOO_LARGE
+                    message: The request is too large
+              metadata:
+                response-timeout: ${lms.gateway.assistant.response-timeout-ms}
+            - id: rag-assistant-upload
+              uri: ${RAG_ASSISTANT_URI:http://rag-assistant:8000}
+              predicates:
+                - Path=/api/v1/documents
+                - Method=POST
+              filters:
+                - RemoveRequestHeader=Origin
+                # A 20 MB file plus the other form fields.
+                - name: MaxContentLength
+                  args:
+                    max-size: 21MB
+                    code: FILE_TOO_LARGE
+                    message: The file is too large
+              metadata:
+                response-timeout: ${lms.gateway.assistant.response-timeout-ms}
+            - id: rag-assistant-document-status
+              uri: ${RAG_ASSISTANT_URI:http://rag-assistant:8000}
+              predicates:
+                - Path=/api/v1/documents/*
+                - Method=GET
+              filters:
+                - RemoveRequestHeader=Origin
+            - id: rag-assistant-reindex
+              uri: ${RAG_ASSISTANT_URI:http://rag-assistant:8000}
+              predicates:
+                - Path=/api/v1/reindex
+                - Method=POST
+              filters:
+                - RemoveRequestHeader=Origin
+                - name: MaxContentLength
+                  args:
+                    max-size: 64KB
+                    code: REQUEST_TOO_LARGE
+                    message: The request is too large
             # Last of the course paths: everything else under /api/v1/courses.
             - id: course-service
               uri: ${COURSE_URI:http://course-service:8082}
@@ -168,6 +221,10 @@ lms:
     revocation:
       topic: lms.identity.events
       marker-ttl: 20m
+    # How long the assistant may take to answer a question or accept an upload, in milliseconds (D-25). Every
+    # other route keeps the httpclient response-timeout above. The edge (infra/edge) waits a little longer.
+    assistant:
+      response-timeout-ms: 60000
     # Aggregated Swagger (D-19): the /v3/api-docs/<service> routes above. false in prod.
     api-docs:
       enabled: true
@@ -227,6 +284,11 @@ lms:
         # notification-reporting-service
         - { method: GET, path: /api/v1/notifications, access: authenticated }
         - { method: PATCH, path: /api/v1/notifications/*/read, access: authenticated }
+        # knowledge assistant (P4, D-25): anyone signed in may ask, only admins manage documents
+        - { method: POST, path: /api/v1/ask, access: authenticated }
+        - { method: POST, path: /api/v1/documents, access: ADMIN }
+        - { method: GET, path: /api/v1/documents/*, access: ADMIN }
+        - { method: POST, path: /api/v1/reindex, access: ADMIN }
         # every service's /api/v1/<pkg>/info
         - { method: GET, path: /api/v1/*/info, access: authenticated }
 

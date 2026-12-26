@@ -58,7 +58,8 @@ abstract class AbstractGatewayTest {
     static final int MANAGEMENT_PORT = freePort();
 
     static {
-        for (String service : new String[] {"identity", "course", "content", "enrolment", "review", "notification"}) {
+        for (String service : new String[] {"identity", "course", "content", "enrolment", "review", "notification",
+            "rag_assistant"}) {
             WireMockServer server = new WireMockServer(options().dynamicPort());
             server.start();
             server.stubFor(any(anyUrl()).willReturn(okJson("{\"service\":\"" + service + "\"}")));

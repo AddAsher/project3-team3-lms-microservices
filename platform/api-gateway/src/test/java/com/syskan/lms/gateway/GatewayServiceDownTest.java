@@ -56,6 +56,7 @@ class GatewayServiceDownTest {
             closedPort = socket.getLocalPort();
         }
         registry.add("REVIEW_URI", () -> "http://localhost:" + closedPort);
+        registry.add("RAG_ASSISTANT_URI", () -> "http://localhost:" + closedPort);
         registry.add("COURSE_URI", () -> "http://localhost:" + SLOW_COURSE.port());
         registry.add("JWKS_URI", TestJwts::jwksUri);
         TestRedis.register(registry, 2);
@@ -101,6 +102,16 @@ class GatewayServiceDownTest {
                 .expectBody()
                 .jsonPath("$.code").isEqualTo("SERVICE_UNAVAILABLE")
                 .jsonPath("$.path").isEqualTo("/api/v1/notifications");
+    }
+
+    @Test
+    void aQuestionWhileTheAssistantIsDownGives503Json() {
+        client().post().uri("/api/v1/ask").contentType(MediaType.APPLICATION_JSON).bodyValue("{}").exchange()
+                .expectStatus().isEqualTo(503)
+                .expectHeader().valueEquals(GatewayHeaders.REJECTED_BY, "api-gateway")
+                .expectBody()
+                .jsonPath("$.code").isEqualTo("SERVICE_UNAVAILABLE")
+                .jsonPath("$.path").isEqualTo("/api/v1/ask");
     }
 
     @Test

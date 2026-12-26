@@ -295,6 +295,8 @@ services:
       LMS_RATE_LIMIT_USER_PER_MINUTE: ${LMS_RATE_LIMIT_USER_PER_MINUTE:-100}
       LMS_RATE_LIMIT_AUTH_IP_PER_MINUTE: ${LMS_RATE_LIMIT_AUTH_IP_PER_MINUTE:-20}
       LMS_TRUSTED_PROXIES: ${LMS_TRUSTED_PROXIES:-}
+      # The knowledge assistant (P4, its own repo and compose file, D-25). Optional: without it, 503 on its paths.
+      RAG_ASSISTANT_URI: ${RAG_ASSISTANT_URI:-http://rag-assistant:8000}
     depends_on:
       config-server:
         condition: service_healthy
