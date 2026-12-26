@@ -1,3 +1,4 @@
+import { assistantRoutes } from './assistantRoutes';
 import { commonRoutes } from './commonRoutes';
 import { contentRoutes } from './contentRoutes';
 import { courseRoutes } from './courseRoutes';
@@ -18,6 +19,7 @@ export const allRoutes: AppRoute[] = [
   ...enrollmentRoutes,
   ...reviewRoutes,
   ...notificationRoutes,
+  ...assistantRoutes,
 ];
 
 /** Sidebar links (routes with `nav`), sorted by `order`; routes without an order go last. */

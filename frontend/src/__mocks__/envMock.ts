@@ -9,4 +9,5 @@ export const MOCK_CONTENT = true;
 export const MOCK_ENROLMENT = true;
 export const MOCK_REVIEW = true;
 export const MOCK_NOTIFICATION = true;
+export const MOCK_ASSISTANT = true;
 export const MOCK_LATENCY_MS = 0;

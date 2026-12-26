@@ -130,6 +130,7 @@ The other API scripts, each with one PASS/FAIL line per check:
 |---|---|---|---|---|
 | `tests\api\identity-flow.ps1` | sign-up, sign-in, refresh, lockout, admin API, JWKS | yes | yes (`-BaseUrl`, `-SkipCertificateCheck`) | no: uses seed users |
 | `tests\api\gateway-security.ps1` | token and role checks, revocation, rate limits, headers | yes | yes (same) | no: uses seed users |
+| `tests\api\assistant.ps1` | Knowledge Assistant (P4) through the gateway; needs the P4 stack too | yes (`-StubMode` while P4 runs its stubs) | no | no |
 | `tests\api\swagger-check.ps1` | aggregated Swagger UI | yes | yes (same) | no: Swagger is off |
 | `tests\api\ha-drill.ps1`, `ha-scale.ps1` | replica kill under load, scale out | dev HA only | no | no |
 | `scripts\recovery-drill.ps1` | Postgres kill, backup and restore | no | yes | yes |
