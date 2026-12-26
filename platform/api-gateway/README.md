@@ -80,7 +80,8 @@ who said no.
 | 404 | `NOT_FOUND` | valid token, no route for the path | |
 | 429 | `RATE_LIMITED` | over a rate limit | `Retry-After` (whole seconds, at least 1), `X-RateLimit-Remaining`, `-Replenish-Rate`, `-Burst-Capacity`, `-Requested-Tokens` |
 | 503 | `SERVICE_UNAVAILABLE` | identity's keys can't be fetched (token can't be checked), or the target service is down | |
-| 504 | `GATEWAY_TIMEOUT` | the service took longer than 10 s | |
+| 413 | `REQUEST_TOO_LARGE`, `FILE_TOO_LARGE` | a question over 64 KB or an upload over 21 MB for the knowledge assistant | |
+| 504 | `GATEWAY_TIMEOUT` | the service took longer than 10 s (`/api/v1/ask`: 60 s) | |
 
 ## Token check: JWKS cache
 
@@ -197,6 +198,27 @@ the general `/api/v1/courses/**` and `/api/v1/enrolments/**` routes.
 | 8 | | `/api/v1/courses`, `/api/v1/courses/**`, `/api/v1/course/**` | course (`COURSE_URI`) |
 
 Each address variable defaults to the compose hostname, e.g. `IDENTITY_URI=http://identity-service:8081`.
+
+### Knowledge assistant (P4)
+
+Four routes lead to the P4 RAG API, which lives in its own repo and is **optional**: without it these paths answer
+503 and the rest of the LMS works as usual (ASSUMPTIONS D-25).
+
+| Route id | Method and path | Roles | Largest request | Timeout |
+|---|---|---|---|---|
+| `rag-assistant-ask` | `POST /api/v1/ask` | any signed-in role | 64 KB | 60 s |
+| `rag-assistant-upload` | `POST /api/v1/documents` | ADMIN | 21 MB | 10 s |
+| `rag-assistant-document-status` | `GET /api/v1/documents/{id}` | ADMIN | | 10 s |
+| `rag-assistant-reindex` | `POST /api/v1/reindex` | ADMIN | 64 KB | 10 s |
+
+- **Address:** `RAG_ASSISTANT_URI`, default `http://rag-assistant:8000`. P4 joins `lms-net` under that name with its
+  `compose.p3.yml`.
+- **Timeout:** `lms.gateway.assistant.response-timeout-ms`, set as route metadata, so the other routes keep 10 s.
+- **Size:** the `MaxContentLength` filter checks the `Content-Length` header before the body is read. A request
+  without that header passes; P4 checks the size again.
+- **Retries:** questions and uploads are POSTs, so they are never repeated.
+- **CORS:** P4 has CORS settings of its own, so these routes remove `Origin` and only the gateway answers it.
+- **Check it:** `.\tests\api\assistant.ps1 -StubMode` with both stacks running.
 
 ### Adding a route
 
@@ -317,6 +339,8 @@ WireMock stands in for the six services and identity's JWKS (an RSA key pair is 
   `/v3/api-docs`.
 - `RetryFilterTest`: GET and HEAD retried on 502, 503 and a reset connection (at most 3 tries); 500 and every
   POST/PUT not retried.
+- `AssistantRouteTest`, `AssistantTimeoutTest`: the P4 routes, size limits, one CORS header, no repeated POST, and the
+  longer timeout for `/ask` only.
 - `ReplicaRotatingResolverGroupTest`: replicas in turn, the others as fallback; a real Reactor Netty client alternates
   between two servers.
 - `TrustedProxiesTest`, `ClientIpKeyResolverTest`: exact and CIDR proxies; a forged `X-Forwarded-For` is ignored

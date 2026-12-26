@@ -20,6 +20,7 @@ describe('routeRegistry', () => {
         '/reviews',
         '/notifications',
         '/dashboard',
+        '/assistant',
       ]),
     );
     expect(new Set(paths).size).toBe(paths.length);
@@ -65,6 +66,15 @@ describe('routeRegistry', () => {
     test('a user with several roles sees the links of each', () => {
       expect(labels(['LEARNER', 'TRAINER'])).toEqual(['All', 'Staff', 'Empty']);
     });
+
+    test.each(['LEARNER', 'TRAINER', 'ADMIN'] as const)(
+      '%s sees the Knowledge Assistant in the real menu',
+      (role) => {
+        expect(navItemsForRoles(navItems, [role])).toContainEqual(
+          expect.objectContaining({ path: '/assistant', label: 'Knowledge Assistant' }),
+        );
+      },
+    );
 
     test('a signed-out user sees nothing', () => {
       expect(labels(null)).toEqual([]);

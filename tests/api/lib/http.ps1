@@ -63,12 +63,14 @@ if ($null -eq (Get-Variable -Name LmsHttpClient -Scope Script -ErrorAction Silen
       Status   the HTTP status (int), or 0 when there was no answer (connection refused, timeout);
       Headers  a hashtable (keys case-insensitive) of response and content headers, values joined with ",";
       Body     the body as UTF-8 text, or the error message when Status is 0.
+    -Content takes any HttpContent instead of -Json, e.g. MultipartFormDataContent for an upload.
 #>
 function Send-LmsHttp {
     param(
         [string] $Method = 'GET',
         [Parameter(Mandatory = $true)] [string] $Url,
         [string] $Json = $null,
+        [object] $Content = $null,
         [hashtable] $Headers = @{},
         [int] $TimeoutSec = 15
     )
@@ -79,6 +81,7 @@ function Send-LmsHttp {
     if ($null -ne $Json -and $Json -ne '') {
         $request.Content = New-Object System.Net.Http.StringContent($Json, [System.Text.Encoding]::UTF8, 'application/json')
     }
+    if ($null -ne $Content) { $request.Content = $Content }
     $cts = New-Object System.Threading.CancellationTokenSource([TimeSpan]::FromSeconds($TimeoutSec))
     $response = $null
     try {

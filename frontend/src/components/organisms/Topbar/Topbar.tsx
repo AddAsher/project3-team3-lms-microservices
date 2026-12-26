@@ -5,6 +5,7 @@ import { useAuth } from '../../../context/AuthContext';
 import { sortRoles } from '../../../auth/roles';
 import {
   IS_DEV,
+  MOCK_ASSISTANT,
   MOCK_CONTENT,
   MOCK_COURSE,
   MOCK_ENROLMENT,
@@ -14,7 +15,7 @@ import {
 } from '../../../services/env';
 
 /** Modules running on mock data (VITE_MOCK_<MODULE>), shown in dev so nobody demos a mock by accident. */
-const mockedModules = () =>
+const mockSwitches = () =>
   [
     ['identity', MOCK_IDENTITY],
     ['course', MOCK_COURSE],
@@ -22,9 +23,8 @@ const mockedModules = () =>
     ['enrolment', MOCK_ENROLMENT],
     ['review', MOCK_REVIEW],
     ['notification', MOCK_NOTIFICATION],
-  ]
-    .filter(([, mocked]) => mocked)
-    .map(([name]) => name as string);
+    ['assistant', MOCK_ASSISTANT],
+  ] as const;
 import { Avatar, Badge, RoleBadge } from '../../atoms';
 import { DevRoleSwitcher } from '../DevRoleSwitcher/DevRoleSwitcher';
 
@@ -92,7 +92,8 @@ export const Topbar = ({
   };
 
   const fullName = user ? `${user.firstName} ${user.lastName}` : '';
-  const mocked = mockedModules();
+  const switches = mockSwitches();
+  const mocked = switches.filter(([, on]) => on).map(([name]) => name);
 
   return (
     <header className="mx-4 mt-4 flex h-16 items-center gap-2 rounded-card bg-surface px-4 shadow-card sm:mx-6">
@@ -114,7 +115,7 @@ export const Topbar = ({
           variant="amber"
           title={`Mock data (VITE_MOCK_<MODULE>, docs/FRONTEND.md): ${mocked.join(', ')}`}
         >
-          Mock: {mocked.length === 6 ? 'all' : mocked.join(', ')}
+          Mock: {mocked.length === switches.length ? 'all' : mocked.join(', ')}
         </Badge>
       )}
       {/* Identity mock only: with the real API a role changes when an admin changes it. */}

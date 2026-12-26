@@ -65,6 +65,7 @@ One switch per module, in `frontend/.env.local` (copy [`frontend/.env.example`](
 | `VITE_MOCK_ENROLMENT` | `false` (real) | Dennis (M4) | `services/enrollmentService.ts`, `services/assignmentService.ts` |
 | `VITE_MOCK_REVIEW` | `false` (real) | Vera (M5) | `services/reviewService.ts` |
 | `VITE_MOCK_NOTIFICATION` | `false` (real) | Mike (M6) | `services/api.ts` (`notificationApi`, `reportApi`) |
+| `VITE_MOCK_ASSISTANT` | `false` (real, needs P4) | Albert (P4 M5) | `services/assistantService.ts` |
 | `VITE_USE_MOCK_API` | `false` | — | `true` = every module mocked (offline demo, P2's switch) |
 
 - **When you wire your module, set your switch to `false` in your `.env.local`.** When your pages
@@ -326,6 +327,22 @@ P3 notifications are addressed by the JWT's subject (the caller). The frontend s
 `contracts/openapi/identity-service.yaml` (ME7). `types/auth.ts` (`User`, `Role`, `UserStatus`) and the
 request/response types in `services/identity/identityTypes.ts` are aliases of the generated
 `api/types/identity-service.ts`; only `ListUsersParams` and `IdentityImplementation` are the app's own.
+
+### Albert — Knowledge Assistant (P4, `VITE_MOCK_ASSISTANT`)
+
+`pages/assistant/*`, `services/assistantService.ts`, `services/assistant/assistantMock.ts`,
+`routes/assistantRoutes.tsx`. One call: `POST /ask` with `question` and `session_id`. Decisions: ASSUMPTIONS
+**D-25**.
+
+- **To see real responses**, start P4 with its `compose.p3.yml` (see the P4 README). Without P4 the page says
+  "The assistant isn't available right now." and offers Retry.
+- **The conversation is only in React state.** Never put questions or answers in `localStorage`,
+  `sessionStorage`, a log or an analytics call. A reload or "New conversation" clears it.
+- **Answers are plain text.** They can repeat text from an uploaded document, so don't render them as HTML or
+  Markdown.
+- **The page waits up to 65 s**, a little longer than the gateway (60 s), and never resends a question by itself.
+- The contract, `contracts/openapi/rag-assistant.yaml`, is generated in the P4 repo
+  (`python -m scripts.export_openapi --yaml ...`). Don't edit it here.
 
 ## 9. API contracts and generated types
 

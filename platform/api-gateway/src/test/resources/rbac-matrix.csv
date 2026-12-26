@@ -278,3 +278,23 @@ DELETE,/api/v1/courses/123,anonymous,401
 DELETE,/api/v1/courses/123,LEARNER,forwarded
 DELETE,/api/v1/courses/123,TRAINER,forwarded
 DELETE,/api/v1/courses/123,ADMIN,forwarded
+# POST /api/v1/ask -> authenticated (knowledge assistant, D-25)
+POST,/api/v1/ask,anonymous,401
+POST,/api/v1/ask,LEARNER,forwarded
+POST,/api/v1/ask,TRAINER,forwarded
+POST,/api/v1/ask,ADMIN,forwarded
+# POST /api/v1/documents -> ADMIN (knowledge assistant, D-25)
+POST,/api/v1/documents,anonymous,401
+POST,/api/v1/documents,LEARNER,403
+POST,/api/v1/documents,TRAINER,403
+POST,/api/v1/documents,ADMIN,forwarded
+# GET /api/v1/documents/doc-1 -> ADMIN (knowledge assistant, D-25)
+GET,/api/v1/documents/doc-1,anonymous,401
+GET,/api/v1/documents/doc-1,LEARNER,403
+GET,/api/v1/documents/doc-1,TRAINER,403
+GET,/api/v1/documents/doc-1,ADMIN,forwarded
+# POST /api/v1/reindex -> ADMIN (knowledge assistant, D-25)
+POST,/api/v1/reindex,anonymous,401
+POST,/api/v1/reindex,LEARNER,403
+POST,/api/v1/reindex,TRAINER,403
+POST,/api/v1/reindex,ADMIN,forwarded

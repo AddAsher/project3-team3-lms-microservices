@@ -16,7 +16,7 @@
     Works in Windows PowerShell 5.1 and PowerShell 7. Exits with the script's exit code.
 
 .PARAMETER Script
-    smoke, identity-flow, gateway-security or swagger-check.
+    smoke, identity-flow, gateway-security, swagger-check or assistant.
 
 .PARAMETER BaseUrl
     The gateway as seen from this machine, e.g. https://localhost:8443 (stage, prod-like). Default: dev's gateway.
@@ -25,6 +25,9 @@
 .PARAMETER SkipCertificateCheck
     Passed on: accept the self-signed certificate of the stage / prod-like edge (ASSUMPTIONS D-22).
 
+.PARAMETER StubMode
+    Only for assistant, passed on: P4 runs its stubs.
+
 .EXAMPLE
     .\tests\api\run-in-pwsh7.ps1 smoke
 
@@ -32,10 +35,11 @@
     .\tests\api\run-in-pwsh7.ps1 smoke -BaseUrl https://localhost:8443 -SkipCertificateCheck
 #>
 param(
-    [ValidateSet('smoke', 'identity-flow', 'gateway-security', 'swagger-check')]
-    [string] $Script = $(throw '-Script is required: smoke, identity-flow, gateway-security or swagger-check'),
+    [ValidateSet('smoke', 'identity-flow', 'gateway-security', 'swagger-check', 'assistant')]
+    [string] $Script = $(throw '-Script is required: smoke, identity-flow, gateway-security, swagger-check or assistant'),
     [string] $BaseUrl = '',
-    [switch] $SkipCertificateCheck
+    [switch] $SkipCertificateCheck,
+    [switch] $StubMode
 )
 
 Set-StrictMode -Version Latest
@@ -63,6 +67,7 @@ switch ($Script) {
     'smoke'         { $scriptArgs += @('-HostName', $hostName) }
     'swagger-check' { $scriptArgs += @('-HostName', $hostName) }
     'identity-flow' { $scriptArgs += @('-Identity', "http://${hostName}:8081") }
+    'assistant'     { if ($StubMode) { $scriptArgs += '-StubMode' } }
 }
 
 & docker run --rm -v '/var/run/docker.sock:/var/run/docker.sock' -v "${repoRoot}:/repo" -w /repo $image `

@@ -398,3 +398,22 @@ How to run it, the shared layer, and how each owner wires a module to the real A
   - **CI:** the `frontend` job in `ci.yml` (path filter: `frontend/**`, `contracts/openapi/**`, the workflow; everything on dev/main): Node 22, `npm ci`, ESLint, `check:api`, Jest with the coverage gate (numbers in the job summary), build, bundle check, and Cypress on the mocks (under a minute). `ci-ok` includes it. The `stack` job builds and starts the web container and checks the page, a client-side route and its headers. `security.yml` scans the web image with Trivy (`image (web)`), and the dependency scan reads `frontend/package-lock.json` (Trivy skips dev dependencies).
 - **Known limits:** a duplicated browser tab copies `sessionStorage`, so both tabs hold the same refresh token; whichever refreshes second is refused (reuse) and signs out. The API-mode Cypress specs (`npm run test:e2e:api`) need the stack and run on a developer machine, not in CI.
 - **Why:** the P2 app already had the pages, tests and accessibility work; changing only the API layer and the identity pages kept the 95% gate and let each owner wire their own module behind a switch, without blocking anyone. Memory plus `sessionStorage` limits what a script injected into the page could take to a short-lived token and a refresh token that dies with the tab, and the single-flight refresh is needed because P3 refresh tokens are single use.
+
+## D-25 Knowledge Assistant (P4)
+
+The P4 RAG API answers questions about course documents. It has its own repo; the chat page and the gateway routes are here.
+
+- **Decision:**
+  - **The browser only talks to the gateway**, as for every other module (D-24). The gateway checks the token and role, applies the rate limits and forwards four endpoints: `POST /api/v1/ask` (any signed-in role), and `POST /api/v1/documents`, `GET /api/v1/documents/{id}` and `POST /api/v1/reindex` (ADMIN). Nothing else of P4 can be reached, for example its `/docs`.
+  - **P4 is optional.** No container waits for it. Without it these paths answer 503 and the page says so. Its address is `RAG_ASSISTANT_URI`.
+  - **`/ask` may take 60 s**, because a language model can be slow; every other route keeps 10 s. The edge waits 62 s and the page 65 s, so the gateway's own 504 arrives first. A question is **never repeated automatically**: a second try would cost a second model call and could add the question to the conversation twice. The user presses Retry.
+  - **Size limits:** 64 KB for a question and 21 MB for an upload at the gateway, 21 MB at the edge for uploads. P4's own limit is 20 MB per file; the extra 1 MB is for the rest of the form.
+  - **The page sends only the question and the session id.** Who the user is comes from the token.
+  - **The conversation stays in React state**: not in browser storage, not in a log. A reload clears it.
+  - **Answers and source names are shown as plain text**, because they can contain text from uploaded documents, including HTML or a harmful link.
+- **Known limits:**
+  - Valid uploads are held in the gateway's memory while they are forwarded, because the default `Retry` filter keeps the body of every request. Only admins can upload.
+  - A request without `Content-Length` skips the gateway's size check; P4 has to enforce its own.
+  - An upload over 21 MB that arrives through the edge gets nginx's HTML 413 instead of our JSON one.
+  - Stage and prod-like don't run P4, so the page shows "not available" there.
+- **Why:** using the existing gateway, token and frontend parts means no second sign-in, no second CORS setup and one place for the rules.
