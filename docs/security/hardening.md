@@ -105,6 +105,10 @@ What was fixed:
   there is no kafka-clients 4.2.3, and raising `kafka.version` to 4.3 would put a client minor version under
   Spring Kafka that Boot 4.1 was not tested with. Remove the pins when Boot's `kafka.version` brings the fixed
   versions. 12 findings (6 in poms, 6 in images).
+- **Tomcat 11.0.27 (CVE-2026-118028, CRITICAL)**, which comes with Spring Boot 4.1.3 (reported 2026-12-26):
+  `tomcat.version` set to 11.0.30, the version Boot 4.1.4 ships, in config-server and the six services.
+  api-gateway runs on Netty and has no Tomcat. Remove the property when the parent is 4.1.4 or newer.
+  14 findings (7 in poms, 7 in images).
 
 Left for their owners (the same three CVEs, same fix: copy the two pins from identity-service's pom):
 

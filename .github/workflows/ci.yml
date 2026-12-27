@@ -146,9 +146,24 @@ jobs:
           cache: maven
           cache-dependency-path: '**/${{ matrix.project }}/pom.xml'
 
-      - name: mvn verify (tests and the 95% coverage gate)
+      # The wrapper downloads Maven itself with one wget and no retry, and Maven Central sometimes refuses it
+      # (CI 55 and 65). Only this download is retried: mvn verify below still runs once, so a test never gets
+      # a second try.
+      - name: Download Maven (retried on failure)
         run: |
           chmod +x mvnw
+          for attempt in 1 2 3; do
+            if ./mvnw -v; then exit 0; fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "::warning::Maven download failed (try $attempt of 3), trying again in $((attempt * 15)) s"
+              sleep $((attempt * 15))
+            fi
+          done
+          echo "::error::Maven download failed 3 times"
+          exit 1
+
+      - name: mvn verify (tests and the 95% coverage gate)
+        run: |
           ./mvnw -B -ntp verify
 
       - name: Coverage in the job summary
